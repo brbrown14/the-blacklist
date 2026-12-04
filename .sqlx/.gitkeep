@@ -1,0 +1,3 @@
+# SQLx offline query metadata lives here (committed). Generated with
+# `cargo sqlx prepare` against a migrated development database. Regenerate and
+# commit after any query change; CI runs `cargo sqlx prepare --check`.

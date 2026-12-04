@@ -1,0 +1,33 @@
+[package]
+name = "bb-cli"
+description = "The Blacklist operator CLI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bb-core = { path = "../bb-core" }
+bb-db = { path = "../bb-db" }
+bb-connectors = { path = "../bb-connectors" }
+bb-pipeline = { path = "../bb-pipeline" }
+bb-analysis = { path = "../bb-analysis" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+metrics = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+testcontainers = { workspace = true }
+
+[lints]
+workspace = true

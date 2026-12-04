@@ -1,0 +1,50 @@
+[package]
+name = "bb-connectors"
+description = "The Blacklist fetch layer, source connectors and crawl scheduler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+headless = ["dep:chromiumoxide"]
+
+[dependencies]
+bb-core = { path = "../bb-core" }
+bb-db = { path = "../bb-db" }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+feed-rs = { workspace = true }
+flate2 = { workspace = true }
+governor = { workspace = true }
+object_store = { workspace = true }
+oauth2 = { workspace = true }
+publicsuffix = { workspace = true }
+quick-xml = { workspace = true }
+reqwest = { workspace = true }
+scraper = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+texting_robots = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+zstd = { workspace = true }
+chromiumoxide = { workspace = true, optional = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+proptest = { workspace = true }
+wiremock = { workspace = true }
+
+[lints]
+workspace = true

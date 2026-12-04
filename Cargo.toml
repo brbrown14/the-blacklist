@@ -1,0 +1,138 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/bb-core",
+  "crates/bb-db",
+  "crates/bb-connectors",
+  "crates/bb-pipeline",
+  "crates/bb-analysis",
+  "crates/bb-api",
+  "crates/bb-worker",
+  "crates/bb-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.83"
+license = "MIT OR Apache-2.0"
+authors = ["The Blacklist"]
+repository = "https://github.com/OWNER/the-blacklist"
+homepage = "https://github.com/OWNER/the-blacklist"
+readme = "README.md"
+publish = false
+
+[workspace.dependencies]
+# Async runtime and core utilities
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+async-trait = "0.1"
+futures = "0.3"
+bytes = "1"
+
+# Serialisation and config
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+figment = { version = "0.10", features = ["toml", "env"] }
+secrecy = { version = "0.10", features = ["serde"] }
+
+# IDs, time, errors
+uuid = { version = "1", features = ["v7", "serde"] }
+time = { version = "0.3", features = ["serde", "macros", "formatting", "parsing"] }
+thiserror = "2"
+anyhow = "1"
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+metrics = "0.24"
+metrics-exporter-prometheus = "0.19"
+
+# Storage
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "time", "json", "migrate"] }
+pgvector = { version = "0.4", features = ["halfvec", "postgres"] }
+object_store = { version = "0.14", features = ["aws", "fs"] }
+
+# HTTP / web
+axum = { version = "0.8", features = ["macros"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "timeout", "limit", "compression-gzip", "request-id", "set-header", "cors"] }
+tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
+utoipa = { version = "5", features = ["axum_extras", "uuid", "time"] }
+utoipa-axum = "0.3"
+moka = { version = "0.12", features = ["future"] }
+askama = "0.16"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "zstd", "stream", "json"] }
+url = "2"
+
+# Auth / sessions
+openidconnect = "4"
+tower-sessions = { version = "0.15", default-features = false, features = ["axum-core"] }
+tower-sessions-sqlx-store = { version = "0.16", features = ["postgres"] }
+hmac = "0.12"
+chacha20poly1305 = "0.10"
+subtle = "2"
+ammonia = "4"
+serde_jcs = "0.4"
+
+# Ingestion / fetch
+governor = "0.10"
+texting_robots = "0.2"
+zstd = "0.13"
+sha2 = "0.10"
+scraper = "0.21"
+quick-xml = { version = "0.37", features = ["serialize"] }
+feed-rs = "2"
+flate2 = "1"
+oauth2 = "5"
+publicsuffix = "2"
+chromiumoxide = "0.9"
+
+# Text processing / pipeline
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+aho-corasick = "1"
+arc-swap = "1"
+strsim = "0.11"
+half = { version = "2", features = ["serde"] }
+rayon = "1"
+lingua = "1.8"
+tokenizers = "0.23"
+regex = "1"
+dom_smoothie = "0.20"
+
+# Analysis / inference
+ort = "2.0.0-rc.15"
+schemars = "1"
+jsonschema = "0.64"
+async-openai = { version = "0.43", default-features = false, features = ["chat-completion", "types", "rustls"] }
+minijinja = "2"
+
+# CLI
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+
+# Testing
+insta = { version = "1", features = ["json"] }
+wiremock = "0.6"
+proptest = "1"
+testcontainers = "0.23"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

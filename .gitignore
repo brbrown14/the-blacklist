@@ -1,0 +1,62 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Node / web
+node_modules/
+web/dist/
+web/.vite/
+web/coverage/
+web/test-results/
+web/playwright-report/
+web/src/shared/api/*.d.ts
+!web/src/shared/api/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+eval/.venv/
+train/.venv/
+eval/runs/
+eval/corpora/
+eval/reference/*
+!eval/reference/.gitkeep
+eval/reports/*
+!eval/reports/.gitkeep
+eval/cassettes/*
+!eval/cassettes/.gitkeep
+train/checkpoints/
+train/data/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets and local config
+config/secrets.enc.yaml
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+age.key
+
+# Data / models / snapshots
+models/
+snapshots/
+backups/
+*.gguf
+*.onnx
+!crates/**/fixtures/**/*.onnx
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Logs / dumps
+*.log
+docker-compose.override.yml

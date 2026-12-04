@@ -1,0 +1,15 @@
+.git
+.github
+docs
+target
+node_modules
+web/node_modules
+web/dist
+**/.venv
+eval/runs
+eval/reports
+train/checkpoints
+*.gguf
+*.onnx
+.env
+config/secrets.enc.yaml

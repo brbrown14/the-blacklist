@@ -1,0 +1,18 @@
+# Default owners for the whole repository. Replace with real handles before
+# the first push. Section ownership follows docs/<section>/README.md.
+*                                   @OWNER
+
+/crates/bb-core/                    @OWNER
+/crates/bb-db/                      @OWNER
+/crates/bb-connectors/              @OWNER
+/crates/bb-pipeline/                @OWNER
+/crates/bb-analysis/                @OWNER
+/crates/bb-api/                     @OWNER
+/crates/bb-worker/                  @OWNER
+/crates/bb-cli/                     @OWNER
+/web/                               @OWNER
+/eval/                              @OWNER
+/train/                             @OWNER
+/deploy/                            @OWNER
+/config/                            @OWNER
+/docs/                              @OWNER

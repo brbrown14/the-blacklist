@@ -1,0 +1,51 @@
+{
+  "name": "the-blacklist-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "gen:api": "openapi-typescript ../openapi/public.json -o src/shared/api/public.d.ts && openapi-typescript ../openapi/admin.json -o src/shared/api/admin.d.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5",
+    "@tanstack/react-router": "^1",
+    "cytoscape": "^3",
+    "openapi-fetch": "^0.13",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-hook-form": "^7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9",
+    "@playwright/test": "^1",
+    "@tailwindcss/vite": "^4",
+    "@testing-library/jest-dom": "^6",
+    "@testing-library/react": "^16",
+    "@types/cytoscape": "^3",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "eslint": "^9",
+    "eslint-plugin-react-hooks": "^5",
+    "globals": "^15",
+    "jsdom": "^25",
+    "openapi-typescript": "^7",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "typescript": "~5.7",
+    "typescript-eslint": "^8",
+    "vite": "^6",
+    "vitest": "^2"
+  }
+}

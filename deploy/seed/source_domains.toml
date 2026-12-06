@@ -1,0 +1,108 @@
+# Seed rows for `source_domain` (applied by `bb-cli crawl seed --apply` and
+# `bb_connectors::seed::apply`). One [[domain]] per registrable domain.
+#
+#   domain              registrable domain (no `www.`)
+#   reputation          primary | reference | journalism | research | crowd | unknown
+#   weight              0..1; default by reputation (primary 1.0, research and
+#                       journalism 0.9, reference 0.8, unknown 0.5, crowd 0.3)
+#   independence_group  domains under one publisher share a group; default = domain
+#   min_delay_ms        floor between two requests; default fetch.default_delay_ms
+#   strict              true = wide jitter, breaker disables on the second trip
+#   daily_cap           requests per UTC day
+#   enabled             applied on insert only: a domain a human switched off
+#                       stays off when the file is applied again
+#
+# Domains not listed here are created on first fetch with reputation
+# `unknown` and the default delay.
+
+# --- Structured sources (API terms / dump licences) -------------------------
+
+[[domain]]
+domain = "musicbrainz.org"
+reputation = "reference"
+min_delay_ms = 1100 # web service: one request per second per client
+notes = "Web service. Dumps come from metabrainz.org."
+
+[[domain]]
+domain = "metabrainz.org"
+reputation = "reference"
+independence_group = "musicbrainz.org"
+min_delay_ms = 2000
+notes = "data.metabrainz.org: JSON dumps (CC0 core data)."
+
+[[domain]]
+domain = "wikidata.org"
+reputation = "reference"
+independence_group = "wikimedia"
+min_delay_ms = 1000
+notes = "Action API and SPARQL endpoint. Shares one rate bucket with wikipedia.org."
+
+[[domain]]
+domain = "wikipedia.org"
+reputation = "reference"
+independence_group = "wikimedia"
+min_delay_ms = 1000
+notes = "REST API (Parsoid HTML). Never cited as evidence itself; its references are followed."
+
+[[domain]]
+domain = "discogs.com"
+reputation = "reference"
+min_delay_ms = 1100 # 60 authenticated requests per minute
+notes = "API; needs secrets.discogs_token."
+
+[[domain]]
+domain = "gdeltproject.org"
+reputation = "reference"
+min_delay_ms = 6000 # the DOC API asks for one request per five seconds
+daily_cap = 2000
+notes = "News discovery only; no document from this domain is stored."
+
+# --- Crowd sources -----------------------------------------------------------
+
+[[domain]]
+domain = "audioscrobbler.com"
+reputation = "crowd"
+independence_group = "last.fm"
+min_delay_ms = 500
+daily_cap = 20000
+notes = "Last.fm API: user tags, weak signal only (G-16)."
+
+[[domain]]
+domain = "metal-archives.com"
+reputation = "crowd"
+min_delay_ms = 10000
+strict = true
+daily_cap = 500
+enabled = false
+notes = "No API, no reuse licence. Stays off until written permission is on file (OD-6)."
+
+[[domain]]
+domain = "reddit.com"
+reputation = "crowd"
+min_delay_ms = 1100
+daily_cap = 500
+enabled = false
+notes = "Lead source only (ADR I-08); nothing from it is stored."
+
+# --- Primary sources (the entity's own pages) --------------------------------
+
+[[domain]]
+domain = "bandcamp.com"
+reputation = "primary"
+min_delay_ms = 5000
+daily_cap = 3000
+notes = "Profile pages only."
+
+[[domain]]
+domain = "bsky.app"
+reputation = "primary"
+min_delay_ms = 500
+daily_cap = 20000
+notes = "public.api.bsky.app (AppView). One document per kept post."
+
+# --- Placeholder for uploads without a URL -----------------------------------
+
+[[domain]]
+domain = "manual-upload.invalid"
+reputation = "unknown"
+notes = "Documents uploaded by staff that have no web address. Never fetched."

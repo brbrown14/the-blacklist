@@ -1,0 +1,285 @@
+# Alert rules from docs/08-ops-legal-trust/observability.md ("Alerts").
+# severity: page = push to the owner now; mail = e-mail, look within a day.
+# Annotations carry IDs and counts only, never names (they travel through
+# third-party messaging).
+#
+# UNVERIFIED: expressions were written against the metric names in the
+# documents and in the code as of writing and have not been evaluated
+# (`promtool check rules` is a CI gate). Where a label or metric is a guess
+# the rule says so.
+#
+# Not expressible here, listed so nobody looks for them:
+#   SiteDown (external)   off-box heartbeat, by definition not on this host
+#   AnalysisDemandOld, WrongSubjectCluster, DriftAgreement, DriftS1Rate,
+#   AdminLoginNewDevice   raised as events by the application or the IdP
+#   MemoryNearLimit       needs per-container memory (cAdvisor), which is
+#                         not in the topology; see deploy/README.md
+
+groups:
+  - name: availability
+    rules:
+      - alert: ApiErrors
+        expr: |
+          sum(rate(bb_http_requests_total{surface="public",status=~"5.."}[5m]))
+            / sum(rate(bb_http_requests_total{surface="public"}[5m])) > 0.02
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: "Public API 5xx share above 2%" }
+      - alert: ApiSlow
+        # UNVERIFIED: the route label value of the band page.
+        expr: |
+          histogram_quantile(0.95, sum by (le) (
+            rate(bb_http_request_duration_seconds_bucket{surface="public",route=~".*bands/.*"}[5m]))) > 0.5
+        for: 15m
+        labels: { severity: mail }
+        annotations: { summary: "Public band page p95 above 0.5 s" }
+      - alert: CertExpiry
+        # UNVERIFIED: Caddy has no certificate-expiry metric in every
+        # version; without one this rule never fires. Check by hand or use
+        # the off-box heartbeat's TLS check.
+        expr: (caddy_tls_certificate_not_after_seconds - time()) < 14 * 86400
+        for: 1h
+        labels: { severity: mail }
+        annotations: { summary: "A certificate expires in less than 14 days" }
+      - alert: PostgresDown
+        expr: pg_up == 0 or up{job="postgres"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: "Postgres exporter cannot connect" }
+      - alert: PostgresConnections
+        expr: sum(pg_stat_activity_count) > 50
+        for: 10m
+        labels: { severity: mail }
+        annotations: { summary: "More than 50 of 60 Postgres connections in use" }
+      - alert: PrometheusSelf
+        # teacher is down by design outside GPU mode teacher (ModelServerDown).
+        expr: up{job!="teacher"} == 0
+        for: 10m
+        labels: { severity: mail }
+        annotations: { summary: "Scrape target {{ $labels.job }} is down" }
+      - alert: ClockSkew
+        expr: abs(bb_host_time_offset_seconds) > 2
+        for: 10m
+        labels: { severity: mail }
+        annotations: { summary: "Host clock offset above 2 s" }
+
+  - name: storage
+    rules:
+      - alert: DiskWarn
+        expr: |
+          1 - node_filesystem_avail_bytes{mountpoint=~"/srv/blacklist.*|/"}
+            / node_filesystem_size_bytes{mountpoint=~"/srv/blacklist.*|/"} > 0.75
+        for: 15m
+        labels: { severity: mail }
+        annotations: { summary: "Filesystem {{ $labels.mountpoint }} above 75%" }
+      - alert: DiskCrit
+        expr: |
+          1 - node_filesystem_avail_bytes{mountpoint=~"/srv/blacklist.*|/"}
+            / node_filesystem_size_bytes{mountpoint=~"/srv/blacklist.*|/"} > 0.90
+        for: 15m
+        labels: { severity: page }
+        annotations: { summary: "Filesystem {{ $labels.mountpoint }} above 90%" }
+      - alert: SnapshotCap
+        expr: sum(bb_snapshot_stored_bytes) > 0.95e12
+        for: 1h
+        labels: { severity: mail }
+        annotations: { summary: "Snapshot store above 0.95 TB" }
+      - alert: ModelsBucketFull
+        expr: bb_models_bucket_bytes > 90e9
+        for: 1h
+        labels: { severity: mail }
+        annotations: { summary: "Models bucket above 90 GB" }
+
+  - name: backup-and-audit
+    rules:
+      - alert: BackupStale
+        expr: |
+          time() - bb_backup_last_success_timestamp_seconds > 30 * 3600
+            or absent(bb_backup_last_success_timestamp_seconds)
+        labels: { severity: page }
+        annotations: { summary: "No successful backup in 30 h" }
+      - alert: RestoreDrillStale
+        expr: time() - bb_backup_restore_drill_timestamp_seconds > 100 * 86400
+        labels: { severity: mail }
+        annotations: { summary: "Last restore drill older than 100 days" }
+      - alert: AuditChainBroken
+        expr: bb_audit_chain_ok == 0
+        labels: { severity: page }
+        annotations: { summary: "Audit log hash chain does not verify" }
+      - alert: AuditHeadExportStale
+        expr: time() - bb_audit_head_export_timestamp_seconds > 3 * 3600
+        labels: { severity: mail }
+        annotations: { summary: "Audit head export older than 3 h" }
+
+  - name: jobs
+    rules:
+      - alert: DeadJobs
+        expr: sum by (queue) (increase(bb_job_dead_total[1h])) > 0
+        labels: { severity: mail }
+        annotations: { summary: "Dead jobs in queue {{ $labels.queue }}" }
+      - alert: QueueStuck
+        # UNVERIFIED: bb_job_running is named in the document only.
+        expr: |
+          bb_job_oldest_ready_seconds{queue=~"cpu|embed|fetch"} > 6 * 3600
+            and on (queue) (sum by (queue) (bb_job_running) == 0)
+        for: 30m
+        labels: { severity: mail }
+        annotations: { summary: "Queue {{ $labels.queue }} has old ready jobs and nothing running" }
+      - alert: AnalysisQueueOld
+        expr: bb_job_oldest_ready_seconds{queue="analysis"} > 2 * 3600
+        for: 30m
+        labels: { severity: mail }
+        annotations: { summary: "Oldest analysis job older than 2 h" }
+      - alert: GpuQueueOld
+        expr: bb_job_oldest_ready_seconds{queue="gpu"} > 36 * 3600
+        labels: { severity: mail }
+        annotations: { summary: "Oldest gpu job older than 36 h" }
+      - alert: ThroughputLow
+        expr: bb_analysis_bands_per_day < 300 and on () (bb_job_oldest_ready_seconds{queue="analysis"} > 0)
+        for: 24h
+        labels: { severity: mail }
+        annotations: { summary: "Fewer than 300 bands analysed per day with a non-empty queue" }
+
+  - name: models-and-gpu
+    rules:
+      - alert: ModelServerDown
+        expr: |
+          up{job=~"embed|rerank"} == 0
+            or (up{job="teacher"} == 0 and on () (bb_gpu_mode{mode="teacher"} == 1))
+        for: 15m
+        labels: { severity: mail }
+        annotations: { summary: "Model server {{ $labels.job }} is down" }
+      - alert: ChainOnCpu
+        expr: |
+          (sum(rate(bb_analysis_chain_batch_seconds_count{provider="cpu"}[30m]))
+            / sum(rate(bb_analysis_chain_batch_seconds_count[30m])) > 0.9)
+            and on () (bb_gpu_mode{mode="inference"} == 1)
+        for: 1h
+        labels: { severity: mail }
+        annotations: { summary: "Analysis chain runs on CPU while the GPU is in inference mode" }
+      - alert: GpuModeStuck
+        # Teacher window (6 h in config/default.toml) plus
+        # training_max_minutes; adjust together with [gpu.schedule].
+        expr: bb_gpu_mode{mode=~"teacher|training"} == 1
+        for: 12h
+        labels: { severity: mail }
+        annotations: { summary: "GPU mode {{ $labels.mode }} held for more than 12 h" }
+      - alert: GpuAgentSwitchFailed
+        expr: increase(bb_gpu_agent_switch_failed_total[1h]) > 0 or increase(bb_gpu_mode_switch_timeouts_total[1h]) > 0
+        labels: { severity: mail }
+        annotations: { summary: "A GPU mode switch failed or timed out" }
+      - alert: ModelHashRefused
+        expr: increase(bb_model_load_refused_total[1h]) > 0
+        labels: { severity: page }
+        annotations: { summary: "A model file was refused: hash in neither models.lock nor the registry" }
+      - alert: GpuMissing
+        expr: bb_host_nvidia_smi_ok == 0
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "nvidia-smi fails on the host" }
+      - alert: DriverBranchChanged
+        expr: bb_host_driver_branch{branch!="580"} == 1
+        labels: { severity: page }
+        annotations: { summary: "NVIDIA driver branch is {{ $labels.branch }}, expected 580" }
+      - alert: GpuHot
+        expr: nvidia_smi_temperature_gpu > 85
+        for: 10m
+        labels: { severity: mail }
+        annotations: { summary: "GPU above 85 °C" }
+      - alert: GpuXid
+        # Written by deploy/host/host-checks.sh from the kernel log.
+        expr: increase(bb_host_gpu_xid_errors_total[1h]) > 0
+        labels: { severity: mail }
+        annotations: { summary: "The kernel logged an NVIDIA Xid error" }
+      - alert: ModelPromoted
+        expr: sum by (outcome) (increase(bb_model_promotions_total{outcome=~"auto|approved|rollback"}[1h])) > 0
+        labels: { severity: mail }
+        annotations: { summary: "Model promotion ({{ $labels.outcome }})" }
+      - alert: ModelApprovalWaiting
+        expr: bb_model_awaiting_approval > 0
+        for: 7d
+        labels: { severity: mail }
+        annotations: { summary: "A model has waited 7 days for approval" }
+
+  - name: analysis-quality
+    rules:
+      - alert: QuoteInvariantFailed
+        expr: increase(bb_analysis_quote_invariant_failed_total[1h]) > 0
+        labels: { severity: mail }
+        annotations: { summary: "Quote invariant failed (span decoding)" }
+      - alert: UnclearShare
+        # UNVERIFIED: the label names of bb_analysis_claims_total.
+        expr: |
+          sum(increase(bb_analysis_claims_total{verdict="unclear"}[24h]))
+            / sum(increase(bb_analysis_claims_total{verdict=~"verified|supported"}[24h])) > 0.3
+        for: 24h
+        labels: { severity: mail }
+        annotations: { summary: "Unclear claims above 30% of verified over 24 h" }
+      - alert: TeacherQuoteMismatch
+        expr: bb_teacher_quote_mismatch_ratio > 0.15 or bb_teacher_quote_repaired_ratio > 0.20
+        for: 6h
+        labels: { severity: mail }
+        annotations: { summary: "Teacher quotes mismatch or need repair too often" }
+      - alert: TeacherNoLabels
+        # Evaluated in the morning hours (UTC) only, after a teacher window.
+        expr: sum(increase(bb_teacher_labels_total[24h])) == 0 and on () (hour() >= 6 and hour() < 8)
+        labels: { severity: mail }
+        annotations: { summary: "No teacher labels in the last 24 h" }
+      - alert: TeacherPrecisionLow
+        expr: bb_teacher_precision_vs_clicks{stage=~"s3|s5"} < 0.85
+        labels: { severity: mail }
+        annotations: { summary: "Teacher precision for {{ $labels.stage }} below 0.85" }
+
+  - name: crawl
+    rules:
+      - alert: SourceBlocked
+        expr: bb_fetch_circuit_open == 1
+        for: 30m
+        labels: { severity: mail }
+        annotations: { summary: "Circuit breaker open for {{ $labels.connector }}" }
+      - alert: RobotsDeniedSpike
+        expr: |
+          sum by (connector) (rate(bb_fetch_robots_denied_total[1h]))
+            > 5 * sum by (connector) (rate(bb_fetch_robots_denied_total[7d])) > 0
+        for: 1h
+        labels: { severity: mail }
+        annotations: { summary: "robots.txt denials for {{ $labels.connector }} above 5x the weekly mean" }
+      - alert: SsrfBlocked
+        expr: increase(bb_fetch_ssrf_blocked_total[1h]) > 0
+        labels: { severity: mail }
+        annotations: { summary: "An outbound fetch was blocked by the SSRF guard" }
+
+  - name: review-and-abuse
+    rules:
+      - alert: ReviewBacklog
+        # UNVERIFIED: the label that selects assessment items.
+        expr: bb_review_queue_oldest_seconds{kind="assessment"} > 14 * 86400
+        labels: { severity: mail }
+        annotations: { summary: "Oldest assessment review item older than 14 days" }
+      - alert: ReviewLoadTrigger
+        expr: bb_review_backlog_over_limit_weeks >= 2
+        labels: { severity: mail }
+        annotations: { summary: "Review backlog over its limit for two weekly checks (G-16)" }
+      - alert: DisputeSlaSoon
+        expr: bb_dispute_sla_remaining_seconds_min < 3 * 86400
+        labels: { severity: mail }
+        annotations: { summary: "A dispute reaches its deadline within 3 days" }
+      - alert: DisputeSlaBreached
+        expr: increase(bb_dispute_sla_breached_total[1h]) > 0
+        labels: { severity: page }
+        annotations: { summary: "A dispute passed its deadline" }
+      - alert: LoginFailures
+        # UNVERIFIED: the outcome label value.
+        expr: sum(increase(bb_auth_login_total{outcome=~"fail.*|denied"}[10m])) > 10
+        labels: { severity: mail }
+        annotations: { summary: "More than 10 failed console logins in 10 min" }
+      - alert: RateLimitFlood
+        expr: sum(increase(bb_http_rate_limited_total[5m])) > 1000
+        for: 5m
+        labels: { severity: mail }
+        annotations: { summary: "More than 1,000 rate-limited requests in 5 min" }
+      - alert: TipFlood
+        # UNVERIFIED: the route label values of the tip and dispute forms.
+        expr: sum(increase(bb_http_requests_total{surface="public",route=~".*(tips|disputes).*",status=~"2.."}[1h])) > 30
+        labels: { severity: mail }
+        annotations: { summary: "More than 30 tips or disputes in an hour" }

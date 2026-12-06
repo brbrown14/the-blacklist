@@ -1,0 +1,4 @@
+// GENERATED from config/wording.toml — do not edit by hand.
+// Regenerate with `bb-cli config wording-ts > web/src/shared/wording/generated.ts`.
+// The same file is compiled into bb-core (taxonomy::Wording); CI diffs the two.
+

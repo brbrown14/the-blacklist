@@ -1,0 +1,107 @@
+# Summary templates, template_version 1 (`summary_version = "template@1"`).
+# Owner: docs/04-analysis-engine/summary-generation.md. Tier lead sentences,
+# the dormancy note and the forbidden-phrase lists come from the wording
+# contract (config/wording.toml); this file holds everything else.
+#
+# Never edit a released version: a change means a new file
+# `summary_templates.v<n+1>.toml`. Every text here is checked against the
+# wording contract's forbidden phrases when the file is loaded.
+#
+# Placeholders: {name} entity name, {subject} "the band" (or the kind's noun),
+# {quote} a short verbatim quote in quotation marks, {related} names from the
+# entity table, {when} ", in 2009" / ", reported in 2015" / "", {cites} the
+# citation markers, {domain} a source domain, {n} a count, {names} up to two
+# entity names, {year} a year.
+
+template_version = 1
+
+# Units of the summary (the opening, one per evidence block, the dormancy
+# note). The visible text, without citation markers, is capped separately.
+max_sentences = 6
+max_chars = 900
+quote_max_words = 12
+accusation_quote_max_words = 8
+
+# Phrases that count as attribution in a sentence that cites only
+# accusation_only claims (validator V5). Lower case.
+attribution_phrases = ["has described", "have described", "according to", "reported by"]
+
+[opening]
+# Appended to the tier 0 lead of the wording contract. It carries no numbers,
+# so that a coverage refresh never makes a stored summary stale.
+t0_coverage = "This describes the result of this search only; the coverage note lists what was checked."
+
+# Sentence 2: one sentence per claim type present.
+[direct]
+self_identification = "{name} has described itself as {quote} {cites}."
+self_identification_fallback = "Statements attributed to {subject} describe it in national-socialist or fascist terms {cites}."
+lyrics = "Sources describe lyrics with far-right content{when} {cites}."
+imagery = "Sources describe imagery with far-right content{when} {cites}."
+statement = "A member has made statements supporting far-right views{when} {cites}."
+member_org_membership = "A source reports that a member belonged to {related}{when} {cites}."
+conviction = "A source reports a conviction of a member{when} {cites}."
+label_affiliation = "Sources report releases on {related}{when} {cites}."
+festival = "Sources report appearances at {related}{when} {cites}."
+split = "Sources report a split with {related}{when} {cites}."
+
+# Used for {related} when the claims name no entity from the entity table.
+[related_fallback]
+member_org_membership = "an extremist organisation"
+label_affiliation = "the label named in the cited source"
+festival = "the festival named in the cited source"
+split = "the band named in the cited source"
+
+# Sentence 3.
+[accusation]
+sentence = "{domain} has described {subject} as {quote} {cites}."
+default_quote = "far-right"
+
+# Sentence 4.
+[association]
+one = "The band has 1 documented link to a band or label rated T3/T4, {names} (an association, not direct involvement)."
+many = "The band has {n} documented links to bands or labels rated T3/T4, including {names} (associations, not direct involvement)."
+
+# Sentence 5.
+[counter]
+denial = "The band has denied the accusations {cites}."
+disavowal_dated = "In {year}, the band distanced itself from this {cites}."
+disavowal = "The band has distanced itself from this {cites}."
+refuting_statement = "A member has made statements rejecting far-right views{when} {cites}."
+
+# Noun phrases for the tier 4 and tier 1 lead sentences ({what}, {ties}).
+[nouns]
+self_identification = "self-description"
+lyrics = "lyrics"
+imagery = "imagery"
+statement = "statements"
+member_org_membership = "a member's organisation membership"
+conviction = "a member's conviction"
+label_affiliation = "label releases"
+festival = "festival appearances"
+split = "split releases"
+
+# How the subject is named for each entity kind ("the band" in the texts
+# above is replaced for other kinds).
+[subject]
+band = "the band"
+person = "the person"
+label = "the label"
+festival = "the festival"
+release = "the release"
+org = "the organisation"
+
+# Public basis sentences (`rule_trace.public_basis[].text`), by rule key.
+[basis]
+t4_explicit = "The band's own lyrics, imagery or statements are documented by at least two independent sources."
+t3_member_org_membership = "A source documents a member's membership of an extremist organisation."
+t3_member_conviction = "A source documents a relevant conviction of a member."
+t3_repeated_scene = "Sources document repeated releases, appearances or split releases with far-right labels, festivals or bands."
+t3_single_source = "One independent source documents content or statements of the band itself; the highest rating needs a second independent source."
+t3_scene_structural = "Sources document releases or appearances, and release or festival records show the same links."
+t2_direct_concern = "A source with an established reputation reports a specific fact that raises a concern."
+t2_repeated_accusations = "Two or more independent sources report accusations; no specific documented fact was found."
+t2_association = "Records show links to other rated entities. This is an association, not a finding about the band's own views."
+t1_disavowal = "Sources document past ties and a later public disavowal by the band."
+denial_noted = "The band has denied the accusations; the denial is shown with the evidence."
+t0_no_evidence = "No evidence of ties was found in the sources checked."
+t0_leads_only = "Some mentions were found that do not meet the evidence rules; they are not used for the rating."

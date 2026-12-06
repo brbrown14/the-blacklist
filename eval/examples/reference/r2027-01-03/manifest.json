@@ -1,0 +1,7 @@
+{
+  "snapshot": "r2027-01-03",
+  "note": "Synthetic example with invented band names. A real export also records sha256 of each file under \"sha256\".",
+  "gate_mode": "provisional",
+  "counts": {"bands": 6, "claims": 3, "er_pairs": 2, "auto_merges": 100},
+  "migration_version": "20261201000012"
+}

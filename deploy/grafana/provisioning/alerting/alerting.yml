@@ -1,0 +1,136 @@
+# Grafana sends the notifications (O-04; there is no Alertmanager). The alert
+# conditions themselves live in deploy/prometheus/rules/blacklist.yml; the two
+# rules here fire once per Prometheus alert that is firing, by severity.
+# DEVIATION from observability.md, which describes Grafana-managed rules: one
+# reviewable rule file checked by promtool instead of ~50 provisioned Grafana
+# rules.
+#
+# UNVERIFIED against Grafana 12: provisioning schema as of Grafana 10/11.
+#
+# TODO(owner): the push channel for `page` (O-04 does not name a service).
+# Until one is configured both severities go to e-mail. Delivery also needs
+# SMTP settings and a network route (see deploy/README.md, open items).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: owner-mail
+    receivers:
+      - uid: bb-owner-mail
+        type: email
+        settings:
+          addresses: ${ALERT_EMAIL_TO}
+          singleEmail: true
+  - orgId: 1
+    name: owner-page
+    receivers:
+      # TODO(owner): replace with the push channel (ntfy, Pushover, …).
+      - uid: bb-owner-page
+        type: email
+        settings:
+          addresses: ${ALERT_EMAIL_TO}
+          singleEmail: true
+          subject: "[PAGE] {{ .CommonLabels.alertname }}"
+
+policies:
+  - orgId: 1
+    receiver: owner-mail
+    group_by: [alertname]
+    group_wait: 1m
+    group_interval: 10m
+    repeat_interval: 24h
+    routes:
+      - receiver: owner-page
+        object_matchers:
+          - [severity, "=", page]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 2h
+
+groups:
+  - orgId: 1
+    name: blacklist-prometheus-alerts
+    folder: The Blacklist
+    interval: 1m
+    rules:
+      - uid: bb-prom-page
+        title: Prometheus alert (page)
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: page
+        annotations:
+          # `$$`: Grafana expands $VAR in provisioning files.
+          summary: "{{ $$labels.alertname }} is firing"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: count by (alertname) (ALERTS{alertstate="firing",severity="page"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+      - uid: bb-prom-mail
+        title: Prometheus alert (mail)
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: mail
+        annotations:
+          # `$$`: Grafana expands $VAR in provisioning files.
+          summary: "{{ $$labels.alertname }} is firing"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: count by (alertname) (ALERTS{alertstate="firing",severity="mail"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+      # Prometheus itself gone: nothing above can fire.
+      - uid: bb-prom-absent
+        title: Prometheus not answering
+        condition: C
+        for: 10m
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          severity: page
+        annotations:
+          summary: "Grafana cannot query Prometheus"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: up{job="prometheus"}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }

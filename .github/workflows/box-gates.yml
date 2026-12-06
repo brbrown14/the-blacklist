@@ -1,0 +1,45 @@
+# Gates that need the box (GPU, model files, the reference set):
+# Gate B (changes to what the models see), Gate T (teacher), Gate R (release).
+# docs/07-evaluation-gold-set/ci-gates.md.
+#
+# Started by hand, on a self-hosted runner labelled `blacklist-box`.
+# UNVERIFIED and not yet runnable: `bb-cli eval …` does not exist in the CLI
+# as of writing. TODO(owner): register the runner; it must not accept jobs
+# from forks (the runner has the GPU and the data volumes).
+name: box-gates
+
+on:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: Which gate to run
+        type: choice
+        options: [B, T, R]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: box-gpu
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: [self-hosted, blacklist-box]
+    timeout-minutes: 720
+    env:
+      COMPOSE: docker compose --env-file /opt/the-blacklist/.env -f deploy/docker-compose.yml --profile tools
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the CLI image from this revision
+        run: $COMPOSE build cli
+      - name: Gate B
+        if: inputs.gate == 'B'
+        run: $COMPOSE run --rm -T cli eval run --split val --provider gpu-fp32 --compare-baseline
+      - name: Gate T
+        if: inputs.gate == 'T'
+        run: $COMPOSE run --rm -T cli eval teacher --mode live --split teacher-val
+      - name: Gate R
+        if: inputs.gate == 'R'
+        run: $COMPOSE run --rm -T cli eval run --split all --provider gpu-fp32 --release-report

@@ -1,0 +1,584 @@
+# Gate definitions as data (docs/07-evaluation-gold-set/ci-gates.md and
+# continuous-learning.md). Evaluated by `python -m blacklist_eval gate`.
+#
+# A check is one of:
+#   kind = "threshold" (default)  metric <op> value, on the run's metrics
+#   kind = "delta"                new vs baseline: max_drop (with higher_is_better) or max_ratio
+#   kind = "p1" / "p6"            the per-stage tables under [p1.*]
+# Other keys:
+#   field    which number of the metric: value (default), x, n, ci_high
+#   prefix   apply the check to every metric whose key starts with it
+#   missing  "fail" (default) or "skip" when the input was not supplied
+#   mode     "reviewed": blocks only in reviewed gate mode, otherwise reported
+#   on_fail  "approval": a failure needs the owner's approval instead of blocking
+#   on       "test": evaluated on the sealed-test run, only after all else passed
+#   waivable true: `--waive <id>` (escalation path with a dated entry)
+
+# ---------------------------------------------------------------- Gate A
+[gate.ci]
+title = "Gate A — CI, every pull request (CI subset, CPU INT8)"
+
+[[gate.ci.check]]
+id = "A1"
+label = "Run completes; ≤ 1% errored bands"
+metric = "run.error_rate"
+op = "<="
+value = 0.01
+
+[[gate.ci.check]]
+id = "A2"
+label = "No tier change vs the committed baseline"
+metric = "compare.tier_changes"
+op = "=="
+value = 0
+
+[[gate.ci.check]]
+id = "A3"
+label = "No claim change vs the committed baseline"
+metric = "compare.claim_changes"
+op = "=="
+value = 0
+
+[[gate.ci.check]]
+id = "A4"
+label = "Citation validity 100%"
+metric = "invariant.citation_validity"
+op = "=="
+value = 1.0
+
+[[gate.ci.check]]
+id = "A5"
+label = "Summary markers resolve"
+metric = "invariant.marker_validity"
+op = "=="
+value = 1.0
+missing = "skip"
+
+[[gate.ci.check]]
+id = "A6"
+label = "Quote invariant failures 0"
+metric = "invariant.quote_failures"
+op = "=="
+value = 0
+
+[[gate.ci.check]]
+id = "A7"
+label = "T3/T4 false positives on reviewed CI-subset bands 0"
+metric = "tier.fp_serious"
+op = "=="
+value = 0
+
+[[gate.ci.check]]
+id = "A8"
+label = "Association-cap invariant holds"
+metric = "invariant.assoc_cap_violations"
+op = "=="
+value = 0
+
+[[gate.ci.check]]
+id = "A9"
+label = "Template validator (V2–V10) 100% pass"
+metric = "summary.validator_pass"
+op = "=="
+value = 1.0
+
+[[gate.ci.check]]
+id = "A10"
+label = "Teacher cassette replay: zero misses"
+metric = "teacher_replay.misses"
+op = "=="
+value = 0
+missing = "skip"
+
+[[gate.ci.check]]
+id = "A11"
+label = "Teacher cassette replay: identical train_label output"
+metric = "teacher_replay.labels_identical"
+op = "=="
+value = 1
+missing = "skip"
+
+[[gate.ci.check]]
+id = "A12"
+label = "Reference validation passes"
+metric = "reference.errors"
+op = "=="
+value = 0
+
+[[gate.ci.check]]
+id = "A13"
+label = "Duration under 15 minutes"
+metric = "run.duration_s"
+op = "<="
+value = 900
+missing = "skip"
+
+# ---------------------------------------------------------------- Gate B
+[gate.box]
+title = "Gate B — on the box, validation split on GPU FP32"
+
+[[gate.box.check]]
+id = "B1"
+label = "Run completes; ≤ 1% errored bands"
+metric = "run.error_rate"
+op = "<="
+value = 0.01
+
+[[gate.box.check]]
+id = "B2"
+label = "Citation validity 100%"
+metric = "invariant.citation_validity"
+op = "=="
+value = 1.0
+
+[[gate.box.check]]
+id = "B3"
+label = "T3/T4 false positives 0"
+metric = "tier.fp_serious"
+op = "=="
+value = 0
+
+[[gate.box.check]]
+id = "B4"
+label = "Hard-negative false positives 0"
+prefix = "tier.hn_fp."
+op = "=="
+value = 0
+
+[[gate.box.check]]
+id = "B5"
+label = "Headline metric not more than 0.01 below the baseline"
+kind = "headlines"
+max_drop = 0.01
+missing = "skip"
+
+[[gate.box.check]]
+id = "B6"
+label = "T4 recall not lower than the baseline by more than one band"
+kind = "delta"
+metric = "tier.recall.t4"
+field = "x"
+max_drop = 1
+missing = "skip"
+
+[[gate.box.check]]
+id = "B7"
+label = "Median time per band not more than 20% above the baseline"
+kind = "delta"
+metric = "cost.wall_median_s"
+max_ratio = 1.2
+
+# ---------------------------------------------------------------- Gate C
+[gate.rules]
+title = "Gate C — CI, rules change (rescore on stored claims)"
+
+[[gate.rules.check]]
+id = "C1"
+label = "T3/T4 false positives, train (out-of-fold) + validation: 0"
+metric = "tier.fp_serious@train_val"
+op = "=="
+value = 0
+
+[[gate.rules.check]]
+id = "C2"
+label = "T4 recall on validation ≥ 0.85, or not below the baseline"
+metric = "tier.recall.t4@val"
+op = ">="
+value = 0.85
+or_not_below_baseline = true
+
+[[gate.rules.check]]
+id = "C3"
+label = "Association-cap invariant holds for every band"
+metric = "invariant.assoc_cap_violations"
+op = "=="
+value = 0
+
+# Every tier change vs the baseline is listed in gate output (compare.tier_changes).
+[[gate.rules.check]]
+id = "C4"
+label = "Tier changes vs the baseline (to be listed in the PR description)"
+metric = "compare.tier_changes"
+op = "=="
+value = 0
+on_fail = "approval"
+
+# ---------------------------------------------------------------- Gate T
+[gate.teacher]
+title = "Gate T — teacher prompt or teacher model (teacher-ci set)"
+
+[[gate.teacher.check]]
+id = "T1"
+label = "Cassette misses 0 (a miss routes the change to the box job)"
+metric = "teacher_replay.misses"
+op = "=="
+value = 0
+
+[[gate.teacher.check]]
+id = "T2"
+label = "Teacher precision not below the previous cassette by more than the noise spread"
+metric = "teacher_gate.precision_drop_beyond_noise"
+op = "<="
+value = 0
+missing = "skip"
+
+[[gate.teacher.check]]
+id = "T3"
+label = "No language down by more than 0.05"
+metric = "teacher_gate.max_language_drop"
+op = "<="
+value = 0.05
+missing = "skip"
+
+[[gate.teacher.check]]
+id = "T4"
+label = "Teacher schema failures ≤ 0.5%"
+metric = "teacher.schema_failure_rate"
+op = "<="
+value = 0.005
+missing = "skip"
+
+# ---------------------------------------------------------------- promotion
+[gate.promotion]
+title = "Promotion gate P1–P6"
+approval_in_provisional = true
+
+[[gate.promotion.check]]
+id = "P1"
+label = "P1 stage metric vs the active model"
+kind = "p1"
+
+[[gate.promotion.check]]
+id = "P2"
+label = "P2 T3/T4 false positives on reviewed non-serious bands: 0"
+metric = "tier.fp_serious"
+op = "=="
+value = 0
+
+[[gate.promotion.check]]
+id = "P2.train"
+label = "P2 T3/T4 false positives on reviewed non-serious train-split bands: 0"
+metric = "tier.fp_serious@train"
+op = "=="
+value = 0
+missing = "skip"
+
+[[gate.promotion.check]]
+id = "P2.hn"
+label = "P2 hard-negative false positives: 0 in every category"
+prefix = "tier.hn_fp."
+op = "=="
+value = 0
+
+[[gate.promotion.check]]
+id = "P3"
+label = "P3 reviewed decisions newly contradicted (needs approval)"
+metric = "compare.new_reviewed_disagreements"
+op = "=="
+value = 0
+on_fail = "approval"
+
+[[gate.promotion.check]]
+id = "P4"
+label = "P4 INT8 parity: argmax agreement ≥ 99%"
+prefix = "parity.agreement."
+op = ">="
+value = 0.99
+missing = "skip"  # S6 has no INT8 export; use --strict for every other stage
+
+[[gate.promotion.check]]
+id = "P4.spans"
+label = "P4 INT8 parity, S2: ≥ 98% identical EVIDENCE spans"
+metric = "parity.span_identical.s2"
+op = ">="
+value = 0.98
+missing = "skip"
+
+[[gate.promotion.check]]
+id = "P5"
+label = "P5 churn ≤ 2% of public tiers"
+metric = "churn.rate"
+op = "<="
+value = 0.02
+
+[[gate.promotion.check]]
+id = "P5.134"
+label = "P5 changes into or out of {1, 3, 4} (needs approval)"
+metric = "churn.touching_134"
+op = "=="
+value = 0
+on_fail = "approval"
+
+[[gate.promotion.check]]
+id = "P6"
+label = "P6 sealed test: no headline metric drops by more than 0.02"
+kind = "p6"
+max_drop = 0.02
+
+[[gate.promotion.check]]
+id = "P6.fp"
+label = "P6 sealed test: T3/T4 false positives 0"
+metric = "tier.fp_serious"
+op = "=="
+value = 0
+on = "test"
+
+# ---------------------------------------------------------------- Gate R
+[gate.release]
+title = "Gate R — release (full reference set, on the box)"
+
+[[gate.release.check]]
+id = "R1"
+label = "Citation validity 100%"
+metric = "invariant.citation_validity"
+op = "=="
+value = 1.0
+
+[[gate.release.check]]
+id = "R2"
+label = "T3/T4 false positives, test split: 0"
+metric = "tier.fp_serious@test"
+op = "=="
+value = 0
+
+[[gate.release.check]]
+id = "R3"
+label = "T3/T4 false positives, all reviewed non-serious bands: 0"
+metric = "tier.fp_serious"
+op = "=="
+value = 0
+
+[[gate.release.check]]
+id = "R4"
+label = "T4 recall, test ≥ 0.85"
+metric = "tier.recall.t4@test"
+op = ">="
+value = 0.85
+
+[[gate.release.check]]
+id = "R5"
+label = "T4 recall, pooled ≥ 0.85"
+metric = "tier.recall.t4"
+op = ">="
+value = 0.85
+
+[[gate.release.check]]
+id = "R6"
+label = "Serious recall, pooled ≥ 0.80"
+metric = "tier.serious_recall"
+op = ">="
+value = 0.80
+
+[[gate.release.check]]
+id = "R7"
+label = "Under-call rate ≤ 0.05"
+metric = "tier.under_call"
+op = "<="
+value = 0.05
+
+[[gate.release.check]]
+id = "R8.s1"
+label = "Stage floor: S1 recall ≥ 0.98"
+metric = "stage.s1.recall"
+op = ">="
+value = 0.98
+waivable = true
+
+[[gate.release.check]]
+id = "R8.s2"
+label = "Stage floor: S2 overlap F1 ≥ 0.80"
+metric = "stage.s2.f1_overlap"
+op = ">="
+value = 0.80
+waivable = true
+
+[[gate.release.check]]
+id = "R8.s3"
+label = "Stage floor: S3 macro-F1 ≥ 0.75"
+metric = "stage.s3.macro_f1"
+op = ">="
+value = 0.75
+waivable = true
+
+[[gate.release.check]]
+id = "R8.s3p"
+label = "Stage floor: S3 polarity accuracy ≥ 0.90"
+metric = "stage.s3.polarity_acc"
+op = ">="
+value = 0.90
+waivable = true
+
+[[gate.release.check]]
+id = "R8.s4"
+label = "Stage floor: S4 accuracy ≥ 0.90"
+metric = "stage.s4.accuracy"
+op = ">="
+value = 0.90
+waivable = true
+
+[[gate.release.check]]
+id = "R8.s5"
+label = "Stage floor: S5 supported precision ≥ 0.95"
+metric = "stage.s5.supported_precision"
+op = ">="
+value = 0.95
+waivable = true
+
+[[gate.release.check]]
+id = "R9"
+label = "Claim precision (reviewed) ≥ 0.90"
+metric = "claim.precision"
+op = ">="
+value = 0.90
+
+[[gate.release.check]]
+id = "R10"
+label = "Reviewed usable claims rejected as wrong_subject ≤ 0.02"
+metric = "claim.wrong_subject_rate"
+op = "<="
+value = 0.02
+
+[[gate.release.check]]
+id = "R11"
+label = "Namesake trap rate ≤ 0.02"
+metric = "stage.s4.namesake_trap_rate"
+op = "<="
+value = 0.02
+missing = "skip"
+
+[[gate.release.check]]
+id = "R12"
+label = "Retrieval recall@20 after rerank ≥ 0.85"
+metric = "retrieval.recall_post"
+op = ">="
+value = 0.85
+
+[[gate.release.check]]
+id = "R13"
+label = "No language under 0.70 retrieval recall"
+metric = "retrieval.min_lang_recall"
+op = ">="
+value = 0.70
+missing = "skip"
+
+[[gate.release.check]]
+id = "R14"
+label = "Entity-resolution merge precision ≥ 0.99"
+metric = "er.merge_precision"
+op = ">="
+value = 0.99
+missing = "skip"
+
+[[gate.release.check]]
+id = "R15"
+label = "Namesake false merges 0"
+metric = "er.namesake_false_merges"
+op = "=="
+value = 0
+missing = "skip"
+
+[[gate.release.check]]
+id = "R16"
+label = "ECE on validation ≤ 0.05"
+metric = "calib.ece@val"
+op = "<="
+value = 0.05
+missing = "skip"
+
+[[gate.release.check]]
+id = "R17"
+label = "Template validator 100%"
+metric = "summary.validator_pass"
+op = "=="
+value = 1.0
+
+[[gate.release.check]]
+id = "R18"
+label = "Forbidden phrases 0"
+metric = "summary.forbidden_phrases"
+op = "=="
+value = 0
+
+[[gate.release.check]]
+id = "R19"
+label = "Projected throughput, CPU INT8 ≥ 500 bands/day"
+metric = "cost.bands_per_day"
+op = ">="
+value = 500
+missing = "skip"
+
+[[gate.release.check]]
+id = "R20.s3"
+label = "Teacher precision against clicks, S3 ≥ 0.85"
+metric = "teacher.precision.s3"
+op = ">="
+value = 0.85
+missing = "skip"
+
+[[gate.release.check]]
+id = "R20.s5"
+label = "Teacher precision against clicks, S5 ≥ 0.85"
+metric = "teacher.precision.s5"
+op = ">="
+value = 0.85
+missing = "skip"
+
+# ---------------------------------------------------------------- P1 table
+# Headline metrics per stage; floors are targets (reported), except those with
+# blocks = "reviewed", which feed false positives directly.
+[p1.s1]
+headline = [
+  { metric = "stage.s1.recall", higher_is_better = true },
+  { metric = "stage.s1.pass_rate", higher_is_better = false },
+]
+floors = [{ metric = "stage.s1.recall", op = ">=", value = 0.98 }]
+
+[p1.s2]
+headline = [
+  { metric = "stage.s2.f1_overlap", higher_is_better = true },
+  { metric = "stage.s2.f1_exact", higher_is_better = true },
+]
+floors = [{ metric = "stage.s2.f1_overlap", op = ">=", value = 0.80 }]
+
+[p1.s3]
+headline = [
+  { metric = "stage.s3.macro_f1", higher_is_better = true },
+  { metric = "stage.s3.polarity_acc", higher_is_better = true },
+]
+floors = [
+  { metric = "stage.s3.macro_f1", op = ">=", value = 0.75 },
+  { metric = "stage.s3.polarity_acc", op = ">=", value = 0.90 },
+]
+
+[p1.s4]
+headline = [
+  { metric = "stage.s4.accuracy", higher_is_better = true },
+  { metric = "stage.s4.namesake_trap_rate", higher_is_better = false },
+]
+floors = [
+  { metric = "stage.s4.accuracy", op = ">=", value = 0.90 },
+  { metric = "stage.s4.namesake_trap_rate", op = "<=", value = 0.02, blocks = "reviewed" },
+]
+
+[p1.s5]
+headline = [
+  { metric = "stage.s5.supported_precision", higher_is_better = true },
+  { metric = "stage.s5.supported_recall", higher_is_better = true },
+]
+floors = [{ metric = "stage.s5.supported_precision", op = ">=", value = 0.95, blocks = "reviewed" }]
+
+[p1.s6]
+tolerance = 0.05
+require_improvement = false
+headline = [{ metric = "stage.s6.faithfulness", higher_is_better = true }]
+
+[p1.scorer]
+headline = [
+  { metric = "tier.serious_recall", higher_is_better = true },
+  { metric = "tier.recall.t4", higher_is_better = true },
+  { metric = "calib.ece", higher_is_better = false },
+]
+floors = [
+  { metric = "tier.serious_recall", op = ">=", value = 0.80 },
+  { metric = "calib.ece", op = "<=", value = 0.05 },
+]

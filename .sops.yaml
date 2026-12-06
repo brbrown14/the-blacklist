@@ -1,0 +1,16 @@
+# sops creation rules (template). Replace both recipients before the first
+# `sops --encrypt`; they cannot be known in advance.
+#
+#   age-keygen -o /etc/blacklist/age.key     # on the host, root, mode 0400
+#   age-keygen -o owner-offline.key          # on the owner's offline medium
+#
+# The public key is printed by age-keygen ("Public key: age1…").
+# Two recipients, so the file can still be read from the offline copy when
+# the host key is lost (docs/08-ops-legal-trust/backup-dr.md, "Keys and
+# custody"). After changing recipients: `sops updatekeys config/secrets.enc.yaml`.
+creation_rules:
+  - path_regex: ^config/secrets\.enc\.yaml$
+    # TODO(owner): replace the two placeholders with real age public keys.
+    age: >-
+      age1REPLACE_WITH_THE_HOST_PUBLIC_KEY,
+      age1REPLACE_WITH_THE_OWNER_OFFLINE_PUBLIC_KEY

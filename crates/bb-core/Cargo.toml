@@ -9,6 +9,12 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+# Enables the ONNX Runtime CUDA execution provider (worker image, GPU path).
+# Without it the chain always runs on the CPU provider (INT8).
+cuda = ["ort/cuda"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -22,15 +28,27 @@ anyhow = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
 tokenizers = { workspace = true }
 ort = { workspace = true }
 schemars = { workspace = true }
 reqwest = { workspace = true }
-async-openai = { workspace = true }
 async-trait = { workspace = true }
 half = { workspace = true }
 sha2 = { workspace = true }
+hex = { workspace = true }
 unicode-normalization = { workspace = true }
+arc-swap = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+object_store = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+zstd = { workspace = true }
+fastrand = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
 
 [lints]
 workspace = true

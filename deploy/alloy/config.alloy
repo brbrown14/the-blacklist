@@ -1,0 +1,57 @@
+// Grafana Alloy: ships container logs to Loki (profile `obs-logs`).
+// Reads Docker's json-file logs from disk; the Docker socket is not mounted,
+// so lines are labelled by container id, and by service where the JSON log
+// line itself names one (bb-core's JSON logs carry `service`).
+// UNVERIFIED against Alloy 1.8.
+
+local.file_match "docker" {
+	path_targets = [{
+		__path__ = "/var/lib/docker/containers/*/*-json.log",
+		job      = "docker",
+	}]
+	sync_period = "30s"
+}
+
+loki.source.file "docker" {
+	targets    = local.file_match.docker.targets
+	forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+	// Unwrap Docker's envelope: {"log": "...", "stream": "...", "time": "..."}.
+	stage.docker { }
+
+	// Container id from the file path.
+	stage.regex {
+		source     = "filename"
+		expression = "/var/lib/docker/containers/(?P<container_id>[0-9a-f]{12})"
+	}
+
+	// Our own services log JSON with `service` and `level`.
+	stage.json {
+		expressions = {
+			service = "service",
+			level   = "level",
+		}
+	}
+
+	stage.labels {
+		values = {
+			container_id = "",
+			service      = "",
+			level        = "",
+		}
+	}
+
+	stage.label_drop {
+		values = ["filename"]
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

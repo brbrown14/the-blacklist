@@ -1,0 +1,167 @@
+# Shared snippets for the three entry files:
+#   Caddyfile.public    public deployment: real host names, ACME certificates
+#   Caddyfile.personal  personal mode (G-13): LAN, Caddy's local CA
+#   Caddyfile.dev       development: plain HTTP on :8080, one site
+# The caddy service picks one with EDGE_MODE (deploy/docker-compose.yml).
+# This file holds snippets only; it is never loaded on its own.
+#
+# Routing (G-11): the public host serves /api/v1 only, the admin host serves
+# /admin/api/v1, the identity provider under /auth and Grafana under
+# /grafana. /metrics and /readyz of the API are never proxied.
+# Outline: docs/08-ops-legal-trust/security.md, "Caddy outline".
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Permissions-Policy "geolocation=(), camera=(), microphone=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+	}
+}
+
+# No unsafe-inline, no third-party origins (the Vite build must not inline
+# scripts or styles). Applied to our own pages and API only: Authelia sends
+# its own policy and Grafana needs a different one.
+(csp) {
+	header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+}
+
+# JSON access log to stdout with the client address and identifying headers
+# removed (log policy, docs/08-ops-legal-trust/observability.md).
+(access_log) {
+	log {
+		output stdout
+		format filter {
+			fields {
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				request>headers>X-Forwarded-For delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>User-Agent delete
+				request>headers>Referer delete
+				request>uri query {
+					delete q
+				}
+				resp_headers>Set-Cookie delete
+			}
+			wrap json
+		}
+	}
+}
+
+# Static single-page app. args[0] is the entry document: /index.html on the
+# public host, /admin.html on the admin host.
+(spa) {
+	handle {
+		import csp
+		root * /srv/web
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@documents not path /assets/*
+		header @documents Cache-Control "no-cache"
+		try_files {path} {args[0]}
+		file_server
+	}
+}
+
+(public_site) {
+	encode zstd gzip
+	import security_headers
+	import access_log
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# The admin surface does not exist on this host name.
+	@admin path /admin /admin/* /admin.html /auth /auth/* /grafana /grafana/*
+	handle @admin {
+		respond 404
+	}
+
+	handle /api/v1/* {
+		import csp
+		request_body {
+			max_size 64KB
+		}
+		# Caddy sets X-Forwarded-For itself and discards a client-supplied
+		# one (no trusted_proxies); the API trusts exactly one proxy.
+		reverse_proxy api:8000
+	}
+	handle /api/* {
+		respond 404
+	}
+
+	# The AI-crawler list is maintained here (docs/06-public-api-web/seo-prerender.md).
+	handle /robots.txt {
+		root * /etc/caddy
+		templates
+		file_server
+	}
+
+	import spa /index.html
+}
+
+# Server-rendered band pages and the sitemap (W-03). Needs
+# api.web_shell_dir to be set, so only the public entry file imports it.
+(prerender) {
+	@prerender path /band/* /sitemap.xml /sitemap-*.xml
+	handle @prerender {
+		import csp
+		reverse_proxy api:8000
+	}
+}
+
+(admin_site) {
+	encode zstd gzip
+	import security_headers
+	import access_log
+	header X-Robots-Tag "noindex, nofollow"
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle /admin/api/v1/* {
+		import csp
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy api:8000
+	}
+	# The public API is not served on the admin host.
+	handle /api/* {
+		respond 404
+	}
+
+	# Authelia, served under the /auth sub-path (server.address in
+	# deploy/authelia/configuration.yml).
+	redir /auth /auth/ 308
+	handle /auth/* {
+		reverse_proxy idp:9091
+	}
+
+	# Grafana: Authelia forward-auth first (rule: group bb-admin, two factors).
+	redir /grafana /grafana/ 308
+	handle /grafana/* {
+		forward_auth idp:9091 {
+			uri /auth/api/authz/forward-auth
+			copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+		}
+		reverse_proxy grafana:3000
+	}
+
+	# O-05: to restrict the console to a VPN or the LAN, uncomment and adjust.
+	# @outside not remote_ip 10.0.0.0/8 192.168.0.0/16
+	# handle @outside {
+	# 	respond 404
+	# }
+
+	import spa /admin.html
+}

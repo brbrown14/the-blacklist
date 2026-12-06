@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+# Outbound rules for the `egress` Compose network (bridge name bb-egress;
+# docs/08-ops-legal-trust/security.md, SSRF and egress).
+# The application's own SSRF guard is the first line; this is the second.
+#
+# Load:    nft -f deploy/host/nftables-egress.nft
+# Persist: copy to /etc/nftables.d/ and include it from /etc/nftables.conf.
+#
+# UNVERIFIED: never loaded. Hook priority is chosen to run before Docker's
+# own forward chains; check with `nft list ruleset` on the host.
+
+table inet bb_egress
+delete table inet bb_egress
+
+table inet bb_egress {
+	chain forward {
+		type filter hook forward priority -10; policy accept;
+
+		# Only traffic that enters from the egress bridge is filtered.
+		iifname != "bb-egress" return
+
+		ct state established,related accept
+
+		# Never to private, link-local, loopback or metadata addresses.
+		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 127.0.0.0/8, 100.64.0.0/10, 224.0.0.0/4 } drop
+		ip6 daddr { fc00::/7, fe80::/10, ::1/128, ff00::/8 } drop
+
+		# Web only. DNS goes to Docker's embedded resolver, which is not forwarded.
+		tcp dport { 80, 443 } accept
+		# TODO(owner): if Grafana or another service on this network must
+		# reach an SMTP relay, allow that one host and port here.
+
+		counter drop
+	}
+}

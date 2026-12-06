@@ -1,0 +1,110 @@
+# Hard-rule thresholds, ruleset_version 1.
+# Owner: docs/04-analysis-engine/scoring.md and graph-propagation.md.
+#
+# Loaded by bb-analysis (`rules::Ruleset`) from `<config dir>/<analysis.rules_file>`
+# and compiled into the crate as the default. Any change to a value in this
+# file needs a new file `rules.v<n+1>.toml`, a bump of
+# `bb_core::version::RULESET_VERSION` and a CPU-only re-score
+# (`bb-cli rescore --all`). All values are starting values; the eval harness
+# (07) tunes them against the reference set.
+
+ruleset_version = 1
+
+# A claim counts in an eligibility rule only when its own source domain has
+# one of these reputations and at least this weight (HR-10).
+[qualifying]
+reputations = ["primary", "reference", "journalism", "research"]
+min_weight = 0.4
+
+# HR-30: T4 eligibility.
+[hr30]
+min_imagery_docs = 2
+min_qualifying_groups = 2
+
+# HR-40: T3 eligibility.
+[hr40]
+scene_min_claims = 3
+scene_min_distinct = 2
+scene_min_docs = 2
+structural_scene_min_claims = 2
+structural_min = 2
+
+# HR-50: T2 by direct evidence.
+[hr50]
+accusation_min_claims = 2
+accusation_min_groups = 2
+
+# HR-60: T2 by association.
+[hr60]
+assoc_1hop_min = 0.50
+neighbour_min_contribution = 0.30
+neighbours_min = 2
+
+# HR-99: review reasons.
+[hr99]
+wrong_subject_alarm = 3
+
+# Which claims are cited (assessment_claim.role).
+[cited]
+max_decisive = 6
+max_supporting = 12
+max_context = 6
+
+# Confidence terms and penalties.
+[confidence]
+w_ind = 0.30
+w_rep = 0.20
+w_margin = 0.15
+w_cov = 0.15
+w_rev = 0.20
+ind_groups_full = 3.0
+margin_span = 0.3
+margin_rules_only = 0.5
+cov_connectors_full = 5.0
+cov_no_profile_factor = 0.7
+penalty_denial = 0.10
+penalty_disagreement = 0.15
+penalty_same_name = 0.10
+penalty_low_extract = 0.05
+low_extract_threshold = 0.40
+assoc_only_cap = 0.60
+t0_short_circuit_factor = 0.6
+t0_short_circuit_min_docs = 3
+
+# Scorer defaults used when calibration.json lacks a threshold.
+[model]
+p_hi_default = 0.72
+theta_explicit_default = 0.60
+p_lo_default = 0.15
+
+# Graph propagation (association features).
+[graph]
+damping = 0.3
+kind_cap = 0.9
+hop2_cap = 0.30
+tau_t4 = 1.0
+tau_t3 = 0.7
+recency_half_life_years = 10.0
+recency_unknown = 0.7
+overlap_years = 3
+overlap_none = 0.5
+guest_factor = 0.6
+predates_factor = 0.5
+max_intermediates = 60
+
+[graph.weights]
+on_flagged_label = 0.70
+at_flagged_festival = 0.60
+split_with_flagged = 0.80
+collab_with_flagged = 0.50
+shared_member = 0.70
+member_in_flagged_org = 0.90
+label_mate = 0.50
+festival_bill = 0.35
+
+# Intermediates above these degrees are excluded from 2-hop relations.
+[graph.hubs]
+label_max = 300
+festival_max = 150
+person_max = 15
+band_max = 40

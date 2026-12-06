@@ -9,6 +9,11 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+# ONNX Runtime CUDA execution provider (GPU worker image).
+cuda = ["bb-core/cuda"]
+
 [dependencies]
 bb-core = { path = "../bb-core" }
 bb-db = { path = "../bb-db" }
@@ -25,6 +30,10 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+axum = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

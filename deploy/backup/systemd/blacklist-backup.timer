@@ -1,0 +1,10 @@
+[Unit]
+Description=The Blacklist: nightly backup at 03:15 UTC
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

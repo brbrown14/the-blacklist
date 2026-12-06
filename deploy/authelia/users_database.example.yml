@@ -1,0 +1,19 @@
+# Example Authelia users file. Copy to ${DATA_ROOT}/idp-data/users_database.yml
+# (owner 10002:10002, mode 0600) and replace every value. Never commit the
+# real file.
+#
+# Password digest:
+#   docker run --rm -it authelia/authelia:4.39.1 authelia crypto hash generate argon2
+#
+# Groups map to console roles in bb-api (config [oidc] role mapping):
+#   bb-admin     administrator; also the only group allowed into Grafana
+#   bb-reviewer  reviewer
+users:
+  owner:
+    disabled: false
+    displayname: "CHANGE_ME"
+    password: "$argon2id$v=19$m=65536,t=3,p=4$CHANGE_ME$CHANGE_ME"
+    email: owner@example.invalid
+    groups:
+      - bb-admin
+      - bb-reviewer

@@ -1,0 +1,32 @@
+# Words that mark music context near an ambiguous alias (rule R4), and the
+# music-press domains on which the rule may fire in addition to sources of
+# reputation `reference` or `primary`. Compared in matching form.
+cues = [
+  "band", "bands", "album", "albums", "ep", "demo", "demos", "lp", "single", "split", "song", "songs", "track",
+  "tracks", "record", "records", "release", "released", "label", "tour", "gig", "concert", "festival", "lineup",
+  "line-up", "vocalist", "guitarist", "drummer", "bassist", "frontman", "discography", "metal", "punk", "hardcore",
+  "musician", "musicians", "riff", "riffs", "setlist", "debut", "reissue", "vinyl", "cassette",
+  "gruppe", "kapelle", "platte", "scheibe", "konzert", "sanger", "gitarrist", "schlagzeuger", "veroffentlichung",
+  "groupe", "chanson", "chanteur", "guitariste", "batteur", "concert", "morceau", "disque",
+  "banda", "grupo", "disco", "cancion", "cantante", "guitarrista", "baterista", "concierto", "gira",
+  "gruppo", "canzone", "chitarrista", "batterista", "concerto",
+  "zespol", "zespolu", "plyta", "plyty", "koncert", "wokalista", "gitarzysta", "perkusista", "utwor",
+  "yhtye", "yhtyeen", "bandi", "levy", "keikka", "laulaja", "kitaristi", "rumpali", "kappale",
+  "bandet", "skiva", "skivan", "lat", "konsert", "sangare", "gitarrist", "trummis", "plate", "plata",
+  "группа", "группы", "альбом", "альбома", "песня", "концерт", "вокалист", "гитарист", "барабанщик", "релиз",
+  "гурт", "альбому", "пісня",
+  "kapela", "skupina", "deska", "koncert", "zpevak", "kytarista",
+  "zenekar", "lemez", "koncert", "enekes",
+  "συγκροτημα", "αλμπουμ", "τραγουδι",
+]
+
+press_domains = [
+  "metal-archives.com", "bandcamp.com", "discogs.com", "musicbrainz.org", "last.fm", "rateyourmusic.com",
+  "metalstorm.net", "metal.de", "metalinjection.net", "metalsucks.net", "blabbermouth.net", "decibelmagazine.com",
+  "invisibleoranges.com", "nocleansinging.com", "angrymetalguy.com", "metal-hammer.de", "rockhard.de",
+  "legacy.de", "deaf-forever.de", "powermetal.de", "stormbringer.at", "lordsofmetal.nl", "zwaremetalen.com",
+  "metalitalia.com", "truemetal.it", "spirit-of-metal.com", "thrashocore.com", "metalorgie.com",
+  "noizz.pl", "kvlt.pl", "imperiumi.net", "kaaoszine.fi", "inferno.fi", "scenepointblank.com", "cvltnation.com",
+  "brooklynvegan.com", "stereogum.com", "pitchfork.com", "thequietus.com", "loudersound.com", "kerrang.com",
+  "revolvermag.com", "heavyblogisheavy.com", "toiletovhell.com", "lambgoat.com", "punknews.org",
+]

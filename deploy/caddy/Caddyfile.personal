@@ -1,0 +1,35 @@
+# Personal mode (G-13): reachable on the LAN or localhost only, certificates
+# from Caddy's own local CA. PUBLIC_HOST and ADMIN_HOST come from the
+# environment (.env); they must resolve to the host on the LAN (router DNS or
+# /etc/hosts). Authelia needs real host names: no IP addresses, no bare
+# "localhost".
+#
+# Trust the CA once on each device that uses the site:
+#   ${DATA_ROOT}/caddy-data/caddy/pki/authorities/local/root.crt
+{
+	metrics
+}
+
+import Caddyfile
+
+{$PUBLIC_HOST} {
+	tls internal
+	header X-Robots-Tag "noindex, nofollow"
+	import public_site
+}
+
+{$ADMIN_HOST} {
+	tls internal
+	import admin_site
+}
+
+# Health and metrics for the health check and Prometheus; reachable only
+# from the internal `app` network (the port is not published).
+http://:9180 {
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle /metrics {
+		metrics
+	}
+}

@@ -14,7 +14,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.83"
+rust-version = "1.94"
 license = "MIT OR Apache-2.0"
 authors = ["The Blacklist"]
 repository = "https://github.com/OWNER/the-blacklist"
@@ -29,12 +29,15 @@ tokio-util = { version = "0.7", features = ["io"] }
 async-trait = "0.1"
 futures = "0.3"
 bytes = "1"
+fastrand = "2"
+hex = "0.4"
+base64 = "0.22"
 
 # Serialisation and config
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
-figment = { version = "0.10", features = ["toml", "env"] }
+figment = { version = "0.10", features = ["toml", "env", "yaml"] }
 secrecy = { version = "0.10", features = ["serde"] }
 
 # IDs, time, errors
@@ -50,8 +53,8 @@ metrics = "0.24"
 metrics-exporter-prometheus = "0.19"
 
 # Storage
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "time", "json", "migrate"] }
-pgvector = { version = "0.4", features = ["halfvec", "postgres"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "time", "json", "migrate", "macros", "derive"] }
+pgvector = { version = "0.4", features = ["halfvec", "sqlx"] }
 object_store = { version = "0.14", features = ["aws", "fs"] }
 
 # HTTP / web
@@ -64,7 +67,7 @@ utoipa-axum = "0.3"
 moka = { version = "0.12", features = ["future"] }
 askama = "0.16"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "zstd", "stream", "json"] }
-url = "2"
+url = { version = "2", features = ["serde"] }
 
 # Auth / sessions
 openidconnect = "4"
@@ -103,7 +106,8 @@ regex = "1"
 dom_smoothie = "0.20"
 
 # Analysis / inference
-ort = "2.0.0-rc.15"
+# rustls, not the default native-tls: the build then needs no system OpenSSL or pkg-config.
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "copy-dylibs", "tls-rustls", "api-31"] }
 schemars = "1"
 jsonschema = "0.64"
 async-openai = { version = "0.43", default-features = false, features = ["chat-completion", "types", "rustls"] }

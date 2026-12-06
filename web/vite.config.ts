@@ -11,6 +11,16 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  // Dev only: the API runs separately (default `[api].bind`); same-origin in production.
+  server: {
+    proxy: {
+      "/api": { target: process.env.BB_API_ORIGIN ?? "http://127.0.0.1:8000", changeOrigin: false },
+      "/admin/api": {
+        target: process.env.BB_API_ORIGIN ?? "http://127.0.0.1:8000",
+        changeOrigin: false,
+      },
+    },
+  },
   build: {
     rollupOptions: {
       input: {

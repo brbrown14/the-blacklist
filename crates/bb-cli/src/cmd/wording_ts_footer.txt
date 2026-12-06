@@ -1,0 +1,11 @@
+
+export type Wording = typeof wording;
+export type TierWording = Wording["tier"][number];
+export type TierValue = TierWording["tier"];
+
+/** Wording of one tier (T0–T4). */
+export function tierWording(tier: number): TierWording {
+  const found = wording.tier.find((t) => t.tier === tier);
+  if (!found) throw new Error(`unknown tier ${tier}`);
+  return found;
+}

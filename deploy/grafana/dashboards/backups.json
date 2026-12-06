@@ -1,0 +1,13 @@
+{
+  "uid": "bb-backups", "title": "Backups", "tags": ["blacklist"], "schemaVersion": 39, "version": 1,
+  "refresh": "5m", "time": {"from": "now-30d", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "stat", "title": "Hours since last successful backup", "gridPos": {"h": 6, "w": 8, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "(time() - bb_backup_last_success_timestamp_seconds) / 3600"}]},
+    {"id": 2, "type": "stat", "title": "Days since last restore drill", "gridPos": {"h": 6, "w": 8, "x": 8, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "(time() - bb_backup_restore_drill_timestamp_seconds) / 86400"}]},
+    {"id": 3, "type": "stat", "title": "Minutes since last audit head export", "gridPos": {"h": 6, "w": 8, "x": 16, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "(time() - bb_audit_head_export_timestamp_seconds) / 60"}]},
+    {"id": 4, "type": "timeseries", "title": "Backup duration (s)", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_backup_duration_seconds", "legendFormat": "duration"}]},
+    {"id": 5, "type": "timeseries", "title": "Backup size by part (bytes)", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_backup_size_bytes", "legendFormat": "{{part}}"}]},
+    {"id": 6, "type": "stat", "title": "Audit chain verifies", "gridPos": {"h": 6, "w": 12, "x": 0, "y": 14}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_audit_chain_ok"}]},
+    {"id": 7, "type": "stat", "title": "Last journal sync (minutes ago)", "gridPos": {"h": 6, "w": 12, "x": 12, "y": 14}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "(time() - bb_backup_journal_last_success_timestamp_seconds) / 60"}]}
+  ]
+}

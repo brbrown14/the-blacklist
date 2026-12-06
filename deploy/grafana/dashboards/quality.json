@@ -1,0 +1,14 @@
+{
+  "uid": "bb-quality", "title": "Quality signals", "tags": ["blacklist"], "schemaVersion": 39, "version": 1,
+  "refresh": "5m", "time": {"from": "now-7d", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Claims per day (all labels)", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "increase(bb_analysis_claims_total[1d])"}]},
+    {"id": 2, "type": "timeseries", "title": "Quote invariant failures and injection suspects per day", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(increase(bb_analysis_quote_invariant_failed_total[1d]))", "legendFormat": "quote invariant failed"}, {"refId": "B", "expr": "sum(increase(bb_analysis_injection_suspect_total[1d]))", "legendFormat": "injection suspect"}]},
+    {"id": 3, "type": "timeseries", "title": "Scoring: rules fired per day", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "increase(bb_score_rule_fired_total[1d])"}]},
+    {"id": 4, "type": "timeseries", "title": "Scorer model and rules disagree, per day", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(increase(bb_score_model_rule_disagreement_total[1d]))", "legendFormat": "disagreements"}]},
+    {"id": 5, "type": "timeseries", "title": "Assessment transitions per day", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "increase(bb_assessment_transitions_total[1d])"}]},
+    {"id": 6, "type": "timeseries", "title": "Assessments withdrawn, drafts rejected per day", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(increase(bb_assessment_withdrawn_total[1d]))", "legendFormat": "withdrawn"}, {"refId": "B", "expr": "sum(increase(bb_review_draft_rejected_total[1d]))", "legendFormat": "drafts rejected"}]},
+    {"id": 7, "type": "timeseries", "title": "Mentions tagged and summaries per day", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(increase(bb_mention_tagged_total[1d]))", "legendFormat": "mentions"}, {"refId": "B", "expr": "sum(increase(bb_summary_total[1d]))", "legendFormat": "summaries"}]},
+    {"id": 8, "type": "timeseries", "title": "Spot checks answered per day", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "increase(bb_spot_checks_answered_total[1d])"}]}
+  ]
+}

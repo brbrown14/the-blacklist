@@ -1,0 +1,25 @@
+{
+  "run_id": "01940000-0000-7000-8000-00000000000a",
+  "started_at": "2027-01-03T10:00:00Z",
+  "finished_at": "2027-01-03T10:00:30Z",
+  "reference": "r2027-01-03",
+  "gate_mode": "provisional",
+  "split": "val",
+  "corpus_id": "c0ffee00",
+  "provider": "cpu-int8",
+  "stages": "all",
+  "models": {
+    "s1": "s1@000000000001", "s2": "s2@000000000001", "s3": "s3@000000000001",
+    "s4": "s4@000000000001", "s5": "s5@000000000001", "s6": "s6@000000000001",
+    "scorer_version": "rules-only", "ruleset_version": 1, "hypotheses_version": "hyp@1",
+    "summary_version": "template@1", "lexicon_version": 1,
+    "embed_model": "bge-m3@000000000001#i1", "pipeline_version": "0.1.0"
+  },
+  "candidate": null,
+  "git_commit": "0000000",
+  "config_hash": "feedface",
+  "seeds": {"run": 7},
+  "clock": "2027-01-03T00:00:00Z",
+  "thresholds": {"theta_1": 0.1, "theta_sup": 0.9, "theta_tr": 0.8, "top_n": 20, "k_candidates": 100},
+  "counters": {"quote_invariant_failed": 0}
+}

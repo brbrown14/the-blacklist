@@ -1,0 +1,178 @@
+/*
+ * Design tokens and base styles of the public site.
+ *
+ * Sober by intent: this is an evidence record, so there is no alarm red, no
+ * animation and no decoration. System fonts only (no third-party or
+ * downloaded fonts; CSP `font-src 'self'`). Light and dark follow the
+ * visitor's system setting.
+ *
+ * Raw values live in `--bb-*` custom properties (also read by the graph
+ * canvas); the Tailwind theme maps colour utilities onto them, so the dark
+ * scheme only overrides the raw values.
+ *
+ * Tier colours: pages.md fixes labels and meanings, not hues. The hues below
+ * are muted and ordered warm (4) to neutral (0); every pairing of `ink` on
+ * `bg` exceeds 7:1. Tier is never conveyed by colour alone: badges always
+ * carry the label text and a distinct icon shape.
+ */
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --bb-paper: #faf9f6;
+  --bb-panel: #ffffff;
+  --bb-ink: #1c1b19;
+  --bb-muted: #57544e;
+  --bb-line: #d8d5ce;
+  --bb-line-strong: #8d8a83;
+  --bb-accent: #1d4f82;
+  --bb-focus: #0b57d0;
+  --bb-mark: #f1e6b8;
+
+  --bb-attention-bg: #f7efe2;
+  --bb-attention-line: #8a5a12;
+  --bb-attention-ink: #6b4208;
+
+  --bb-tier4-bg: #f3e3e3;
+  --bb-tier4-ink: #6b1d1d;
+  --bb-tier4-line: #8a2b2b;
+  --bb-tier3-bg: #f6e6d8;
+  --bb-tier3-ink: #6e3a12;
+  --bb-tier3-line: #9a561f;
+  --bb-tier2-bg: #f3ecd2;
+  --bb-tier2-ink: #5a4a0e;
+  --bb-tier2-line: #8a7320;
+  --bb-tier1-bg: #e1e9f2;
+  --bb-tier1-ink: #23466b;
+  --bb-tier1-line: #3d6694;
+  --bb-tier0-bg: #ebebe8;
+  --bb-tier0-ink: #3d3c38;
+  --bb-tier0-line: #77756e;
+  --bb-unrated-line: #77756e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bb-paper: #151412;
+    --bb-panel: #1d1c1a;
+    --bb-ink: #ecebe7;
+    --bb-muted: #b3b0a8;
+    --bb-line: #3a3834;
+    --bb-line-strong: #8f8c85;
+    --bb-accent: #9cc3ec;
+    --bb-focus: #a8c7fa;
+    --bb-mark: #5a4a0e;
+
+    --bb-attention-bg: #2e2413;
+    --bb-attention-line: #d9a54a;
+    --bb-attention-ink: #f0cf93;
+
+    --bb-tier4-bg: #3a1b1b;
+    --bb-tier4-ink: #f2caca;
+    --bb-tier4-line: #c97070;
+    --bb-tier3-bg: #3b2616;
+    --bb-tier3-ink: #f3d3b5;
+    --bb-tier3-line: #cf8d55;
+    --bb-tier2-bg: #36300f;
+    --bb-tier2-ink: #eadf9f;
+    --bb-tier2-line: #b9a23e;
+    --bb-tier1-bg: #1a2b3d;
+    --bb-tier1-ink: #c5daf0;
+    --bb-tier1-line: #6d98c6;
+    --bb-tier0-bg: #2a2927;
+    --bb-tier0-ink: #dddbd5;
+    --bb-tier0-line: #8f8c85;
+    --bb-unrated-line: #8f8c85;
+  }
+}
+
+@theme {
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --color-paper: var(--bb-paper);
+  --color-panel: var(--bb-panel);
+  --color-ink: var(--bb-ink);
+  --color-muted: var(--bb-muted);
+  --color-line: var(--bb-line);
+  --color-line-strong: var(--bb-line-strong);
+  --color-accent: var(--bb-accent);
+  --color-focus: var(--bb-focus);
+  --color-mark: var(--bb-mark);
+
+  --color-attention-bg: var(--bb-attention-bg);
+  --color-attention-line: var(--bb-attention-line);
+  --color-attention-ink: var(--bb-attention-ink);
+
+  --color-tier4-bg: var(--bb-tier4-bg);
+  --color-tier4-ink: var(--bb-tier4-ink);
+  --color-tier4-line: var(--bb-tier4-line);
+  --color-tier3-bg: var(--bb-tier3-bg);
+  --color-tier3-ink: var(--bb-tier3-ink);
+  --color-tier3-line: var(--bb-tier3-line);
+  --color-tier2-bg: var(--bb-tier2-bg);
+  --color-tier2-ink: var(--bb-tier2-ink);
+  --color-tier2-line: var(--bb-tier2-line);
+  --color-tier1-bg: var(--bb-tier1-bg);
+  --color-tier1-ink: var(--bb-tier1-ink);
+  --color-tier1-line: var(--bb-tier1-line);
+  --color-tier0-bg: var(--bb-tier0-bg);
+  --color-tier0-ink: var(--bb-tier0-ink);
+  --color-tier0-line: var(--bb-tier0-line);
+  --color-unrated-line: var(--bb-unrated-line);
+}
+
+@layer base {
+  html {
+    background-color: var(--bb-paper);
+    color: var(--bb-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100vh;
+    line-height: 1.5;
+  }
+
+  /* One visible focus style everywhere (WCAG 2.4.7, 2.4.11). */
+  :focus-visible {
+    outline: 3px solid var(--bb-focus);
+    outline-offset: 2px;
+  }
+
+  /* Elements focused by script (main region, headings, evidence cards). */
+  [tabindex="-1"]:focus {
+    outline: 3px solid var(--bb-focus);
+    outline-offset: 2px;
+  }
+
+  main[tabindex="-1"]:focus {
+    outline: none;
+  }
+
+  mark {
+    background-color: var(--bb-mark);
+    color: inherit;
+    padding: 0 0.1em;
+  }
+
+  ::selection {
+    background-color: var(--bb-mark);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

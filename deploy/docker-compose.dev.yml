@@ -1,0 +1,195 @@
+# Development override: no GPU, no model files, no sops, no login.
+#
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build
+#
+# Brings up: postgres, migrate (one-shot), db-roles (one-shot), api, worker
+# (CPU build) and caddy with the built
+# web app on http://localhost:8080 (public site) and
+# http://localhost:8080/admin.html (console, signed in by the dev bypass).
+#
+# Differences from the base file:
+#   - profile `dev`: inference.fake, chain.fake, teacher.stub, fetch.replay,
+#     oidc.dev_bypass_sub (config/dev.toml);
+#   - object store is a directory on a volume (file://) instead of Garage;
+#   - secrets are the committed, dev-only files under deploy/dev/;
+#   - data lives in ordinary named volumes, not under /srv/blacklist;
+#   - Garage, the model servers, Authelia and the observability stack are
+#     moved behind opt-in profiles (`garage`, `models`, `idp`, `obs`) and do
+#     not start;
+#   - postgres :5432 and api :8000 are published on 127.0.0.1.
+#
+# Needs Docker Compose >= 2.24.4 for the !override tag (it replaces a value
+# instead of merging it).
+
+x-dev-env: &dev-env
+  BB_PROFILE: dev
+  BB_API__PUBLIC_HOST: localhost
+  BB_API__ADMIN_HOST: localhost
+  BB_OBJECT_STORE__URL: file:///var/lib/blacklist/objects
+  BB_WORKER__TMP_DIR: /var/tmp/blacklist
+  BB_CHAIN__CACHE_DIR: /var/cache/blacklist/models
+
+x-dev-rust-build-args: &dev-rust-build-args
+  # Cargo.lock is committed and used when present; this only keeps a checkout
+  # without one buildable.
+  REQUIRE_LOCKFILE: "false"
+
+services:
+  postgres:
+    # Small memory settings for a workstation; the file's values are for the
+    # 32 GB host.
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - maintenance_work_mem=256MB
+    shm_size: 256mb
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dev-pgdata:/var/lib/postgresql/data
+    networks: [dev]
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+  migrate:
+    build:
+      args: *dev-rust-build-args
+    environment: *dev-env
+    volumes:
+      - dev-objects:/var/lib/blacklist/objects
+
+  # Reference rows from deploy/seed (`bb-cli seed reference`, idempotent).
+  seed:
+    extends:
+      file: docker-compose.yml
+      service: migrate
+    build:
+      args: *dev-rust-build-args
+    command: ["seed", "reference"]
+    environment: *dev-env
+    volumes:
+      - dev-objects:/var/lib/blacklist/objects
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+
+  api:
+    build:
+      args: *dev-rust-build-args
+    environment: *dev-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - dev-objects:/var/lib/blacklist/objects
+    networks: [dev]
+    depends_on: !override
+      db-roles:
+        condition: service_completed_successfully
+
+  worker:
+    image: bb-worker:dev-cpu
+    build:
+      target: cpu
+      args:
+        REQUIRE_LOCKFILE: "false"
+        WORKER_FEATURES: ""
+    environment: *dev-env
+    volumes:
+      - dev-objects:/var/lib/blacklist/objects
+      - dev-worker-tmp:/var/tmp/blacklist
+      - dev-worker-cache:/var/cache/blacklist/models
+      - dev-models:/models:ro
+    depends_on: !override
+      db-roles:
+        condition: service_completed_successfully
+    # No GPU reservation.
+    deploy: !override
+      resources:
+        limits:
+          memory: 2g
+          cpus: "4"
+
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.dev", "--adapter", "caddyfile"]
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - dev-caddy-data:/data
+      - dev-caddy-config:/config
+    networks:
+      dev: {}
+
+  cli:
+    build:
+      args: *dev-rust-build-args
+    environment: *dev-env
+    volumes:
+      - dev-objects:/var/lib/blacklist/objects
+
+  # Not started in development (start one with `--profile <name>` after
+  # providing what it needs).
+  objstore:
+    profiles: [garage]
+  embed:
+    profiles: [models]
+  rerank:
+    profiles: [models]
+  idp:
+    profiles: [idp]
+  prometheus:
+    profiles: [obs]
+  grafana:
+    profiles: [obs]
+  postgres-exporter:
+    profiles: [obs]
+  node-exporter:
+    profiles: [obs]
+  nvidia-exporter:
+    profiles: [obs]
+
+networks:
+  # An ordinary bridge so that the published ports work (ports cannot be
+  # published from `internal` networks).
+  dev: {}
+
+volumes:
+  dev-pgdata: {}
+  dev-objects: {}
+  dev-worker-tmp: {}
+  dev-worker-cache: {}
+  dev-models: {}
+  dev-caddy-data: {}
+  dev-caddy-config: {}
+
+# Dev-only values, committed in the clear. Never use them anywhere else.
+secrets:
+  bb_api:
+    file: ./dev/secrets.dev.yaml
+  bb_worker:
+    file: ./dev/secrets.dev.yaml
+  bb_cli:
+    file: ./dev/secrets.dev.yaml
+  pg_superuser_password:
+    file: ./dev/secrets/pg_superuser_password
+  pg_role_bb_owner:
+    file: ./dev/secrets/pg_role_bb_owner
+  pg_role_bb_worker:
+    file: ./dev/secrets/pg_role_bb_worker
+  pg_role_bb_api_public:
+    file: ./dev/secrets/pg_role_bb_api_public
+  pg_role_bb_api_admin:
+    file: ./dev/secrets/pg_role_bb_api_admin
+  pg_role_bb_trainer:
+    file: ./dev/secrets/pg_role_bb_trainer
+  pg_role_bb_backup:
+    file: ./dev/secrets/pg_role_bb_backup
+  pg_role_bb_metrics:
+    file: ./dev/secrets/pg_role_bb_metrics

@@ -1,0 +1,38 @@
+# S5 hypothesis templates (docs/04-analysis-engine/verification.md, Gate 2).
+#
+# NOT READ AT RUN TIME YET. The chain and the training data both take their
+# hypotheses from crates/bb-analysis/src/teacher/inputs.rs (embedded
+# templates, version INPUT_FORMAT), so that serving and training cannot
+# diverge. This file holds the templates as the design doc words them; to
+# make it authoritative, teacher/inputs.rs has to load it.
+#
+# One template per claim type, in English: the premise stays in its source
+# language and the multilingual NLI model is trained cross-lingually.
+#
+# Key lookup: "<claim_type>_<polarity>" first, then "<claim_type>".
+# Placeholders:
+#   {band}                      canonical name of the target
+#   {related_entity|<default>}  text of the REL_ENTITY span, or the default
+#   {attributed_to|<default>}   text of the SPEAKER span, or the default
+#
+# Any edit to this file changes the `hyp` version stamp (it contains a hash
+# of the file), and pending claims are re-verified on the next run. Reviewed
+# claims are never touched.
+
+version = 1
+default_lang = "en"
+
+[templates.en]
+self_identification = "{band} describes itself as a national socialist, NSBM, RAC, fascist or white-power band."
+lyrics = "Songs or titles by {band} express Nazi, fascist, racist or antisemitic content."
+imagery = "{band} uses Nazi or fascist symbols."
+statement_supports = "A member of {band} expressed Nazi, fascist or racist views."
+statement_refutes = "A member of {band} rejected Nazi, fascist or racist views."
+member_org_membership = "A member of {band} belongs or belonged to {related_entity|an extremist organisation}."
+conviction = "A member of {band} was convicted of a hate crime or related violence."
+label_affiliation = "{band} released music on {related_entity|a label} described as Nazi, NSBM or RAC."
+festival = "{band} played {related_entity|an event} described as Nazi, NSBM or RAC."
+split = "{band} shared a release with {related_entity|a band} described as Nazi, NSBM or RAC."
+disavowal = "{band} or its members renounced their own earlier far-right ties or views."
+denial = "{band} or its members denied an accusation of far-right ties."
+accusation_only = "{attributed_to|a source} calls {band} Nazi, fascist or racist."

@@ -1,0 +1,44 @@
+# Profile `dev`: no GPU, no model files, no network calls, no login.
+# Refused in personal/prod by Config::validate: inference.fake, chain.fake,
+# teacher.stub, oidc.dev_bypass_sub.
+#
+# Paths below suit a process started on the host from the repository root.
+# The dev Compose override (deploy/docker-compose.dev.yml) replaces the
+# container-specific ones through BB_… environment variables.
+
+[object_store]
+# Shared by api and worker, so not memory://. Compose: a named volume.
+url = "file:///tmp/blacklist-dev/objects"
+
+[worker]
+tmp_dir = "/tmp/blacklist-dev/worker"
+
+[fetch]
+replay = true # recorded fixtures only
+
+[inference]
+fake = true # deterministic in-process embedder and reranker
+
+[chain]
+fake = true # deterministic fake S1–S6
+provider = "cpu"
+cache_dir = "/tmp/blacklist-dev/models"
+
+[gpu]
+enabled = false
+
+[teacher]
+stub = true # recorded teacher responses
+
+[api]
+single_host = true # both routers on any host name
+captcha = "off"
+scheme = "http"
+
+[oidc]
+# Every admin request is signed in as this subject with the admin role.
+dev_bypass_sub = "dev-admin"
+
+[telemetry]
+log_level = "info,bb=debug"
+log_format = "pretty"

@@ -1,0 +1,10 @@
+[Unit]
+Description=The Blacklist: hourly journal and audit anchor
+
+[Timer]
+# Ten past the hour: after the worker's hourly maint.journal_export.
+OnCalendar=*-*-* *:10:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

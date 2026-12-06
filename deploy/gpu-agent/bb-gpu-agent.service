@@ -1,0 +1,24 @@
+# Install:
+#   cp deploy/gpu-agent/bb-gpu-agent.service /etc/systemd/system/
+#   install -D -m 0644 deploy/gpu-agent/gpu-agent.env.example /etc/blacklist/gpu-agent.env   (then edit)
+#   systemctl daemon-reload && systemctl enable --now bb-gpu-agent
+# Runs as root: it drives `docker compose` on the host. That is the reason it
+# is a host service and not a container with the Docker socket.
+[Unit]
+Description=The Blacklist: GPU mode agent (starts/stops teacher and trainer)
+Requires=docker.service
+After=docker.service blacklist-secrets.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/blacklist/gpu-agent.env
+ExecStart=/usr/bin/python3 ${BLACKLIST_REPO_DIR}/deploy/gpu-agent/bb-gpu-agent.py
+Restart=always
+RestartSec=10
+# Let a running trainer be stopped cleanly.
+TimeoutStopSec=5min
+KillMode=mixed
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

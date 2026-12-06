@@ -1,0 +1,165 @@
+# Pull-request checks. No GPU, no model files, no secrets.
+# The evaluation gates of docs/07-evaluation-gold-set/ci-gates.md: Gate A and
+# C run in eval.yml; Gate B, T and R need the box (box-gates.yml).
+#
+# UNVERIFIED: written offline and never run. Action versions are pinned by
+# tag; TODO(owner): pin every action by commit SHA.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      BB_PROFILE: dev
+      # Test-only database; the tests create what they need as superuser.
+      # TODO(owner): align with the test harness in crates/bb-db (variable
+      # name and whether it wants the role bootstrap from deploy/postgres/init).
+      TEST_DATABASE_URL: postgres://postgres:ci-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Lock file is present and current
+        run: test -f Cargo.lock && cargo metadata --locked --format-version 1 > /dev/null
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Configuration files load in every profile
+        run: |
+          for profile in dev eval; do
+            BB_PROFILE=$profile BB_SECRETS_FILE=deploy/dev/secrets.dev.yaml \
+              cargo run --locked -q -p bb-cli -- config check
+          done
+      - name: Generated wording module is current
+        run: |
+          cargo run --locked -q -p bb-cli -- config wording-ts > /tmp/generated.ts
+          diff -u web/src/shared/wording/generated.ts /tmp/generated.ts
+
+  deny:
+    name: Dependencies (cargo-deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
+
+  secrets-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: The sops file is encrypted
+        run: |
+          if [ -f config/secrets.enc.yaml ]; then
+            grep -q '^sops:' config/secrets.enc.yaml || { echo "config/secrets.enc.yaml is not encrypted"; exit 1; }
+          fi
+
+  web:
+    name: Web (lint, types, tests, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # `npm ci` once web/package-lock.json is committed.
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: The build has no inline scripts or styles (CSP)
+        run: |
+          ! grep -l -E '<script(>| [^>]*[^c]>)[^<]|<style' dist/*.html
+
+  python:
+    name: Python (ruff, pytest)
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        package: [train, eval]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra dev
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      # Exit code 5 = no tests collected (the package is still a scaffold).
+      - run: uv run pytest || [ $? -eq 5 ]
+
+  deploy-files:
+    name: Deployment files (compose, shell, rules)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose files parse (production and development)
+        run: |
+          docker compose -f deploy/docker-compose.yml --profile tools --profile teacher --profile train --profile obs-logs config -q
+          docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml config -q
+          docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.personal.yml config -q
+          docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.maint.yml config -q
+      - name: Compose policy
+        run: sh deploy/ci/compose-policy.sh
+      - name: Shell scripts
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
+          find deploy -name '*.sh' -print0 | xargs -0 shellcheck -s sh
+      - name: gpu-agent compiles
+        run: python3 -m py_compile deploy/gpu-agent/bb-gpu-agent.py
+      - name: Prometheus configuration and rules
+        run: |
+          docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus:ro" --entrypoint promtool \
+            prom/prometheus:v3.4.0 check rules /etc/prometheus/rules/blacklist.yml
+      - name: Caddy configuration
+        run: |
+          for mode in dev personal public; do
+            docker run --rm -v "$PWD/deploy/caddy:/etc/caddy:ro" \
+              -e PUBLIC_HOST=blacklist.test -e ADMIN_HOST=admin.blacklist.test -e ACME_EMAIL=ci@blacklist.test \
+              caddy:2 caddy validate --config "/etc/caddy/Caddyfile.$mode" --adapter caddyfile
+          done
+      - name: Dashboards are valid JSON
+        run: for f in deploy/grafana/dashboards/*.json; do jq -e .uid "$f" > /dev/null; done
+      - name: models.lock parses
+        run: python3 -c "import tomllib,sys; d=tomllib.load(open('deploy/models.lock','rb')); assert all({'name','repo','file','sha256'} <= m.keys() for m in d['model'])"

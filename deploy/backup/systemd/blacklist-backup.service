@@ -1,0 +1,19 @@
+# Nightly backup. Install:
+#   cp deploy/backup/systemd/*.service deploy/backup/systemd/*.timer /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now blacklist-backup.timer blacklist-journal.timer
+# Adjust WorkingDirectory to the checkout.
+[Unit]
+Description=The Blacklist: nightly backup
+Requires=docker.service
+After=docker.service blacklist-secrets.service
+# Do not start when the backup drive is not mounted (the job also checks).
+ConditionPathExists=/mnt/blacklist-backup/.blacklist-backup-target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/the-blacklist
+ExecStart=/bin/sh deploy/backup/run-backup.sh nightly
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=12h

@@ -1,4 +1,4 @@
-# Plan: Metal Band Extremism Research Platform (working name: "Blackbook")
+# Plan: Metal Band Extremism Research Platform (working name: "Blacklist")
 
 ## Context
 
@@ -11,7 +11,7 @@ Fans, venues, labels and promoters want to know whether a metal band has Nazi or
 
 > **Revision 2026-11-24.** The run-time LLM (Qwen3-8B) is replaced by a chain of fine-tuned encoder models. Qwen3-8B stays only as a local, overnight **teacher** that labels training data. There is no hand-labelling: the owner's review clicks are the ground truth. Models are re-trained continuously behind a promotion gate. Ratings track change over time, and dormant ties are shown but never lower a tier. Details: `docs/00-system-architecture/decisions.md` G-15 … G-18.
 
-Decisions so far: public site · React/TypeScript front end · Rust back end · self-hosted models, no hosted APIs · single machine with Docker Compose to start · greenfield repo (`/home/komatsu/git/mine` is empty) · **personal project**: no data partnerships or outreach for now · **GPU: one NVIDIA GTX 1080 Ti (11 GB, Pascal sm_61)** · name still to be decided ("Blackbook" is a placeholder).
+Decisions so far: public site · React/TypeScript front end · Rust back end · self-hosted models, no hosted APIs · single machine with Docker Compose to start · greenfield repo (`/home/komatsu/git/mine` is empty) · **personal project**: no data partnerships or outreach for now · **GPU: one NVIDIA GTX 1080 Ti (11 GB, Pascal sm_61)** · name still to be decided ("Blacklist" is a placeholder).
 
 ### Hardware constraint: GTX 1080 Ti
 - **No generative LLM at run time.** Each step of the analysis is a narrow task (find the span, classify it, decide whom it is about, check entailment), and chunks are ≤ 512 tokens, so it runs on a **chain of small fine-tuned transformers** (XLM-R-base and mDeBERTa-v3-base NLI, ~280M parameters each) exported to ONNX and served in-process in Rust with `ort`. Summaries are deterministic templates.
@@ -91,7 +91,7 @@ Each band page shows the tier, a confidence score, a one-paragraph summary groun
 ## Sub-projects (one Cargo workspace + one web monorepo)
 
 ```
-blackbook/
+blacklist/
   crates/
     bb-core/         domain types, taxonomy, config, errors
     bb-db/           sqlx models, migrations, queue

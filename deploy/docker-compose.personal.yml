@@ -1,0 +1,30 @@
+# Personal-mode override (G-13): LAN only, certificates from Caddy's local CA.
+#
+#   docker compose --env-file .env -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.personal.yml up -d
+#
+# The base file already defaults to BB_PROFILE=personal, EDGE_MODE=personal
+# and binds Caddy to ${EDGE_BIND_ADDR} (default 127.0.0.1; set it to the
+# host's LAN address). This file adds the one thing a private CA needs:
+#
+# The API does OIDC discovery against https://<admin host>/auth, which Caddy
+# serves with a certificate from its own local CA (`tls internal`). The API
+# must trust that CA or sign-in fails with a certificate error.
+#
+# First start: bring the stack up once with the base file only, so that Caddy
+# creates the CA under ${DATA_ROOT}/caddy-data; then add this override. (A
+# bind mount of a file that does not exist yet would be created as a
+# directory.)
+#
+# UNVERIFIED: whether bb-api's OIDC HTTP client reads SSL_CERT_FILE depends
+# on how it builds its TLS roots (native roots: yes; bundled webpki roots:
+# no). If it does not, use a real domain with a public certificate, or have
+# the API code add this root explicitly. Listed as an open item in
+# deploy/README.md.
+
+services:
+  api:
+    environment:
+      SSL_CERT_FILE: /etc/blacklist/ca/caddy-local-root.crt
+    volumes:
+      - ${DATA_ROOT:-/srv/blacklist}/caddy-data/caddy/pki/authorities/local/root.crt:/etc/blacklist/ca/caddy-local-root.crt:ro

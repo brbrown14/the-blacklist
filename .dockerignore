@@ -1,15 +1,37 @@
+# Build context is the repository root for every image (deploy/images/*).
+# Keep in the context: Cargo.toml, Cargo.lock, .cargo/, crates/, config/,
+# deploy/, web/, train/, eval/.
+
 .git
 .github
 docs
+the-blacklist.md
+
+# Build output and dependencies
 target
-node_modules
-web/node_modules
+**/node_modules
 web/dist
 **/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+
+# Local data and run output
 eval/runs
 eval/reports
 train/checkpoints
 *.gguf
 *.onnx
+*.safetensors
+
+# Secrets and local settings: never in an image
 .env
+.env.*
+!.env.example
 config/secrets.enc.yaml
+config/secrets*.yaml
+!config/secrets.example.yaml
+deploy/dev/secrets
+deploy/dev/secrets.dev.yaml
+**/*.key
+**/*.pem

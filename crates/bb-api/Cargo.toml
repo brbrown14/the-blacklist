@@ -20,6 +20,7 @@ hmac = { workspace = true }
 metrics = { workspace = true }
 moka = { workspace = true }
 openidconnect = { workspace = true }
+zstd = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_jcs = { workspace = true }
@@ -35,6 +36,17 @@ url = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 uuid = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+bytes = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }
+fastrand = { workspace = true }
+anyhow = { workspace = true }
+arc-swap = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

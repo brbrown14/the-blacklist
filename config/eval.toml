@@ -1,0 +1,24 @@
+# Profile `eval`: the evaluation harness. Fixed clock and seeds, the separate
+# database `bb_eval` (its URL comes from the secrets file or
+# BB_DATABASE__URL), no outbound fetch at all.
+
+[database]
+max_connections = 5
+
+[fetch]
+replay = true # Config::validate requires it in eval
+
+[gpu]
+# The harness takes bb_gpu_exclusive itself when it runs on the GPU
+# (`--provider gpu-fp32`); the scheduler must not run in an eval process.
+enabled = false
+
+[worker]
+leader = false
+queues = ["cpu", "embed", "analysis", "maint"]
+
+[api]
+captcha = "off"
+
+[telemetry]
+log_level = "warn,bb=info"

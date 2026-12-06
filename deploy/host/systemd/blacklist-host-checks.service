@@ -1,0 +1,9 @@
+# Install: cp deploy/host/systemd/* /etc/systemd/system/ && systemctl daemon-reload
+#          systemctl enable --now blacklist-secrets.service blacklist-host-checks.timer
+[Unit]
+Description=The Blacklist: host checks (GPU, driver branch, clock)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/the-blacklist
+ExecStart=/bin/sh deploy/host/host-checks.sh

@@ -1,0 +1,573 @@
+# Starter term lexicon (docs/04-analysis-engine/retrieval.md).
+#
+# Applied idempotently by `bb_pipeline::seed::apply_lexicon`. Terms are a
+# retrieval and prioritisation signal only: a hit is never evidence and is
+# never shown publicly. Rows that staff propose or edit in the console are
+# not overwritten by this file.
+#
+# Fields: term, lang (BCP 47 primary subtag, default "und" = any language),
+# category (ideology | symbol | number_code | org | scene_label | slur |
+# disavowal_marker), weight (0–1, default 0.5), ambiguous (counted only next
+# to a non-ambiguous hit in the same document), prefix (inflecting stem:
+# matches as a word prefix), notes.
+#
+# The `slur` category is deliberately empty here: reviewers add those terms
+# in the console, per language, with the four-eyes publish flow.
+
+# --- ideology ---------------------------------------------------------------
+
+[[term]]
+term = "national socialism"
+lang = "en"
+category = "ideology"
+weight = 0.9
+
+[[term]]
+term = "national socialist"
+lang = "en"
+category = "ideology"
+weight = 0.9
+
+[[term]]
+term = "nationalsozialis"
+lang = "de"
+category = "ideology"
+weight = 0.9
+prefix = true
+notes = "Nationalsozialismus, nationalsozialistisch"
+
+[[term]]
+term = "neo-nazi"
+category = "ideology"
+weight = 0.9
+prefix = true
+
+[[term]]
+term = "neonazi"
+category = "ideology"
+weight = 0.9
+prefix = true
+notes = "neonazi, neonazis, neonazistisch, neonazista, neonazismo"
+
+[[term]]
+term = "neo-fascis"
+lang = "en"
+category = "ideology"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "fascism"
+lang = "en"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "fascist"
+lang = "en"
+category = "ideology"
+weight = 0.6
+prefix = true
+
+[[term]]
+term = "faschis"
+lang = "de"
+category = "ideology"
+weight = 0.6
+prefix = true
+
+[[term]]
+term = "white power"
+category = "ideology"
+weight = 0.9
+
+[[term]]
+term = "white supremac"
+lang = "en"
+category = "ideology"
+weight = 0.9
+prefix = true
+notes = "supremacy, supremacist"
+
+[[term]]
+term = "white nationalis"
+lang = "en"
+category = "ideology"
+weight = 0.9
+prefix = true
+
+[[term]]
+term = "antisemit"
+category = "ideology"
+weight = 0.8
+prefix = true
+notes = "antisemitic, antisemitism, antisemitisch, antisemitismus, antisemita"
+
+[[term]]
+term = "anti-semit"
+lang = "en"
+category = "ideology"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "holocaust denial"
+lang = "en"
+category = "ideology"
+weight = 0.9
+
+[[term]]
+term = "holocaust denier"
+lang = "en"
+category = "ideology"
+weight = 0.9
+
+[[term]]
+term = "holocaustleugn"
+lang = "de"
+category = "ideology"
+weight = 0.9
+prefix = true
+
+[[term]]
+term = "third reich"
+lang = "en"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "drittes reich"
+lang = "de"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "rechtsextrem"
+lang = "de"
+category = "ideology"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "right-wing extremis"
+lang = "en"
+category = "ideology"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "far-right"
+lang = "en"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "extreme droite"
+lang = "fr"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "skrajna prawica"
+lang = "pl"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "äärioikeisto"
+lang = "fi"
+category = "ideology"
+weight = 0.6
+prefix = true
+
+[[term]]
+term = "högerextrem"
+lang = "sv"
+category = "ideology"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "ультраправ"
+lang = "ru"
+category = "ideology"
+weight = 0.6
+prefix = true
+
+[[term]]
+term = "неонацис"
+lang = "ru"
+category = "ideology"
+weight = 0.9
+prefix = true
+
+[[term]]
+term = "racial holy war"
+lang = "en"
+category = "ideology"
+weight = 0.9
+
+[[term]]
+term = "ethnonationalis"
+category = "ideology"
+weight = 0.6
+prefix = true
+
+[[term]]
+term = "identitarian"
+lang = "en"
+category = "ideology"
+weight = 0.6
+
+[[term]]
+term = "völkisch"
+category = "ideology"
+weight = 0.6
+prefix = true
+
+[[term]]
+term = "aryan"
+lang = "en"
+category = "ideology"
+weight = 0.5
+ambiguous = true
+notes = "also a neutral historical and linguistic term"
+
+[[term]]
+term = "pagan"
+category = "ideology"
+weight = 0.1
+ambiguous = true
+notes = "overwhelmingly neutral in this scene; counted only next to another hit"
+
+# --- symbols ----------------------------------------------------------------
+
+[[term]]
+term = "swastika"
+category = "symbol"
+weight = 0.8
+
+[[term]]
+term = "hakenkreuz"
+category = "symbol"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "croix gammée"
+lang = "fr"
+category = "symbol"
+weight = 0.8
+
+[[term]]
+term = "свастик"
+lang = "ru"
+category = "symbol"
+weight = 0.8
+prefix = true
+
+[[term]]
+term = "black sun"
+lang = "en"
+category = "symbol"
+weight = 0.5
+ambiguous = true
+notes = "also a common song and album title"
+
+[[term]]
+term = "schwarze sonne"
+lang = "de"
+category = "symbol"
+weight = 0.6
+
+[[term]]
+term = "sonnenrad"
+category = "symbol"
+weight = 0.7
+
+[[term]]
+term = "totenkopf"
+category = "symbol"
+weight = 0.5
+ambiguous = true
+
+[[term]]
+term = "wolfsangel"
+category = "symbol"
+weight = 0.7
+
+[[term]]
+term = "celtic cross"
+lang = "en"
+category = "symbol"
+weight = 0.3
+ambiguous = true
+
+[[term]]
+term = "othala"
+category = "symbol"
+weight = 0.4
+ambiguous = true
+
+[[term]]
+term = "ss runes"
+lang = "en"
+category = "symbol"
+weight = 0.8
+
+[[term]]
+term = "sieg heil"
+category = "symbol"
+weight = 0.9
+
+[[term]]
+term = "hitler salute"
+lang = "en"
+category = "symbol"
+weight = 0.9
+
+[[term]]
+term = "nazi salute"
+lang = "en"
+category = "symbol"
+weight = 0.9
+
+[[term]]
+term = "hitlergruß"
+lang = "de"
+category = "symbol"
+weight = 0.9
+
+[[term]]
+term = "roman salute"
+lang = "en"
+category = "symbol"
+weight = 0.6
+
+[[term]]
+term = "wotan"
+category = "symbol"
+weight = 0.1
+ambiguous = true
+notes = "mythological name; counted only next to another hit"
+
+# --- number codes -----------------------------------------------------------
+
+[[term]]
+term = "1488"
+category = "number_code"
+weight = 0.9
+
+[[term]]
+term = "14/88"
+category = "number_code"
+weight = 0.9
+
+[[term]]
+term = "88"
+category = "number_code"
+weight = 0.3
+ambiguous = true
+notes = "also years, track counts, piano keys"
+
+[[term]]
+term = "14 words"
+lang = "en"
+category = "number_code"
+weight = 0.9
+
+[[term]]
+term = "fourteen words"
+lang = "en"
+category = "number_code"
+weight = 0.9
+
+[[term]]
+term = "18"
+category = "number_code"
+weight = 0.1
+ambiguous = true
+
+[[term]]
+term = "28"
+category = "number_code"
+weight = 0.1
+ambiguous = true
+
+# --- organisations and networks ---------------------------------------------
+
+[[term]]
+term = "blood & honour"
+category = "org"
+weight = 0.9
+
+[[term]]
+term = "blood and honour"
+category = "org"
+weight = 0.9
+
+[[term]]
+term = "blood and honor"
+category = "org"
+weight = 0.9
+
+[[term]]
+term = "combat 18"
+category = "org"
+weight = 0.9
+
+[[term]]
+term = "hammerskin"
+category = "org"
+weight = 0.9
+prefix = true
+
+[[term]]
+term = "pagan front"
+category = "org"
+weight = 0.8
+
+[[term]]
+term = "rock against communism"
+category = "org"
+weight = 0.9
+
+[[term]]
+term = "ku klux klan"
+category = "org"
+weight = 0.8
+
+# --- scene labels -----------------------------------------------------------
+
+[[term]]
+term = "nsbm"
+category = "scene_label"
+weight = 0.9
+
+[[term]]
+term = "national socialist black metal"
+category = "scene_label"
+weight = 0.9
+
+[[term]]
+term = "ns black metal"
+category = "scene_label"
+weight = 0.9
+
+[[term]]
+term = "rechtsrock"
+category = "scene_label"
+weight = 0.9
+
+[[term]]
+term = "rac"
+category = "scene_label"
+weight = 0.3
+ambiguous = true
+notes = "Rock Against Communism; also a common abbreviation"
+
+[[term]]
+term = "hatecore"
+category = "scene_label"
+weight = 0.7
+
+[[term]]
+term = "white power music"
+lang = "en"
+category = "scene_label"
+weight = 0.9
+
+[[term]]
+term = "white power rock"
+lang = "en"
+category = "scene_label"
+weight = 0.9
+
+[[term]]
+term = "nazi punk"
+lang = "en"
+category = "scene_label"
+weight = 0.7
+
+[[term]]
+term = "fashwave"
+category = "scene_label"
+weight = 0.7
+
+# --- disavowal markers ------------------------------------------------------
+
+[[term]]
+term = "distance ourselves"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.5
+
+[[term]]
+term = "distance themselves"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.5
+
+[[term]]
+term = "distanzier"
+lang = "de"
+category = "disavowal_marker"
+weight = 0.5
+prefix = true
+
+[[term]]
+term = "not a political band"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.5
+
+[[term]]
+term = "not a nazi band"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.7
+
+[[term]]
+term = "we are not nazis"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.7
+
+[[term]]
+term = "apolitical"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.3
+ambiguous = true
+
+[[term]]
+term = "unpolitisch"
+lang = "de"
+category = "disavowal_marker"
+weight = 0.3
+ambiguous = true
+
+[[term]]
+term = "anti-fascist"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.4
+
+[[term]]
+term = "antifaschist"
+lang = "de"
+category = "disavowal_marker"
+weight = 0.4
+prefix = true
+
+[[term]]
+term = "against racism"
+lang = "en"
+category = "disavowal_marker"
+weight = 0.4
+
+[[term]]
+term = "gegen rassismus"
+lang = "de"
+category = "disavowal_marker"
+weight = 0.4

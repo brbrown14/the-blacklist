@@ -1,0 +1,147 @@
+# Authelia: the OIDC provider for the console and forward-auth for Grafana
+# (docs/08-ops-legal-trust/security.md). Written for Authelia 4.39.
+#
+# UNVERIFIED against a running instance: the sub-path, the template filter
+# functions and the read-only root filesystem. Validate with
+#   docker compose run --rm idp authelia config validate --config /config/configuration.yml
+#
+# Secrets do not appear here. The compose file passes them as *_FILE
+# variables (JWT, session, storage key, OIDC HMAC); the JWKS key and the
+# client secret digest are read from /run/secrets by the template filter
+# (X_AUTHELIA_CONFIG_FILTERS=template).
+# ADMIN_HOST comes from the container environment.
+
+theme: auto
+
+server:
+  # Caddy proxies https://<admin host>/auth/ here.
+  address: tcp://0.0.0.0:9091/auth
+  endpoints:
+    authz:
+      forward-auth:
+        implementation: ForwardAuth
+
+log:
+  level: info
+  format: json
+
+telemetry:
+  metrics:
+    enabled: false
+
+totp:
+  issuer: '{{ env "ADMIN_HOST" }}'
+  period: 30
+  digits: 6
+
+webauthn:
+  disable: false
+  display_name: The Blacklist
+  attestation_conveyance_preference: indirect
+  timeout: 60s
+
+identity_validation:
+  reset_password:
+    jwt_lifespan: 5 minutes
+
+authentication_backend:
+  password_reset:
+    disable: true # accounts are managed by the owner (users file)
+  password_change:
+    disable: false
+  file:
+    # Copy users_database.example.yml to ${DATA_ROOT}/idp-data/users_database.yml.
+    path: /data/users_database.yml
+    watch: false
+    password:
+      algorithm: argon2
+      argon2:
+        variant: argon2id
+        iterations: 3
+        memory: 65536
+        parallelism: 4
+        key_length: 32
+        salt_length: 16
+
+access_control:
+  default_policy: deny
+  rules:
+    # The Authelia portal itself.
+    - domain: '{{ env "ADMIN_HOST" }}'
+      resources:
+        - '^/auth([/?].*)?$'
+      policy: bypass
+    # Grafana (forward-auth from Caddy): administrators, two factors.
+    - domain: '{{ env "ADMIN_HOST" }}'
+      resources:
+        - '^/grafana([/?].*)?$'
+      subject:
+        - 'group:bb-admin'
+      policy: two_factor
+
+session:
+  name: bb_idp_session
+  same_site: lax
+  inactivity: 30 minutes
+  expiration: 8 hours
+  remember_me: 0 # disabled
+  cookies:
+    - domain: '{{ env "ADMIN_HOST" }}'
+      authelia_url: 'https://{{ env "ADMIN_HOST" }}/auth'
+      default_redirection_url: 'https://{{ env "ADMIN_HOST" }}/'
+
+# Three failures within two minutes ban the account for five minutes.
+regulation:
+  max_retries: 3
+  find_time: 2 minutes
+  ban_time: 5 minutes
+
+storage:
+  local:
+    path: /data/db.sqlite3
+
+# No SMTP: password reset is disabled, and device-registration codes are
+# written to this file (read it with `docker compose exec idp cat /data/notification.txt`).
+notifier:
+  disable_startup_check: true
+  filesystem:
+    filename: /data/notification.txt
+
+identity_providers:
+  oidc:
+    jwks:
+      - key_id: bb-1
+        algorithm: RS256
+        use: sig
+        key: {{ secret "/run/secrets/authelia_oidc_jwks_key" | mindent 10 "|" | msquote }}
+    lifespans:
+      access_token: 1 hour
+      authorize_code: 1 minute
+      id_token: 1 hour
+      refresh_token: 90 minutes
+    enforce_pkce: always
+    clients:
+      # The console's back end (bb-api, config section [oidc]).
+      - client_id: blacklist-admin
+        client_name: The Blacklist console
+        # The PBKDF2 or Argon2 digest of secrets.oidc_client_secret, made with
+        #   docker run --rm authelia/authelia:4.39.1 authelia crypto hash generate pbkdf2 --variant sha512
+        client_secret: '{{ secret "/run/secrets/authelia_oidc_client_secret_digest" | trim }}'
+        public: false
+        authorization_policy: two_factor
+        consent_mode: implicit
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - 'https://{{ env "ADMIN_HOST" }}/admin/api/v1/auth/callback'
+        scopes:
+          - openid
+          - profile
+          - email
+          - groups
+        response_types:
+          - code
+        grant_types:
+          - authorization_code
+        token_endpoint_auth_method: client_secret_basic
+        userinfo_signed_response_alg: none

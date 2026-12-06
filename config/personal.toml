@@ -1,0 +1,79 @@
+# Profile `personal` (G-13): the private single-owner deployment. As `prod`,
+# except: captcha off, review after the automatic first pass (G-14), no
+# second approval for T4, Caddy bound to the LAN.
+#
+# Deployment values that are not known here come from the environment set in
+# deploy/docker-compose.yml (from the repository's .env):
+#   BB_API__PUBLIC_HOST, BB_API__ADMIN_HOST, BB_OIDC__ISSUER,
+#   BB_OIDC__REDIRECT_URL, BB_FETCH__CONTACT_EMAIL, BB_FETCH__CONTACT_URL,
+#   BB_GPU__SCHEDULE__UTC_OFFSET_MINUTES, BB_INFERENCE__EMBED__SHA256, …
+# Secrets come from the sops-decrypted file (config/secrets.example.yaml).
+
+[object_store]
+url = "s3://blacklist" # the bucket names are in [object_store.buckets]
+endpoint = "http://objstore:3900"
+
+[worker]
+tmp_dir = "/var/tmp/blacklist" # volume worker-tmp
+
+[fetch]
+replay = false # live crawling; needs fetch.contact_email (OD-6)
+
+# Connectors that need no credentials and whose preconditions are recorded.
+# discogs, lastfm, bluesky and reddit need their secrets first; metal_archives
+# and bandcamp stay off until their preconditions are recorded
+# (docs/02-ingestion-connectors/sources/).
+[connectors.musicbrainz]
+enabled = true
+
+[connectors.wikidata]
+enabled = true
+
+[connectors.wikipedia]
+enabled = true
+
+[connectors.news]
+enabled = true
+
+[connectors.watchdog]
+enabled = true
+
+[connectors.generic_html]
+enabled = true
+
+[pipeline.chunk]
+tokenizer_path = "/models/bge-m3/tokenizer.json" # volume models, read-only
+
+[inference.embed]
+base_url = "http://embed:8081"
+
+[inference.rerank]
+base_url = "http://rerank:8082"
+
+[chain]
+provider = "auto"
+cache_dir = "/var/cache/blacklist/models"
+
+[gpu]
+enabled = true
+# bb-gpu-agent polls every few seconds and waits for the teacher's health
+# check (a 6 GB model load); the compiled default of 180 s is tight.
+agent_timeout_secs = 300
+
+[teacher]
+base_url = "http://teacher:8080"
+
+[review]
+mode = "after" # G-14; refused in prod
+t4_second_approval = false
+
+[api]
+bind = "0.0.0.0:8000"
+scheme = "https"
+single_host = false
+trusted_proxies = 1 # caddy
+captcha = "off" # allowed in personal (G-13)
+
+[telemetry]
+log_level = "info"
+log_format = "json"

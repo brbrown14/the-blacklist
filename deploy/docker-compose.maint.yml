@@ -1,0 +1,23 @@
+# Maintenance override for the HNSW build or rebuild window
+# (docs/08-ops-legal-trust/runbooks.md, runbook 3;
+#  docs/01-foundation-data-model/migrations.md, "Large operations").
+#
+# At ~2M halfvec(1024) vectors the graph is about 6 GB. The build session
+# uses `SET maintenance_work_mem = '7GB'`, which with shared_buffers = 4GB
+# does not fit in the normal 9 GB limit.
+#
+#   dc="docker compose --env-file .env -f deploy/docker-compose.yml"
+#   $dc stop embed rerank                    # free ~4 GB first
+#   $dc -f deploy/docker-compose.maint.yml up -d postgres
+#   ... build the index (runbook 3, step 4) ...
+#   $dc up -d postgres                       # back to the normal limit
+#   $dc start embed rerank
+
+services:
+  postgres:
+    # Parallel index builds allocate their shared state in /dev/shm.
+    shm_size: 8gb
+    deploy:
+      resources:
+        limits:
+          memory: 16g

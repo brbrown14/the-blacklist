@@ -4,7 +4,20 @@ version = "0.1.0"
 description = "The Blacklist offline evaluation harness, metrics and reports."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+# Core footprint is deliberately small and CPU-only: the harness reads run
+# output files and measures (docs/07-evaluation-gold-set, E-01, E-08).
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "zstandard>=0.22",
+]
+
+[project.optional-dependencies]
+# Cross-check of the exact span F1 against seqeval (strict mode).
+seqeval = ["seqeval>=1.2.2"]
+
+[project.scripts]
+blacklist-eval = "blacklist_eval.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
@@ -15,6 +28,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["blacklist_eval"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"gates.toml" = "blacklist_eval/gates.toml"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

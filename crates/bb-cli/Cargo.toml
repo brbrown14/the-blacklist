@@ -16,6 +16,7 @@ bb-connectors = { path = "../bb-connectors" }
 bb-pipeline = { path = "../bb-pipeline" }
 bb-analysis = { path = "../bb-analysis" }
 anyhow = { workspace = true }
+async-trait = { workspace = true }
 clap = { workspace = true }
 metrics = { workspace = true }
 serde = { workspace = true }
@@ -24,6 +25,7 @@ time = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+zstd = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

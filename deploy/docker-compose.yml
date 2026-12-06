@@ -1,0 +1,906 @@
+# The Blacklist — Compose topology
+# (docs/01-foundation-data-model/compose-topology.md, docs/08-ops-legal-trust/).
+#
+# Run from the repository root:
+#   docker compose --env-file .env -f deploy/docker-compose.yml up -d
+# Development (no GPU, no model files, no sops):
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up
+# Other overrides: docker-compose.personal.yml (LAN / local CA),
+#                  docker-compose.maint.yml (HNSW build window).
+#
+# Needs Docker Compose >= 2.24.4 (the dev override uses the !override tag).
+#
+# Profiles: (default) core + observability | obs-logs (Loki, Alloy) |
+#           tools (cli, backup) | teacher | train.
+# `teacher` and `trainer` are never started by `up`: the host service
+# bb-gpu-agent (deploy/gpu-agent/) starts them when the worker's GPU
+# scheduler asks. No container mounts the Docker socket.
+#
+# Variables: every ${VAR} below has a default, so the file parses without an
+# .env file. They are Compose interpolation variables only. Do NOT pass the
+# .env file to containers with `env_file:` — bb-core rejects any BB_…
+# variable that is not a config key.
+#
+# Secrets: deploy/secrets/render-secrets.sh decrypts config/secrets.enc.yaml
+# (sops + age) into the tmpfs directory ${SECRETS_DIR}; the files are mounted
+# read-only at /run/secrets/. They are group-readable by ${SECRETS_GID},
+# which every consumer gets through `group_add`. Nothing secret is in an
+# environment variable.
+#
+# Image tags are pinned by tag; TODO(owner): pin every third-party image by
+# digest and record the digests in deploy/release.lock (Phase 0, task 0.15).
+
+name: blacklist
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: "5"
+
+# Hardening defaults for every service.
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+# GPU passthrough. worker, teacher and trainer all get the device; only one
+# of them uses it at a time (GPU mode, advisory lock bb_gpu_exclusive).
+x-gpu-devices: &gpu-devices
+  - driver: nvidia
+    count: 1
+    capabilities: [gpu]
+
+# Environment shared by every bb-core process (api, worker, migrate, cli).
+# Config::validate runs the same checks in each of them, so all need the
+# host names and the OIDC URLs.
+x-app-env: &app-env
+  BB_PROFILE: ${BB_PROFILE:-personal}
+  BB_CONFIG_DIR: /app/config
+  BB_SECRETS_FILE: /run/secrets/bb.yaml
+  BB_API__PUBLIC_HOST: ${PUBLIC_HOST:-blacklist.lan}
+  BB_API__ADMIN_HOST: ${ADMIN_HOST:-admin.blacklist.lan}
+  BB_OIDC__ISSUER: https://${ADMIN_HOST:-admin.blacklist.lan}/auth
+  BB_OIDC__REDIRECT_URL: https://${ADMIN_HOST:-admin.blacklist.lan}/admin/api/v1/auth/callback
+  BB_FETCH__CONTACT_EMAIL: ${CRAWLER_CONTACT_EMAIL:-}
+  BB_FETCH__CONTACT_URL: ${CRAWLER_CONTACT_URL:-}
+  BB_GPU__SCHEDULE__UTC_OFFSET_MINUTES: ${UTC_OFFSET_MINUTES:-0}
+
+x-rust-build-args: &rust-build-args
+  # Production builds refuse to run without Cargo.lock (the dev override
+  # relaxes this while the lock file does not exist yet).
+  REQUIRE_LOCKFILE: "true"
+
+services:
+  # ------------------------------------------------------------------ data
+  postgres:
+    <<: *hardening
+    image: pgvector/pgvector:0.8.0-pg16 # TODO(owner): pin by digest
+    user: "999:999" # the image's postgres user; no root phase, so no capabilities
+    group_add: ["${SECRETS_GID:-10900}"]
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+      POSTGRES_INITDB_ARGS: "--data-checksums --encoding=UTF8 --locale=C.UTF-8"
+      OWNER_PASSWORD_FILE: /run/secrets/pg_role_bb_owner
+    secrets: [pg_superuser_password, pg_role_bb_owner]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    shm_size: 2gb # parallel workers and parallel index builds use /dev/shm
+    stop_grace_period: 2m
+    networks: [data]
+    healthcheck:
+      # TCP, not the socket: during first initialisation the temporary server
+      # listens on the socket only, so the stack waits for the real one.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d blacklist"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 9g
+
+  objstore:
+    <<: *hardening
+    image: dxflrs/garage:v2.0.0 # TODO(owner): pin by digest; UNVERIFIED tag (docs: Garage 2.x)
+    user: "10003:10003"
+    group_add: ["${SECRETS_GID:-10900}"]
+    entrypoint: ["/garage"]
+    command: ["-c", "/etc/garage.toml", "server"]
+    secrets: [garage_rpc_secret, garage_admin_token, garage_metrics_token]
+    volumes:
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+      - ./garage/garage.toml:/etc/garage.toml:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "/garage", "-c", "/etc/garage.toml", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  # One-shot: schema migrations as bb_owner. The topology doc lists it under
+  # the `tools` profile, but api and worker wait for it
+  # (service_completed_successfully), which a profile-gated service cannot
+  # satisfy, so it is in the default profile. `docker compose run --rm migrate`
+  # still works.
+  migrate:
+    <<: *hardening
+    restart: "no"
+    image: bb-cli:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/cli/Dockerfile
+      args: *rust-build-args
+    user: "10001:10001"
+    group_add: ["${SECRETS_GID:-10900}"]
+    command: ["db", "migrate"]
+    environment: *app-env
+    secrets:
+      - source: bb_cli
+        target: bb.yaml
+    tmpfs: [/tmp]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One-shot: gives the application roles (created NOLOGIN by migration
+  # 0001) LOGIN and their passwords. Idempotent; also how a rotated password
+  # reaches Postgres (runbook 10).
+  db-roles:
+    <<: *hardening
+    restart: "no"
+    image: pgvector/pgvector:0.8.0-pg16 # same image as postgres (psql 16)
+    user: "999:999"
+    group_add: ["${SECRETS_GID:-10900}"]
+    entrypoint: ["/bin/sh", "/scripts/set-role-passwords.sh"]
+    command: []
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: blacklist
+      PGUSER: bb_owner
+      PGPASSWORD_FILE: /run/secrets/pg_role_bb_owner
+      ROLE_PASSWORD_DIR: /run/secrets
+    secrets:
+      - pg_role_bb_owner
+      - pg_role_bb_worker
+      - pg_role_bb_api_public
+      - pg_role_bb_api_admin
+      - pg_role_bb_trainer
+      - pg_role_bb_backup
+      - pg_role_bb_metrics
+    volumes:
+      - ./postgres/set-role-passwords.sh:/scripts/set-role-passwords.sh:ro
+    tmpfs: [/tmp]
+    networks: [data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # ------------------------------------------------------------------ model
+  embed:
+    <<: *hardening
+    image: bb-llama-cpu:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/llama-cpu/Dockerfile
+      args:
+        LLAMA_CPP_REF: ${LLAMA_CPP_REF:-}
+    user: "10001:10001"
+    # bge-m3, dense, CLS pooling set explicitly (model-serving.md). Context,
+    # slots and batch sizes are starting values, measured in Phase 0 (0.7/0.8).
+    command:
+      - --model
+      - /models/${EMBED_GGUF:-bge-m3/bge-m3-Q8_0.gguf}
+      - --embedding
+      - --pooling
+      - cls
+      - --ctx-size
+      - "4096"
+      - --parallel
+      - "4"
+      - --batch-size
+      - "1024"
+      - --ubatch-size
+      - "1024"
+      - --threads
+      - "4"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8081"
+      - --metrics
+      - --no-webui
+    volumes:
+      - models:/models:ro
+    tmpfs: [/tmp]
+    networks: [model]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          cpus: "4"
+
+  rerank:
+    <<: *hardening
+    image: bb-llama-cpu:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/llama-cpu/Dockerfile
+      args:
+        LLAMA_CPP_REF: ${LLAMA_CPP_REF:-}
+    user: "10001:10001"
+    command:
+      - --model
+      - /models/${RERANK_GGUF:-bge-reranker-v2-m3/bge-reranker-v2-m3-Q8_0.gguf}
+      - --reranking
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "4"
+      - --batch-size
+      - "2048"
+      - --ubatch-size
+      - "2048"
+      - --threads
+      - "4"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8082"
+      - --metrics
+      - --no-webui
+    volumes:
+      - models:/models:ro
+    tmpfs: [/tmp]
+    networks: [model]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          cpus: "4"
+
+  # Overnight teacher (Qwen3-8B Q5_K_M). Started and stopped only by
+  # bb-gpu-agent in GPU mode `teacher`.
+  teacher:
+    <<: *hardening
+    restart: "no"
+    profiles: [teacher]
+    image: bb-llama-cuda:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/llama-cuda/Dockerfile
+      args:
+        LLAMA_CPP_REF: ${LLAMA_CPP_REF:-}
+    user: "10001:10001"
+    command:
+      - --model
+      - /models/${TEACHER_GGUF:-qwen3-8b/Qwen3-8B-Q5_K_M.gguf}
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --n-gpu-layers
+      - "999"
+      - --threads
+      - "2"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --metrics
+      - --no-webui
+    volumes:
+      - models:/models:ro
+    tmpfs: [/tmp]
+    networks: [model] # no route out (OD-9)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 3g
+          cpus: "2"
+        reservations:
+          devices: *gpu-devices
+
+  # Run-to-completion training job (GPU mode `training`), started by
+  # bb-gpu-agent: `docker compose --profile train run --rm trainer <stage>`.
+  trainer:
+    <<: *hardening
+    restart: "no"
+    profiles: [train]
+    image: bb-trainer:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/trainer/Dockerfile
+    user: "10001:10001"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      BB_PROFILE: ${BB_PROFILE:-personal}
+      BB_CONFIG_DIR: /app/config
+      BB_SECRETS_FILE: /run/secrets/bb.yaml
+      MODELS_DIR: /models
+      TRAIN_TMP_DIR: /var/tmp/trainer
+      HOME: /var/tmp/trainer/home
+      HF_HOME: /var/tmp/trainer/hf
+      HF_HUB_OFFLINE: "1" # base weights are pre-downloaded and hash-locked
+      TRANSFORMERS_OFFLINE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    secrets:
+      - source: bb_trainer
+        target: bb.yaml
+    volumes:
+      - models:/models:ro
+      - trainer-tmp:/var/tmp/trainer
+    tmpfs: [/tmp]
+    networks: [data] # postgres and objstore only; no route out
+    shm_size: 1gb # PyTorch data-loader workers
+    deploy:
+      resources:
+        limits:
+          memory: 5g # estimate
+          cpus: "4"
+        reservations:
+          devices: *gpu-devices
+
+  # -------------------------------------------------------------------- app
+  api:
+    <<: *hardening
+    image: bb-api:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/api/Dockerfile
+      args: *rust-build-args
+    user: "10001:10001"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      <<: *app-env
+      BB_API__BIND: 0.0.0.0:8000
+    secrets:
+      - source: bb_api
+        target: bb.yaml
+    tmpfs: [/tmp]
+    # `egress` is deliberately absent: the default captcha is self-hosted
+    # proof of work (OD-3). Attach it only if a third-party captcha is chosen.
+    networks: [app, data]
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+      objstore:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bb-healthcheck", "127.0.0.1", "8000", "/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "2"
+
+  worker:
+    <<: *hardening
+    image: bb-worker:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/worker/Dockerfile
+      target: cuda
+      args:
+        REQUIRE_LOCKFILE: "true"
+        WORKER_FEATURES: cuda
+    user: "10001:10001"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      <<: *app-env
+      BB_WORKER__HEALTH_BIND: 0.0.0.0:9100
+      BB_WORKER__NAME: worker-1
+    secrets:
+      - source: bb_worker
+        target: bb.yaml
+    volumes:
+      - worker-tmp:/var/tmp/blacklist # dump downloads
+      - worker-cache:/var/cache/blacklist/models # chain artefacts fetched from the models bucket
+      - models:/models:ro # bge-m3 tokenizer.json (pipeline.chunk.tokenizer_path)
+    tmpfs: [/tmp]
+    # Handlers get this long to finish on SIGTERM; what is left is released
+    # without consuming an attempt (or re-queued when its lease expires).
+    stop_grace_period: 5m
+    networks: [app, data, model, egress]
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+      objstore:
+        condition: service_healthy
+      # embed and rerank are not dependencies: a model server that is not
+      # ready leaves its queue idle, it does not stop the worker.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bb-healthcheck", "127.0.0.1", "9100", "/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 5g
+          cpus: "4"
+        reservations:
+          devices: *gpu-devices
+
+  idp:
+    <<: *hardening
+    image: authelia/authelia:4.39.1 # TODO(owner): pin by digest; check for security releases
+    user: "10002:10002"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      X_AUTHELIA_CONFIG_FILTERS: template
+      ADMIN_HOST: ${ADMIN_HOST:-admin.blacklist.lan}
+      TZ: Etc/UTC
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE: /run/secrets/authelia_jwt_secret
+      AUTHELIA_SESSION_SECRET_FILE: /run/secrets/authelia_session_secret
+      AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /run/secrets/authelia_storage_encryption_key
+      AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE: /run/secrets/authelia_oidc_hmac_secret
+    secrets:
+      - authelia_jwt_secret
+      - authelia_session_secret
+      - authelia_storage_encryption_key
+      - authelia_oidc_hmac_secret
+      - authelia_oidc_jwks_key
+      - authelia_oidc_client_secret_digest
+    volumes:
+      # The topology doc's `idp-config` is the versioned directory in the
+      # repository; mutable state (users file, SQLite) is in idp-data.
+      - ./authelia/configuration.yml:/config/configuration.yml:ro
+      - idp-data:/data
+    tmpfs: [/tmp]
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9091/auth/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+  # ------------------------------------------------------------------- edge
+  # The only service with `ports:` (CI checks this).
+  caddy:
+    <<: *hardening
+    image: bb-caddy:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/caddy/Dockerfile
+    user: "10001:10001"
+    # Lets the non-root user bind 80/443 inside the container's own network
+    # namespace without CAP_NET_BIND_SERVICE.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.${EDGE_MODE:-personal}", "--adapter", "caddyfile"]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-blacklist.lan}
+      ADMIN_HOST: ${ADMIN_HOST:-admin.blacklist.lan}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      # Personal mode (G-13): bind to the LAN address or localhost only.
+      - "${EDGE_BIND_ADDR:-127.0.0.1}:80:80"
+      - "${EDGE_BIND_ADDR:-127.0.0.1}:443:443"
+      - "${EDGE_BIND_ADDR:-127.0.0.1}:443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    tmpfs: [/tmp]
+    networks:
+      edge: {}
+      app:
+        # api reaches the OIDC issuer (https://<admin host>/auth) through
+        # Caddy from inside the network.
+        aliases:
+          - ${PUBLIC_HOST:-blacklist.lan}
+          - ${ADMIN_HOST:-admin.blacklist.lan}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9180/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+  # ------------------------------------------------------------------- obs
+  prometheus:
+    <<: *hardening
+    image: prom/prometheus:v3.4.0 # TODO(owner): pin by digest
+    user: "65534:65534"
+    group_add: ["${SECRETS_GID:-10900}"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=10GB
+    secrets: [garage_metrics_token]
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prom-data:/prometheus
+    networks: [obs, app, model, data]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:12.0.1 # TODO(owner): pin by digest
+    user: "472:0"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SERVER_ROOT_URL: https://${ADMIN_HOST:-admin.blacklist.lan}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_UNIFIED_ALERTING_ENABLED: "true"
+      # Caddy puts /grafana behind Authelia forward-auth (group bb-admin);
+      # Grafana trusts the user name it forwards.
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: Remote-User
+      GF_AUTH_PROXY_HEADER_PROPERTY: username
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Admin
+      # Alert e-mail (O-04). TODO(owner): SMTP relay and addresses; see the
+      # egress note below.
+      GF_SMTP_ENABLED: ${ALERT_SMTP_ENABLED:-false}
+      GF_SMTP_HOST: ${ALERT_SMTP_HOST:-}
+      GF_SMTP_USER: ${ALERT_SMTP_USER:-}
+      GF_SMTP_PASSWORD__FILE: /run/secrets/grafana_smtp_password
+      GF_SMTP_FROM_ADDRESS: ${ALERT_EMAIL_FROM:-alerts@blacklist.invalid}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-owner@blacklist.invalid}
+    secrets: [grafana_admin_password, grafana_smtp_password]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs: [/tmp]
+    # The topology doc puts grafana on obs + app only, both internal, so it
+    # cannot reach an SMTP relay or a push service. TODO(owner): to deliver
+    # alerts, either add `egress` here or run a relay on the host (open item
+    # in deploy/README.md).
+    networks: [obs, app]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+
+  postgres-exporter:
+    <<: *hardening
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1 # TODO(owner): pin by digest
+    user: "65534:65534"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      DATA_SOURCE_URI: postgres:5432/blacklist?sslmode=disable
+      DATA_SOURCE_USER: bb_metrics
+      DATA_SOURCE_PASS_FILE: /run/secrets/pg_role_bb_metrics
+    secrets: [pg_role_bb_metrics]
+    networks: [obs, data]
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+
+  node-exporter:
+    <<: *hardening
+    image: quay.io/prometheus/node-exporter:v1.9.1 # TODO(owner): pin by digest
+    user: "65534:65534"
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+      # Written by the backup job, bb-gpu-agent and the host checks.
+      - ${DATA_ROOT:-/srv/blacklist}/textfile:/textfile:ro
+    networks: [obs]
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+
+  nvidia-exporter:
+    <<: *hardening
+    # nvidia-smi based (fewest requirements on Pascal / driver 580);
+    # UNVERIFIED tag. TODO(owner): pin by digest.
+    image: utkuozdemir/nvidia_gpu_exporter:1.3.0
+    networks: [obs]
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [utility]
+
+  loki:
+    <<: *hardening
+    profiles: [obs-logs]
+    image: grafana/loki:3.4.2 # TODO(owner): pin by digest
+    user: "10001:10001"
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    tmpfs: [/tmp]
+    networks: [obs]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3100/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  alloy:
+    <<: *hardening
+    profiles: [obs-logs]
+    image: grafana/alloy:v1.8.0 # TODO(owner): pin by digest
+    # Reads the json-file logs from disk; it does not get the Docker socket.
+    # Runs as root with every capability dropped except the one needed to
+    # read root-owned log files.
+    user: "0:0"
+    cap_add: [DAC_READ_SEARCH]
+    command: ["run", "--storage.path=/var/lib/alloy/data", "--server.http.listen-addr=0.0.0.0:12345", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    tmpfs:
+      - /tmp
+      - /var/lib/alloy/data
+    networks: [obs]
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+
+  # ----------------------------------------------------------------- tools
+  # Operator CLI: `docker compose run --rm cli <command>` (runbooks: `bb-cli`).
+  cli:
+    <<: *hardening
+    restart: "no"
+    profiles: [tools]
+    image: bb-cli:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/cli/Dockerfile
+      args: *rust-build-args
+    user: "10001:10001"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment: *app-env
+    secrets:
+      - source: bb_cli
+        target: bb.yaml
+    tmpfs: [/tmp]
+    networks: [data, model]
+
+  # Nightly backup, started by the host timer (deploy/backup/systemd/).
+  backup:
+    <<: *hardening
+    restart: "no"
+    profiles: [tools]
+    image: bb-backup:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/images/backup/Dockerfile
+    user: "10001:10001"
+    group_add: ["${SECRETS_GID:-10900}"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: bb_backup
+      PGPASSWORD_FILE: /run/secrets/pg_role_bb_backup
+      BACKUP_DATABASES: blacklist
+      S3_ENDPOINT: http://objstore:3900
+      S3_REGION: garage
+      S3_ACCESS_KEY_FILE: /run/secrets/backup_s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/backup_s3_secret_key
+      RESTIC_REPOSITORY: /repo/restic
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      RESTIC_CACHE_DIR: /staging/.restic-cache
+      STAGING_DIR: /staging
+      TEXTFILE_DIR: /textfile
+      HOME: /tmp
+    secrets:
+      - pg_role_bb_backup
+      - backup_s3_access_key
+      - backup_s3_secret_key
+      - restic_password
+    volumes:
+      - backup-staging:/staging
+      # OD-2: an external USB drive mounted on the host. The job refuses to
+      # run when /repo/.blacklist-backup-target is missing, so it never
+      # writes into the bare mount point on the internal disk.
+      - ${BACKUP_REPO_DIR:-/mnt/blacklist-backup}:/repo
+      - ${DATA_ROOT:-/srv/blacklist}/textfile:/textfile
+    tmpfs: [/tmp]
+    networks: [data, egress]
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "2"
+
+networks:
+  edge: {}
+  app:
+    internal: true
+  data:
+    internal: true
+  model:
+    internal: true
+  obs:
+    internal: true
+  # Outbound only: worker and backup. A fixed bridge name so the host
+  # nftables rule (deploy/host/nftables-egress.nft) can match it.
+  egress:
+    driver_opts:
+      com.docker.network.bridge.name: bb-egress
+
+# All volumes are plain directories under ${DATA_ROOT} so that backup and
+# disk monitoring see them (deploy/host/prepare-host.sh creates them with the
+# right owners).
+volumes:
+  pgdata:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/pgdata" }
+  garage-meta:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/garage-meta" }
+  garage-data:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/garage-data" }
+  models:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/models" }
+  trainer-tmp:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/trainer-tmp" }
+  backup-staging:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/backup-staging" }
+  worker-tmp:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/worker-tmp" }
+  worker-cache:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/worker-cache" }
+  idp-data:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/idp-data" }
+  caddy-data:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/caddy-data" }
+  caddy-config:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/caddy-config" }
+  prom-data:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/prom-data" }
+  grafana-data:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/grafana-data" }
+  loki-data:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${DATA_ROOT:-/srv/blacklist}/loki-data" }
+
+secrets:
+  bb_api:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/api.yaml
+  bb_worker:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/worker.yaml
+  bb_cli:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/cli.yaml
+  bb_trainer:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/trainer.yaml
+  pg_superuser_password:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_superuser_password
+  pg_role_bb_owner:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_owner
+  pg_role_bb_worker:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_worker
+  pg_role_bb_api_public:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_api_public
+  pg_role_bb_api_admin:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_api_admin
+  pg_role_bb_trainer:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_trainer
+  pg_role_bb_backup:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_backup
+  pg_role_bb_metrics:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/pg_role_bb_metrics
+  garage_rpc_secret:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/garage_rpc_secret
+  garage_admin_token:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/garage_admin_token
+  garage_metrics_token:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/garage_metrics_token
+  backup_s3_access_key:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/backup_s3_access_key
+  backup_s3_secret_key:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/backup_s3_secret_key
+  restic_password:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/restic_password
+  authelia_jwt_secret:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/authelia_jwt_secret
+  authelia_session_secret:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/authelia_session_secret
+  authelia_storage_encryption_key:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/authelia_storage_encryption_key
+  authelia_oidc_hmac_secret:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/authelia_oidc_hmac_secret
+  authelia_oidc_jwks_key:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/authelia_oidc_jwks_key
+  authelia_oidc_client_secret_digest:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/authelia_oidc_client_secret_digest
+  grafana_admin_password:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/grafana_admin_password
+  grafana_smtp_password:
+    file: ${SECRETS_DIR:-/run/blacklist/secrets}/grafana_smtp_password

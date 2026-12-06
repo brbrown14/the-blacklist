@@ -11,6 +11,8 @@ publish.workspace = true
 
 [features]
 default = []
+# Rendered-DOM fallback (fetch-layer.md, "Headless fallback"). No in-scope
+# source needs it, so nothing in the crate uses the dependency yet.
 headless = ["dep:chromiumoxide"]
 
 [dependencies]
@@ -18,11 +20,12 @@ bb-core = { path = "../bb-core" }
 bb-db = { path = "../bb-db" }
 async-trait = { workspace = true }
 bytes = { workspace = true }
+fastrand = { workspace = true }
 feed-rs = { workspace = true }
 flate2 = { workspace = true }
 governor = { workspace = true }
-object_store = { workspace = true }
-oauth2 = { workspace = true }
+hex = { workspace = true }
+metrics = { workspace = true }
 publicsuffix = { workspace = true }
 quick-xml = { workspace = true }
 reqwest = { workspace = true }
@@ -34,11 +37,17 @@ texting_robots = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
+toml = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 zstd = { workspace = true }
+# Not in the root [workspace.dependencies] yet (see the section report):
+# MusicBrainz JSON dumps are `.tar.xz`; watchdog reports are PDFs.
+tar = "0.4"
+# static: liblzma is compiled in, so the distroless runtime images need no liblzma.so.
+xz2 = { version = "0.1", features = ["static"] }
+lopdf = "0.34"
 chromiumoxide = { workspace = true, optional = true }
 
 [dev-dependencies]

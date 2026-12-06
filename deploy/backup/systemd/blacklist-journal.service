@@ -1,0 +1,11 @@
+# Hourly: audit anchor check, audit head export, journal upload.
+[Unit]
+Description=The Blacklist: hourly journal and audit anchor
+Requires=docker.service
+After=docker.service blacklist-secrets.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/the-blacklist
+ExecStart=/bin/sh deploy/backup/run-backup.sh journal
+TimeoutStartSec=30min

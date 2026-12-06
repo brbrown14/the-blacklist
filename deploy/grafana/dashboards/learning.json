@@ -1,0 +1,14 @@
+{
+  "uid": "bb-learning", "title": "Learning", "tags": ["blacklist"], "schemaVersion": 39, "version": 1,
+  "refresh": "5m", "time": {"from": "now-14d", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Teacher labels per night by stage", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (stage) (increase(bb_teacher_labels_total[1d]))", "legendFormat": "{{stage}}"}]},
+    {"id": 2, "type": "timeseries", "title": "Teacher quote mismatch and repair ratios", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_teacher_quote_mismatch_ratio", "legendFormat": "mismatch"}, {"refId": "B", "expr": "bb_teacher_quote_repaired_ratio", "legendFormat": "repaired"}]},
+    {"id": 3, "type": "timeseries", "title": "Teacher precision against reviewer clicks", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_teacher_precision_vs_clicks", "legendFormat": "{{stage}}"}]},
+    {"id": 4, "type": "timeseries", "title": "Training runs per day by stage and outcome", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (stage, outcome) (increase(bb_train_runs_total[1d]))", "legendFormat": "{{stage}} {{outcome}}"}]},
+    {"id": 5, "type": "timeseries", "title": "Promotions per day by outcome", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (outcome) (increase(bb_model_promotions_total[1d]))", "legendFormat": "{{outcome}}"}]},
+    {"id": 6, "type": "table", "title": "Active models", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_model_active_info", "instant": true, "format": "table"}]},
+    {"id": 7, "type": "timeseries", "title": "Seconds per GPU mode per day", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum by (mode) (increase(bb_gpu_mode_seconds_total[1d]))", "legendFormat": "{{mode}}"}]},
+    {"id": 8, "type": "timeseries", "title": "Models bucket (bytes), awaiting approval", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_models_bucket_bytes", "legendFormat": "bucket bytes"}, {"refId": "B", "expr": "bb_model_awaiting_approval", "legendFormat": "awaiting approval"}]}
+  ]
+}

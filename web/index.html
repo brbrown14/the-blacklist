@@ -3,9 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>The Blacklist</title>
+    <meta name="color-scheme" content="light dark" />
+    <!--
+      The tags between the bb:head markers are the neutral defaults. For
+      /band/{id}/{slug} bb-api serves this file with that block replaced, the
+      empty bb-bootstrap script filled and the bb:noscript marker replaced
+      (seo-prerender.md). The app updates the same tags on navigation.
+      No inline scripts or styles: CSP is `script-src 'self'; style-src 'self'`.
+    -->
+    <!--bb:head-->
+    <title>The Blacklist — evidence records on metal bands</title>
+    <meta
+      name="description"
+      content="Sourced evidence about Nazi and fascist ties of metal bands, with citations, coverage notes and a published method."
+    />
+    <meta name="robots" content="index, follow" />
+    <meta property="og:title" content="The Blacklist" />
+    <meta
+      property="og:description"
+      content="Sourced evidence about Nazi and fascist ties of metal bands, with citations, coverage notes and a published method."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="The Blacklist" />
+    <!--/bb:head-->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script type="application/json" id="bb-bootstrap"></script>
   </head>
   <body>
+    <noscript>
+      <!--bb:noscript-->
+      This site needs JavaScript to show search results, evidence and forms. Without it you can
+      still reach the project through the contact address on the about page.
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/public/main.tsx"></script>
   </body>

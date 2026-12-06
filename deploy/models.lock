@@ -1,0 +1,91 @@
+# Third-party model files, hash-locked (docs/04-analysis-engine/model-serving.md;
+# parsed by bb_core::inference::onnx::ModelsLock). A file whose SHA-256 is
+# neither here nor in the model registry is refused at load time
+# (bb_model_load_refused_total, alert ModelHashRefused).
+#
+# Every sha256 below is a placeholder. Fill each one in when the file is
+# downloaded (`sha256sum <file>`, lower-case hex), after comparing it with the
+# hash the upstream repository publishes. Do not copy a hash from anywhere
+# else. `TODO-fill-at-download` matches no file, so nothing loads until then.
+#
+# TODO(owner): `repo` and `file` of the GGUF entries are to be confirmed at
+# download time; quantised builds are published by several parties and the
+# names differ. The paths under ${DATA_ROOT}/models/ must match EMBED_GGUF,
+# RERANK_GGUF and TEACHER_GGUF in .env.
+#
+# Fields: name, repo, file, sha256, licence. No others.
+
+# ---- served by llama.cpp (embed, rerank, teacher) ----
+
+[[model]]
+name = "bge-m3"
+repo = "TODO-confirm/bge-m3-GGUF"
+file = "bge-m3-Q8_0.gguf"
+sha256 = "TODO-fill-at-download"
+licence = "MIT"
+
+# Tokenizer used by the worker for chunking (pipeline.chunk.tokenizer_path:
+# /models/bge-m3/tokenizer.json).
+[[model]]
+name = "bge-m3-tokenizer"
+repo = "BAAI/bge-m3"
+file = "tokenizer.json"
+sha256 = "TODO-fill-at-download"
+licence = "MIT"
+
+[[model]]
+name = "bge-reranker-v2-m3"
+repo = "TODO-confirm/bge-reranker-v2-m3-GGUF"
+file = "bge-reranker-v2-m3-Q8_0.gguf"
+sha256 = "TODO-fill-at-download"
+licence = "Apache-2.0"
+
+[[model]]
+name = "qwen3-8b-q5_k_m"
+repo = "TODO-confirm/Qwen3-8B-GGUF"
+file = "Qwen3-8B-Q5_K_M.gguf"
+sha256 = "TODO-fill-at-download"
+licence = "Apache-2.0"
+
+# ---- base checkpoints for the trainer (fine-tuned stages are in the model
+#      registry, not here) ----
+
+[[model]]
+name = "xlm-roberta-base"
+repo = "FacebookAI/xlm-roberta-base"
+file = "model.safetensors"
+sha256 = "TODO-fill-at-download"
+licence = "MIT"
+
+[[model]]
+name = "xlm-roberta-base-tokenizer"
+repo = "FacebookAI/xlm-roberta-base"
+file = "tokenizer.json"
+sha256 = "TODO-fill-at-download"
+licence = "MIT"
+
+[[model]]
+name = "mdeberta-v3-base-xnli-multilingual-nli-2mil7"
+repo = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+file = "model.safetensors"
+sha256 = "TODO-fill-at-download"
+licence = "MIT"
+
+[[model]]
+name = "mdeberta-v3-base-xnli-multilingual-nli-2mil7-tokenizer"
+repo = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+file = "tokenizer.json"
+sha256 = "TODO-fill-at-download"
+licence = "MIT"
+
+# ---- translation (opus-mt; licence CC-BY-4.0, attribution required) ----
+# TODO(owner): the ONNX export of each (file name and who exports it) is
+# decided in Phase 0; add per-language pairs (opus-mt-<xx>-en) as languages
+# are enabled.
+
+[[model]]
+name = "opus-mt-mul-en"
+repo = "Helsinki-NLP/opus-mt-mul-en"
+file = "TODO-confirm"
+sha256 = "TODO-fill-at-download"
+licence = "CC-BY-4.0"

@@ -1,0 +1,72 @@
+# Profile `prod`: the public deployment. Everything on. Config::validate
+# refuses fetch.replay, captcha off, single_host, review.mode = "after",
+# the fakes, the teacher stub and the OIDC dev bypass.
+#
+# Not to be used before the "going public" checklist is closed
+# (docs/00-system-architecture/roadmap.md, G-13, O-01).
+#
+# Deployment values come from the environment set in
+# deploy/docker-compose.yml (see config/personal.toml for the list).
+
+[object_store]
+url = "s3://blacklist"
+endpoint = "http://objstore:3900"
+
+[worker]
+tmp_dir = "/var/tmp/blacklist"
+
+[fetch]
+replay = false
+
+[connectors.musicbrainz]
+enabled = true
+
+[connectors.wikidata]
+enabled = true
+
+[connectors.wikipedia]
+enabled = true
+
+[connectors.news]
+enabled = true
+
+[connectors.watchdog]
+enabled = true
+
+[connectors.generic_html]
+enabled = true
+
+[pipeline.chunk]
+tokenizer_path = "/models/bge-m3/tokenizer.json"
+
+[inference.embed]
+base_url = "http://embed:8081"
+
+[inference.rerank]
+base_url = "http://rerank:8082"
+
+[chain]
+provider = "auto"
+cache_dir = "/var/cache/blacklist/models"
+
+[gpu]
+enabled = true
+agent_timeout_secs = 300
+
+[teacher]
+base_url = "http://teacher:8080"
+
+[review]
+mode = "before" # T1/T3/T4 wait for review
+t4_second_approval = true
+
+[api]
+bind = "0.0.0.0:8000"
+scheme = "https"
+single_host = false # G-11: two host names, two routers
+trusted_proxies = 1 # caddy; 2 if an upstream DDoS proxy is added (O-06)
+captcha = "pow" # self-hosted proof of work (OD-3 default)
+
+[telemetry]
+log_level = "info"
+log_format = "json"

@@ -1,0 +1,66 @@
+# Seed rows for `crawl_feed`: recurring discovery jobs. Applied by
+# `bb-cli crawl seed --apply`; a feed is identified by (connector, seed).
+#
+#   connector       connector that runs the discovery
+#   seed            what to expand; `type` is dump | listing | query | feed
+#   interval_hours  time between runs
+#   enabled         applied on insert only (a feed switched off by hand stays off)
+#
+# A feed only runs while its connector is enabled in `[connectors.<name>]`.
+# Feeds that download gigabytes or need an option to be set first ship
+# disabled: switch them on in the database once the deployment is ready
+# (`UPDATE crawl_feed SET enabled = true WHERE …`).
+
+# --- MusicBrainz JSON dumps (published twice a week) -------------------------
+# One seed starts the chain: artist → artist:neighbours → release-group →
+# release → label. Needs about 25 GB of free space in worker.tmp_dir.
+
+[[feed]]
+connector = "musicbrainz"
+seed = { type = "dump", file = "artist" }
+interval_hours = 336 # every two weeks
+enabled = false
+
+# --- Discogs monthly dumps ---------------------------------------------------
+# Needs `connectors.discogs.options.dump_date = "YYYYMMDD"`.
+
+[[feed]]
+connector = "discogs"
+seed = { type = "dump", file = "artists" }
+interval_hours = 720
+enabled = false
+
+# --- Wikidata: items whose genre is a kind of heavy metal --------------------
+
+[[feed]]
+connector = "wikidata"
+seed = { type = "query", text = "bands|offset=0|limit=5000" }
+interval_hours = 720
+
+# --- News ---------------------------------------------------------------------
+# General queries; per-entity queries are added by `bb-cli crawl news-queries
+# --apply`. RSS feeds of individual outlets are added per deployment, after
+# checking each outlet's terms:
+#
+#   [[feed]]
+#   connector = "news"
+#   seed = { type = "feed", url = "https://outlet.example/feed.xml" }
+#   interval_hours = 6
+
+[[feed]]
+connector = "news"
+seed = { type = "query", text = "(\"black metal\" OR \"metal band\" OR \"metal festival\") (\"neo-nazi\" OR nsbm OR \"far-right\" OR fascist)||timespan=2d" }
+interval_hours = 24
+
+[[feed]]
+connector = "news"
+seed = { type = "query", text = "(metalband OR \"black metal\" OR metalfestival) (rechtsextrem OR neonazi OR rechtsrock OR nsbm)||timespan=2d", lang = "german" }
+interval_hours = 24
+
+# --- Watchdog organisations ---------------------------------------------------
+# A listing seed must also be named in `connectors.watchdog.options.sites`:
+#
+#   [[feed]]
+#   connector = "watchdog"
+#   seed = { type = "listing", key = "https://watchdog.example/reports/" }
+#   interval_hours = 168

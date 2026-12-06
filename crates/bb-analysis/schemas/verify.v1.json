@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "teacher_verify_v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rationale", "subject_is_target", "verdict"],
+  "properties": {
+    "rationale": { "type": "string", "maxLength": 240 },
+    "subject_is_target": { "type": "string", "enum": ["yes", "no", "cannot_tell"] },
+    "verdict": { "type": "string", "enum": ["supported", "unsupported", "wrong_subject", "unclear"] }
+  }
+}

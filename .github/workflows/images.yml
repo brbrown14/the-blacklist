@@ -1,0 +1,72 @@
+# Builds every image from the repository root, the same way Compose does.
+# Nothing is pushed. The llama.cpp images are skipped until LLAMA_CPP_REF is
+# set as a repository variable; the CUDA worker image is built on the box.
+# UNVERIFIED: written offline and never run.
+name: images
+
+on:
+  pull_request:
+    paths:
+      - "deploy/images/**"
+      - "deploy/docker-compose*.yml"
+      - "Cargo.lock"
+      - ".dockerignore"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api, file: deploy/images/api/Dockerfile, args: "--build-arg REQUIRE_LOCKFILE=true" }
+          - { name: cli, file: deploy/images/cli/Dockerfile, args: "--build-arg REQUIRE_LOCKFILE=true" }
+          - { name: worker-cpu, file: deploy/images/worker/Dockerfile, args: "--target cpu --build-arg REQUIRE_LOCKFILE=true" }
+          - { name: caddy, file: deploy/images/caddy/Dockerfile, args: "" }
+          - { name: backup, file: deploy/images/backup/Dockerfile, args: "" }
+          - { name: trainer, file: deploy/images/trainer/Dockerfile, args: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build bb-${{ matrix.name }}
+        run: docker buildx build ${{ matrix.args }} -f ${{ matrix.file }} -t bb-${{ matrix.name }}:ci --load .
+      - name: Image does not run as root
+        run: |
+          user="$(docker inspect -f '{{.Config.User}}' bb-${{ matrix.name }}:ci)"
+          case "$user" in ""|0|0:*|root|root:*) echo "bb-${{ matrix.name }} runs as root ($user)"; exit 1 ;; esac
+
+  llama:
+    if: ${{ vars.LLAMA_CPP_REF != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - run: docker buildx build --build-arg LLAMA_CPP_REF=${{ vars.LLAMA_CPP_REF }} -f deploy/images/llama-cpu/Dockerfile -t bb-llama-cpu:ci .
+
+  dev-stack:
+    name: Development stack starts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start
+        run: |
+          docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up -d --build --wait --wait-timeout 600
+      - name: Smoke test through Caddy
+        run: |
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8000/healthz
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml logs --no-color --tail 200
+      - name: Stop
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml down -v

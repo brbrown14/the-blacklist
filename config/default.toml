@@ -1,0 +1,88 @@
+# The Blacklist — configuration layer 2 (all profiles).
+#
+# Layers, lowest to highest (crates/bb-core/src/config/mod.rs):
+#   compiled defaults -> this file -> config/<BB_PROFILE>.toml
+#   -> environment BB_<SECTION>__<KEY> -> the secrets file (BB_SECRETS_FILE).
+#
+# Every struct is `deny_unknown_fields`: a key that does not exist in
+# crates/bb-core/src/config/*.rs stops the process. Only values that differ
+# from the compiled defaults, or that are worth seeing in one place, are
+# written here. `bb-cli config check` prints the resolved tree.
+#
+# Nothing in this file is a secret and nothing is environment-specific.
+
+[object_store]
+region = "garage"
+path_style = true
+snapshot_cap_bytes = 1_000_000_000_000 # 1 TB, enforced by maint.snapshot_evict
+
+[object_store.buckets]
+snapshots = "snapshots"
+derived = "derived"
+exports = "exports"
+models = "models"
+
+[queue]
+poll_interval_secs = 5
+sweep_interval_secs = 30
+scheduler_tick_secs = 60
+done_retention_days = 7
+age_promotion_hours = 24
+
+[fetch]
+user_agent_product = "TheBlacklistBot/0.1"
+# contact_email / contact_url (OD-6) are deployment values: BB_FETCH__CONTACT_EMAIL.
+global_concurrency = 8
+default_delay_ms = 5000
+max_redirects = 5
+
+[inference]
+embed_dim = 1024
+
+# NOTE: these two tables must stay complete here. `ModelServerConfig` has its
+# own (empty) defaults, so a table that sets only some keys would lose the
+# others; profile files and BB_… variables can then override single keys,
+# because the layers are merged before deserialisation.
+[inference.embed]
+base_url = "http://localhost:8081"
+model = "bge-m3"
+sha256 = "" # from deploy/models.lock once downloaded (BB_INFERENCE__EMBED__SHA256)
+batch = 16
+timeout_secs = 120
+
+[inference.rerank]
+base_url = "http://localhost:8082"
+model = "bge-reranker-v2-m3"
+sha256 = ""
+batch = 100
+timeout_secs = 120
+
+[chain]
+provider = "auto"
+cpu_threads = 4
+models_lock = "deploy/models.lock"
+
+[gpu.schedule]
+teacher_window = "01:00-07:00"
+teacher_quota_chunks = 4000
+training_max_minutes = 240
+
+[teacher]
+model = "qwen3-8b-q5_k_m"
+context = 8192
+slots = 1
+
+[scorer]
+mode = "rules-only" # until a scorer has passed the promotion gate
+
+[analysis]
+hypotheses_file = "hypotheses.v1.toml"
+summary_templates_file = "summary_templates.v1.toml"
+rules_file = "rules.v1.toml"
+
+[rules.temporal]
+dormancy_years = 8
+
+[telemetry]
+log_level = "info"
+log_format = "json"

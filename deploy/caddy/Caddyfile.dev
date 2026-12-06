@@ -1,0 +1,50 @@
+# Development: plain HTTP on :8080, one site for both surfaces
+# (api.single_host = true, OIDC dev bypass). Published on 127.0.0.1:8080 by
+# deploy/docker-compose.dev.yml.
+#   http://localhost:8080/            public site
+#   http://localhost:8080/admin.html  console
+{
+	auto_https off
+	admin off
+}
+
+http://:8080 {
+	encode zstd gzip
+
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle /api/v1/* {
+		reverse_proxy api:8000
+	}
+	handle /admin/api/v1/* {
+		reverse_proxy api:8000
+	}
+	@prerender path /sitemap.xml /sitemap-*.xml
+	handle @prerender {
+		reverse_proxy api:8000
+	}
+	handle /robots.txt {
+		respond "User-agent: *
+Disallow: /
+" 200
+	}
+
+	# The console's client-side routes.
+	@console path /admin /admin/*
+	handle @console {
+		root * /srv/web
+		try_files {path} /admin.html
+		file_server
+	}
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# The container health check.
+http://:9180 {
+	respond /healthz "ok" 200
+}

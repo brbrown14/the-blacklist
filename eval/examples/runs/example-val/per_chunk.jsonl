@@ -1,0 +1,2 @@
+{"ref_id":"b-mb-00000000-0000-4000-8000-000000000003","chunk_key":"bbbb2222:3","lang":"de","retrieval_score":0.03,"rerank_score":0.8,"sources":["knn","mention"],"candidate_rank":2,"rank":1,"p_relevant":0.9}
+{"ref_id":"b-mb-00000000-0000-4000-8000-000000000004","chunk_key":"cccc3333:0","lang":"en","retrieval_score":0.01,"rerank_score":0.1,"sources":["fts"],"candidate_rank":1,"rank":1,"p_relevant":0.05}

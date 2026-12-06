@@ -1,0 +1,32 @@
+# Public deployment (profile `prod`): real host names, automatic certificates.
+# PUBLIC_HOST, ADMIN_HOST and ACME_EMAIL come from the environment (.env).
+{
+	email {$ACME_EMAIL}
+	metrics
+	# No upstream proxy at launch (O-06). If one is added:
+	# servers {
+	# 	trusted_proxies static <its address ranges>
+	# }
+}
+
+import Caddyfile
+
+{$PUBLIC_HOST} {
+	import prerender
+	import public_site
+}
+
+{$ADMIN_HOST} {
+	import admin_site
+}
+
+# Health and metrics for the health check and Prometheus; reachable only
+# from the internal `app` network (the port is not published).
+http://:9180 {
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle /metrics {
+		metrics
+	}
+}

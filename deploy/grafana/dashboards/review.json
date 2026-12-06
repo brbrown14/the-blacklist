@@ -1,0 +1,13 @@
+{
+  "uid": "bb-review", "title": "Review", "tags": ["blacklist"], "schemaVersion": 39, "version": 1,
+  "refresh": "5m", "time": {"from": "now-30d", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Oldest review item by queue (days)", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_review_queue_oldest_seconds / 86400", "legendFormat": "{{kind}}"}, {"refId": "B", "expr": "bb_review_backlog_oldest_seconds / 86400", "legendFormat": "backlog"}]},
+    {"id": 2, "type": "timeseries", "title": "Review actions per day", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "increase(bb_review_actions_total[1d])"}]},
+    {"id": 3, "type": "stat", "title": "Weeks over the backlog limit (G-16)", "gridPos": {"h": 6, "w": 8, "x": 0, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_review_backlog_over_limit_weeks"}]},
+    {"id": 4, "type": "stat", "title": "Days to the nearest dispute deadline", "gridPos": {"h": 6, "w": 8, "x": 8, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_dispute_sla_remaining_seconds_min / 86400"}]},
+    {"id": 5, "type": "stat", "title": "Dispute deadlines missed (30 d)", "gridPos": {"h": 6, "w": 8, "x": 16, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(increase(bb_dispute_sla_breached_total[30d]))"}]},
+    {"id": 6, "type": "timeseries", "title": "Console logins per day by outcome", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "increase(bb_auth_login_total[1d])"}]},
+    {"id": 7, "type": "stat", "title": "Audit chain verifies", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"refId": "A", "expr": "bb_audit_chain_ok"}]}
+  ]
+}

@@ -169,9 +169,13 @@ fn format_one() -> u32 {
 impl Calibration {
     /// Parses `calibration.json`.
     pub fn from_json(bytes: &[u8]) -> Result<Self> {
-        let c: Self = serde_json::from_slice(bytes).map_err(|e| Error::Invalid(format!("calibration.json: {e}")))?;
+        let c: Self = serde_json::from_slice(bytes)
+            .map_err(|e| Error::Invalid(format!("calibration.json: {e}")))?;
         if c.format != 1 {
-            return Err(Error::Invalid(format!("calibration.json: unsupported format {}", c.format)));
+            return Err(Error::Invalid(format!(
+                "calibration.json: unsupported format {}",
+                c.format
+            )));
         }
         Ok(c)
     }
@@ -211,7 +215,10 @@ impl ModelInfo {
     /// Labels of a head (empty when the head does not exist).
     #[must_use]
     pub fn head_labels(&self, head: usize) -> &[String] {
-        self.calibration.heads.get(head).map_or(&[], |h| h.labels.as_slice())
+        self.calibration
+            .heads
+            .get(head)
+            .map_or(&[], |h| h.labels.as_slice())
     }
 }
 
@@ -230,12 +237,18 @@ pub struct SeqInput {
 impl SeqInput {
     /// A single-segment input.
     pub fn single(a: impl Into<String>) -> Self {
-        Self { a: a.into(), b: None }
+        Self {
+            a: a.into(),
+            b: None,
+        }
     }
 
     /// A pair input.
     pub fn pair(a: impl Into<String>, b: impl Into<String>) -> Self {
-        Self { a: a.into(), b: Some(b.into()) }
+        Self {
+            a: a.into(),
+            b: Some(b.into()),
+        }
     }
 }
 
@@ -250,7 +263,11 @@ impl SeqOutput {
     /// Probability of class `idx` in head `head` (0.0 when absent).
     #[must_use]
     pub fn p(&self, head: usize, idx: usize) -> f32 {
-        self.heads.get(head).and_then(|h| h.get(idx)).copied().unwrap_or(0.0)
+        self.heads
+            .get(head)
+            .and_then(|h| h.get(idx))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     /// Index and probability of the most likely class of a head.
@@ -380,12 +397,18 @@ pub struct ChatMessage {
 impl ChatMessage {
     /// A system message.
     pub fn system(content: impl Into<String>) -> Self {
-        Self { role: "system".into(), content: content.into() }
+        Self {
+            role: "system".into(),
+            content: content.into(),
+        }
     }
 
     /// A user message.
     pub fn user(content: impl Into<String>) -> Self {
-        Self { role: "user".into(), content: content.into() }
+        Self {
+            role: "user".into(),
+            content: content.into(),
+        }
     }
 }
 
@@ -429,7 +452,8 @@ pub async fn teacher_complete<T: serde::de::DeserializeOwned>(
     opts: &TeacherOptions,
 ) -> Result<T> {
     let v = teacher.complete_json(messages, schema, opts).await?;
-    serde_json::from_value(v).map_err(|e| Error::Invalid(format!("teacher output does not match its type: {e}")))
+    serde_json::from_value(v)
+        .map_err(|e| Error::Invalid(format!("teacher output does not match its type: {e}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -495,7 +519,11 @@ impl ChainModels {
     /// Whether S1–S5 are all loaded, i.e. `analysis.run` can extract claims.
     #[must_use]
     pub fn extraction_ready(&self) -> bool {
-        self.s1.is_some() && self.s2.is_some() && self.s3.is_some() && self.s4.is_some() && self.s5.is_some()
+        self.s1.is_some()
+            && self.s2.is_some()
+            && self.s3.is_some()
+            && self.s4.is_some()
+            && self.s5.is_some()
     }
 }
 
@@ -657,7 +685,8 @@ impl ModelHttp {
     pub fn new(allowed_bases: &[&str], timeout: Duration) -> Result<Self> {
         let mut allowed = Vec::new();
         for b in allowed_bases {
-            let u = url::Url::parse(b).map_err(|e| Error::Invalid(format!("model server URL {b}: {e}")))?;
+            let u = url::Url::parse(b)
+                .map_err(|e| Error::Invalid(format!("model server URL {b}: {e}")))?;
             allowed.push(u);
         }
         let client = reqwest::Client::builder()
@@ -670,10 +699,11 @@ impl ModelHttp {
     }
 
     fn check(&self, url: &url::Url) -> Result<()> {
-        let ok = self
-            .allowed
-            .iter()
-            .any(|a| a.scheme() == url.scheme() && a.host_str() == url.host_str() && a.port_or_known_default() == url.port_or_known_default());
+        let ok = self.allowed.iter().any(|a| {
+            a.scheme() == url.scheme()
+                && a.host_str() == url.host_str()
+                && a.port_or_known_default() == url.port_or_known_default()
+        });
         if ok {
             Ok(())
         } else {
@@ -713,7 +743,9 @@ impl ModelHttp {
                 Error::upstream_fatal(service, format!("HTTP {status}: {snippet}"))
             });
         }
-        resp.json::<R>().await.map_err(|e| Error::upstream(service, format!("bad JSON: {e}")))
+        resp.json::<R>()
+            .await
+            .map_err(|e| Error::upstream(service, format!("bad JSON: {e}")))
     }
 
     /// `GET <base>/health` succeeds.
@@ -759,9 +791,15 @@ mod tests {
     #[test]
     fn model_http_refuses_other_hosts() {
         let http = ModelHttp::new(&["http://embed:8081"], Duration::from_secs(1)).unwrap();
-        assert!(http.check(&url::Url::parse("http://embed:8081/v1/embeddings").unwrap()).is_ok());
-        assert!(http.check(&url::Url::parse("http://example.org/").unwrap()).is_err());
-        assert!(http.check(&url::Url::parse("http://embed:9999/").unwrap()).is_err());
+        assert!(http
+            .check(&url::Url::parse("http://embed:8081/v1/embeddings").unwrap())
+            .is_ok());
+        assert!(http
+            .check(&url::Url::parse("http://example.org/").unwrap())
+            .is_err());
+        assert!(http
+            .check(&url::Url::parse("http://embed:9999/").unwrap())
+            .is_err());
     }
 
     #[test]

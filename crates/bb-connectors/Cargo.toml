@@ -47,7 +47,7 @@ zstd = { workspace = true }
 tar = "0.4"
 # static: liblzma is compiled in, so the distroless runtime images need no liblzma.so.
 xz2 = { version = "0.1", features = ["static"] }
-lopdf = "0.34"
+lopdf = "0.48"
 chromiumoxide = { workspace = true, optional = true }
 
 [dev-dependencies]

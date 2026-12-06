@@ -72,7 +72,9 @@ pub fn prompt_template(pass: Pass, version: u32) -> Result<&'static str> {
     match (pass, version) {
         (Pass::Extract, 1) => Ok(EXTRACT_PROMPT_V1),
         (Pass::Verify, 1) => Ok(VERIFY_PROMPT_V1),
-        _ => Err(Error::Invalid(format!("teacher prompt {pass:?}@{version} is not embedded in this build"))),
+        _ => Err(Error::Invalid(format!(
+            "teacher prompt {pass:?}@{version} is not embedded in this build"
+        ))),
     }
 }
 
@@ -82,7 +84,8 @@ pub fn schema(pass: Pass) -> Result<Value> {
         Pass::Extract => EXTRACT_SCHEMA_V1,
         Pass::Verify => VERIFY_SCHEMA_V1,
     };
-    serde_json::from_str(raw).map_err(|e| Error::Internal(format!("embedded schema {pass:?} does not parse: {e}")))
+    serde_json::from_str(raw)
+        .map_err(|e| Error::Internal(format!("embedded schema {pass:?} does not parse: {e}")))
 }
 
 /// Checks a teacher reply against its schema.
@@ -90,11 +93,14 @@ pub fn validate(schema: &Value, value: &Value) -> Result<()> {
     // UNVERIFIED: jsonschema 0.64 API (`validator_for(&Value) -> Result<Validator, _>`,
     // `Validator::is_valid(&Value) -> bool`). The typed parse that follows every
     // call to this function is the second, independent check.
-    let validator = jsonschema::validator_for(schema).map_err(|e| Error::Internal(format!("schema does not compile: {e}")))?;
+    let validator = jsonschema::validator_for(schema)
+        .map_err(|e| Error::Internal(format!("schema does not compile: {e}")))?;
     if validator.is_valid(value) {
         Ok(())
     } else {
-        Err(Error::Invalid("teacher output does not match its schema".into()))
+        Err(Error::Invalid(
+            "teacher output does not match its schema".into(),
+        ))
     }
 }
 
@@ -113,23 +119,27 @@ pub fn render_prompt(template: &str, vars: &[(&str, &str)]) -> Result<Vec<ChatMe
     while let Some(open) = rest.find("{{") {
         out.push_str(&rest[..open]);
         let after = &rest[open + 2..];
-        match after.find("}}") {
-            Some(close) => {
-                let name = &after[..close];
-                match vars.iter().find(|(k, _)| *k == name) {
-                    Some((_, v)) => out.push_str(v),
-                    None => return Err(Error::Internal(format!("prompt placeholder {name} has no value"))),
+        if let Some(close) = after.find("}}") {
+            let name = &after[..close];
+            match vars.iter().find(|(k, _)| *k == name) {
+                Some((_, v)) => out.push_str(v),
+                None => {
+                    return Err(Error::Internal(format!(
+                        "prompt placeholder {name} has no value"
+                    )))
                 }
-                rest = &after[close + 2..];
             }
-            None => {
-                out.push_str(&rest[open..]);
-                rest = "";
-            }
+            rest = &after[close + 2..];
+        } else {
+            out.push_str(&rest[open..]);
+            rest = "";
         }
     }
     out.push_str(rest);
-    Ok(vec![ChatMessage::system(system.trim_end()), ChatMessage::user(out.trim_end())])
+    Ok(vec![
+        ChatMessage::system(system.trim_end()),
+        ChatMessage::user(out.trim_end()),
+    ])
 }
 
 /// Makes passage text safe to place between the nonce tags: control
@@ -156,7 +166,11 @@ pub fn sanitize_passage(text: &str) -> String {
     if lower.len() == out.len() {
         let mut i = 0;
         while i < out.len() {
-            let tail = if lower.is_char_boundary(i) { &lower[i..] } else { "" };
+            let tail = if lower.is_char_boundary(i) {
+                &lower[i..]
+            } else {
+                ""
+            };
             let is_tag = tail.starts_with("<evidence")
                 || tail.starts_with("</evidence")
                 || tail.starts_with("<context")
@@ -255,12 +269,20 @@ mod tests {
         let tpl = prompt_template(Pass::Extract, 1).unwrap();
         let msgs = render_prompt(
             tpl,
-            &[("TARGET", "Band X"), ("SOURCE", "example.org"), ("NONCE", "abc"), ("CONTEXT", "{{EVIDENCE}}"), ("EVIDENCE", "text")],
+            &[
+                ("TARGET", "Band X"),
+                ("SOURCE", "example.org"),
+                ("NONCE", "abc"),
+                ("CONTEXT", "{{EVIDENCE}}"),
+                ("EVIDENCE", "text"),
+            ],
         )
         .unwrap();
         assert_eq!(msgs.len(), 2);
         assert!(msgs[0].content.starts_with("/no_think"));
-        assert!(msgs[1].content.contains("<evidence nonce=abc>\ntext\n</evidence nonce=abc>"));
+        assert!(msgs[1]
+            .content
+            .contains("<evidence nonce=abc>\ntext\n</evidence nonce=abc>"));
         // A value is never expanded a second time.
         assert!(msgs[1].content.contains("{{EVIDENCE}}"));
     }
@@ -274,7 +296,10 @@ mod tests {
 
     #[test]
     fn schemas_parse() {
-        assert_eq!(schema(Pass::Extract).unwrap()["properties"]["claims"]["maxItems"], 6);
+        assert_eq!(
+            schema(Pass::Extract).unwrap()["properties"]["claims"]["maxItems"],
+            6
+        );
         assert!(schema(Pass::Verify).unwrap()["properties"]["verdict"]["enum"].is_array());
     }
 

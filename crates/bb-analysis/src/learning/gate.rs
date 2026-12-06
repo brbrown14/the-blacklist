@@ -92,7 +92,11 @@ pub struct Check {
 
 impl Check {
     fn new(id: &str, status: CheckStatus, detail: Value) -> Self {
-        Self { id: id.to_owned(), status, detail }
+        Self {
+            id: id.to_owned(),
+            status,
+            detail,
+        }
     }
 }
 
@@ -164,7 +168,9 @@ pub fn decide(mode: GateMode, checks: &[Check]) -> Outcome {
     if checks.iter().any(|c| c.status == CheckStatus::Fail) {
         return Outcome::Rejected;
     }
-    let open = checks.iter().any(|c| matches!(c.status, CheckStatus::NeedsApproval | CheckStatus::Skipped));
+    let open = checks
+        .iter()
+        .any(|c| matches!(c.status, CheckStatus::NeedsApproval | CheckStatus::Skipped));
     if mode == GateMode::Provisional || open {
         Outcome::AwaitingApproval
     } else {
@@ -239,7 +245,13 @@ fn span_at(v: &Value) -> Option<(usize, usize)> {
     (e > s).then_some((s, e))
 }
 
-fn pair_at(v: &Value, pointer: &str, gold: &str, gold2: Option<&str>, click: bool) -> Option<PairItem> {
+fn pair_at(
+    v: &Value,
+    pointer: &str,
+    gold: &str,
+    gold2: Option<&str>,
+    click: bool,
+) -> Option<PairItem> {
     let p = v.pointer(pointer)?;
     Some(PairItem {
         a: p.get("a")?.as_str()?.to_owned(),
@@ -254,11 +266,24 @@ fn pair_at(v: &Value, pointer: &str, gold: &str, gold2: Option<&str>, click: boo
 /// `stage`. Pure.
 pub fn add_teacher_row(set: &mut StageSet, stage: StageRole, text: &str, located: &Value) {
     let empty = Vec::new();
-    let claims = located.get("claims").and_then(Value::as_array).unwrap_or(&empty);
+    let claims = located
+        .get("claims")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty);
     match stage {
         StageRole::S1 => {
-            if let (true, Some(card), Some(label)) = (flag(located, "/s1/use"), str_at(located, "/card"), str_at(located, "/s1/label")) {
-                set.pairs.push(PairItem { a: card.to_owned(), b: text.to_owned(), gold: label.to_owned(), gold2: None, click: false });
+            if let (true, Some(card), Some(label)) = (
+                flag(located, "/s1/use"),
+                str_at(located, "/card"),
+                str_at(located, "/s1/label"),
+            ) {
+                set.pairs.push(PairItem {
+                    a: card.to_owned(),
+                    b: text.to_owned(),
+                    gold: label.to_owned(),
+                    gold2: None,
+                    click: false,
+                });
             }
         }
         StageRole::S2 => {
@@ -271,20 +296,31 @@ pub fn add_teacher_row(set: &mut StageSet, stage: StageRole, text: &str, located
                     .filter(|s| s.get("label").and_then(Value::as_str) == Some("EVIDENCE"))
                     .filter_map(span_at)
                     .collect();
-                set.tags.push(TagItem { text: text.to_owned(), gold, complete: true });
+                set.tags.push(TagItem {
+                    text: text.to_owned(),
+                    gold,
+                    complete: true,
+                });
             }
         }
         StageRole::S3 => {
             for c in claims.iter().filter(|c| flag(c, "/use/s3")) {
                 if let Some(gold) = str_at(c, "/s3/claim_type") {
-                    set.pairs.extend(pair_at(c, "/inputs/s3", gold, str_at(c, "/s3/polarity"), false));
+                    set.pairs.extend(pair_at(
+                        c,
+                        "/inputs/s3",
+                        gold,
+                        str_at(c, "/s3/polarity"),
+                        false,
+                    ));
                 }
             }
         }
         StageRole::S4 => {
             for c in claims.iter().filter(|c| flag(c, "/use/s4")) {
                 if let Some(gold) = str_at(c, "/s4/label") {
-                    set.pairs.extend(pair_at(c, "/inputs/s4", gold, None, false));
+                    set.pairs
+                        .extend(pair_at(c, "/inputs/s4", gold, None, false));
                 }
             }
         }
@@ -292,10 +328,15 @@ pub fn add_teacher_row(set: &mut StageSet, stage: StageRole, text: &str, located
             for c in claims {
                 if flag(c, "/use/s5") {
                     if let Some(gold) = str_at(c, "/s5/label") {
-                        set.pairs.extend(pair_at(c, "/inputs/s5", gold, None, false));
+                        set.pairs
+                            .extend(pair_at(c, "/inputs/s5", gold, None, false));
                     }
                 }
-                for extra in c.get("s5_extra").and_then(Value::as_array).unwrap_or(&empty) {
+                for extra in c
+                    .get("s5_extra")
+                    .and_then(Value::as_array)
+                    .unwrap_or(&empty)
+                {
                     if let Some(gold) = extra.get("label").and_then(Value::as_str) {
                         set.pairs.extend(pair_at(extra, "", gold, None, false));
                     }
@@ -308,33 +349,62 @@ pub fn add_teacher_row(set: &mut StageSet, stage: StageRole, text: &str, located
 
 /// Adds the items a reference example (`ref_example.labels` / `.inputs`)
 /// gives for `stage`. Pure.
-pub fn add_ref_example(set: &mut StageSet, stage: StageRole, text: &str, labels: &Value, example_inputs: &Value) {
+pub fn add_ref_example(
+    set: &mut StageSet,
+    stage: StageRole,
+    text: &str,
+    labels: &Value,
+    example_inputs: &Value,
+) {
     match stage {
         StageRole::S1 => {
-            if let (true, Some(card), Some(label)) = (flag(labels, "/s1/use"), str_at(example_inputs, "/card"), str_at(labels, "/s1/label")) {
-                set.pairs.push(PairItem { a: card.to_owned(), b: text.to_owned(), gold: label.to_owned(), gold2: None, click: true });
+            if let (true, Some(card), Some(label)) = (
+                flag(labels, "/s1/use"),
+                str_at(example_inputs, "/card"),
+                str_at(labels, "/s1/label"),
+            ) {
+                set.pairs.push(PairItem {
+                    a: card.to_owned(),
+                    b: text.to_owned(),
+                    gold: label.to_owned(),
+                    gold2: None,
+                    click: true,
+                });
             }
         }
         StageRole::S2 => {
             if flag(labels, "/s2/use") {
                 if let Some(span) = labels.pointer("/s2/span").and_then(span_at) {
-                    set.tags.push(TagItem { text: text.to_owned(), gold: vec![span], complete: false });
+                    set.tags.push(TagItem {
+                        text: text.to_owned(),
+                        gold: vec![span],
+                        complete: false,
+                    });
                 }
             }
         }
         StageRole::S3 => {
-            if let (true, Some(gold)) = (flag(labels, "/s3/use"), str_at(labels, "/s3/claim_type")) {
-                set.pairs.extend(pair_at(example_inputs, "/s3", gold, str_at(labels, "/s3/polarity"), true));
+            if let (true, Some(gold)) = (flag(labels, "/s3/use"), str_at(labels, "/s3/claim_type"))
+            {
+                set.pairs.extend(pair_at(
+                    example_inputs,
+                    "/s3",
+                    gold,
+                    str_at(labels, "/s3/polarity"),
+                    true,
+                ));
             }
         }
         StageRole::S4 => {
             if let (true, Some(gold)) = (flag(labels, "/s4/use"), str_at(labels, "/s4/label")) {
-                set.pairs.extend(pair_at(example_inputs, "/s4", gold, None, true));
+                set.pairs
+                    .extend(pair_at(example_inputs, "/s4", gold, None, true));
             }
         }
         StageRole::S5 => {
             if let (true, Some(gold)) = (flag(labels, "/s5/use"), str_at(labels, "/s5/label")) {
-                set.pairs.extend(pair_at(example_inputs, "/s5", gold, None, true));
+                set.pairs
+                    .extend(pair_at(example_inputs, "/s5", gold, None, true));
             }
         }
         StageRole::S6 | StageRole::Scorer => {}
@@ -376,44 +446,83 @@ pub fn has_stage(models: &ChainModels, stage: StageRole) -> bool {
 
 /// Runs the model of `stage` over the items: one [`Pred`] per pair item, or
 /// per tag item for S2. Only the `bb_core::inference` traits are used.
-pub async fn predict(models: &ChainModels, stage: StageRole, set: &StageSet, overrides: &BTreeMap<String, f32>) -> Result<Vec<Pred>> {
+pub async fn predict(
+    models: &ChainModels,
+    stage: StageRole,
+    set: &StageSet,
+    overrides: &BTreeMap<String, f32>,
+) -> Result<Vec<Pred>> {
     let missing = || Error::NotFound(format!("no {stage} model is loaded"));
     let mut out = Vec::with_capacity(set.len());
     match stage {
         StageRole::S1 | StageRole::S3 => {
-            let model = if stage == StageRole::S1 { models.s1.clone() } else { models.s3.clone() }.ok_or_else(missing)?;
+            let model = if stage == StageRole::S1 {
+                models.s1.clone()
+            } else {
+                models.s3.clone()
+            }
+            .ok_or_else(missing)?;
             let info = model.info();
             let relevant_idx = info.calibration.label_index(0, "relevant").unwrap_or(1);
-            let theta = info.calibration.threshold(labels::theta::S1, overrides, 0.5);
+            let theta = info
+                .calibration
+                .threshold(labels::theta::S1, overrides, 0.5);
             for batch in set.pairs.chunks(BATCH) {
-                let inputs: Vec<SeqInput> = batch.iter().map(|p| SeqInput::pair(p.a.clone(), p.b.clone())).collect();
+                let inputs: Vec<SeqInput> = batch
+                    .iter()
+                    .map(|p| SeqInput::pair(p.a.clone(), p.b.clone()))
+                    .collect();
                 for o in model.classify(&inputs).await? {
                     if stage == StageRole::S1 {
-                        let label = if o.p(0, relevant_idx) >= theta { "relevant" } else { "not_relevant" };
-                        out.push(Pred { label: label.to_owned(), ..Pred::default() });
+                        let label = if o.p(0, relevant_idx) >= theta {
+                            "relevant"
+                        } else {
+                            "not_relevant"
+                        };
+                        out.push(Pred {
+                            label: label.to_owned(),
+                            ..Pred::default()
+                        });
                     } else {
-                        let label = o.argmax(0).map(|(i, _)| label_name(info.head_labels(0), &[], i)).unwrap_or_default();
+                        let label = o
+                            .argmax(0)
+                            .map(|(i, _)| label_name(info.head_labels(0), &[], i))
+                            .unwrap_or_default();
                         let label2 = if o.heads.len() > 1 {
-                            o.argmax(1).map(|(i, _)| label_name(info.head_labels(1), labels::S3_POLARITY, i))
+                            o.argmax(1).map(|(i, _)| {
+                                label_name(info.head_labels(1), labels::S3_POLARITY, i)
+                            })
                         } else {
                             None
                         };
-                        out.push(Pred { label, label2, ..Pred::default() });
+                        out.push(Pred {
+                            label,
+                            label2,
+                            ..Pred::default()
+                        });
                     }
                 }
             }
         }
         StageRole::S4 | StageRole::S5 => {
-            let (model, fallback) = if stage == StageRole::S4 { (models.s4.clone(), labels::S4) } else { (models.s5.clone(), labels::S5) };
+            let (model, fallback) = if stage == StageRole::S4 {
+                (models.s4.clone(), labels::S4)
+            } else {
+                (models.s5.clone(), labels::S5)
+            };
             let model = model.ok_or_else(missing)?;
             let info = model.info();
             for batch in set.pairs.chunks(BATCH) {
-                let pairs: Vec<(String, String)> = batch.iter().map(|p| (p.a.clone(), p.b.clone())).collect();
+                let pairs: Vec<(String, String)> =
+                    batch.iter().map(|p| (p.a.clone(), p.b.clone())).collect();
                 for probs in model.classify_pairs(&pairs).await? {
                     let label = bb_core::inference::argmax(&probs)
                         .map(|(i, _)| label_name(info.head_labels(0), fallback, i))
                         .unwrap_or_default();
-                    out.push(Pred { label, ..Pred::default() });
+                    out.push(Pred {
+                        label,
+                        ..Pred::default()
+                    });
                 }
             }
         }
@@ -422,12 +531,21 @@ pub async fn predict(models: &ChainModels, stage: StageRole, set: &StageSet, ove
             for batch in set.tags.chunks(BATCH) {
                 let texts: Vec<String> = batch.iter().map(|t| t.text.clone()).collect();
                 for spans in model.tag(&texts).await? {
-                    let spans = spans.iter().filter(|s| s.label == "EVIDENCE").map(|s| (s.start, s.end)).collect();
-                    out.push(Pred { spans, ..Pred::default() });
+                    let spans = spans
+                        .iter()
+                        .filter(|s| s.label == "EVIDENCE")
+                        .map(|s| (s.start, s.end))
+                        .collect();
+                    out.push(Pred {
+                        spans,
+                        ..Pred::default()
+                    });
                 }
             }
         }
-        StageRole::S6 | StageRole::Scorer => return Err(Error::Invalid(format!("{stage} has no gate items"))),
+        StageRole::S6 | StageRole::Scorer => {
+            return Err(Error::Invalid(format!("{stage} has no gate items")))
+        }
     }
     Ok(out)
 }
@@ -443,7 +561,11 @@ fn ratio(num: usize, den: usize) -> Option<f64> {
 
 fn f1(precision: Option<f64>, recall: Option<f64>) -> Option<f64> {
     let (p, r) = (precision?, recall?);
-    Some(if p + r > 0.0 { 2.0 * p * r / (p + r) } else { 0.0 })
+    Some(if p + r > 0.0 {
+        2.0 * p * r / (p + r)
+    } else {
+        0.0
+    })
 }
 
 fn overlap(a: (usize, usize), b: (usize, usize)) -> bool {
@@ -470,7 +592,10 @@ pub fn stage_metrics(stage: StageRole, set: &StageSet, preds: &[Pred]) -> BTreeM
     match stage {
         StageRole::S1 => {
             let gold_pos = pairs.iter().filter(|(i, _)| i.gold == "relevant").count();
-            let tp = pairs.iter().filter(|(i, p)| i.gold == "relevant" && p.label == "relevant").count();
+            let tp = pairs
+                .iter()
+                .filter(|(i, p)| i.gold == "relevant" && p.label == "relevant")
+                .count();
             let pred_pos = pairs.iter().filter(|(_, p)| p.label == "relevant").count();
             put("recall", ratio(tp, gold_pos));
             put("pass_rate", ratio(pred_pos, pairs.len()));
@@ -480,25 +605,51 @@ pub fn stage_metrics(stage: StageRole, set: &StageSet, preds: &[Pred]) -> BTreeM
             let (mut pred_n, mut pred_hit, mut pred_exact) = (0usize, 0usize, 0usize);
             for (item, pred) in set.tags.iter().zip(preds.iter()) {
                 gold_n += item.gold.len();
-                gold_hit += item.gold.iter().filter(|g| pred.spans.iter().any(|p| overlap(*p, **g))).count();
+                gold_hit += item
+                    .gold
+                    .iter()
+                    .filter(|g| pred.spans.iter().any(|p| overlap(*p, **g)))
+                    .count();
                 gold_exact += item.gold.iter().filter(|g| pred.spans.contains(g)).count();
                 if item.complete {
                     pred_n += pred.spans.len();
-                    pred_hit += pred.spans.iter().filter(|p| item.gold.iter().any(|g| overlap(**p, *g))).count();
+                    pred_hit += pred
+                        .spans
+                        .iter()
+                        .filter(|p| item.gold.iter().any(|g| overlap(**p, *g)))
+                        .count();
                     pred_exact += pred.spans.iter().filter(|p| item.gold.contains(p)).count();
                 }
             }
             // No predicted span on complete items is perfect precision.
-            let precision = |hit: usize| if pred_n == 0 { Some(1.0) } else { ratio(hit, pred_n) };
-            put("f1_overlap", f1(precision(pred_hit), ratio(gold_hit, gold_n)));
-            put("f1_exact", f1(precision(pred_exact), ratio(gold_exact, gold_n)));
+            let precision = |hit: usize| {
+                if pred_n == 0 {
+                    Some(1.0)
+                } else {
+                    ratio(hit, pred_n)
+                }
+            };
+            put(
+                "f1_overlap",
+                f1(precision(pred_hit), ratio(gold_hit, gold_n)),
+            );
+            put(
+                "f1_exact",
+                f1(precision(pred_exact), ratio(gold_exact, gold_n)),
+            );
         }
         StageRole::S3 => {
-            let classes: BTreeSet<&str> = pairs.iter().flat_map(|(i, p)| [i.gold.as_str(), p.label.as_str()]).collect();
+            let classes: BTreeSet<&str> = pairs
+                .iter()
+                .flat_map(|(i, p)| [i.gold.as_str(), p.label.as_str()])
+                .collect();
             let mut sum = 0.0;
             let mut n = 0usize;
             for c in &classes {
-                let tp = pairs.iter().filter(|(i, p)| i.gold == *c && p.label == *c).count();
+                let tp = pairs
+                    .iter()
+                    .filter(|(i, p)| i.gold == *c && p.label == *c)
+                    .count();
                 let gold = pairs.iter().filter(|(i, _)| i.gold == *c).count();
                 let pred = pairs.iter().filter(|(_, p)| p.label == *c).count();
                 if gold == 0 {
@@ -509,21 +660,37 @@ pub fn stage_metrics(stage: StageRole, set: &StageSet, preds: &[Pred]) -> BTreeM
             }
             #[allow(clippy::cast_precision_loss)]
             put("macro_f1", (n > 0).then(|| sum / n as f64));
-            let with_polarity: Vec<&(&PairItem, &Pred)> =
-                pairs.iter().filter(|(i, p)| i.gold != labels::S3_NONE && i.gold2.is_some() && p.label2.is_some()).collect();
-            let ok = with_polarity.iter().filter(|(i, p)| i.gold2 == p.label2).count();
+            let with_polarity: Vec<&(&PairItem, &Pred)> = pairs
+                .iter()
+                .filter(|(i, p)| {
+                    i.gold != labels::S3_NONE && i.gold2.is_some() && p.label2.is_some()
+                })
+                .collect();
+            let ok = with_polarity
+                .iter()
+                .filter(|(i, p)| i.gold2 == p.label2)
+                .count();
             put("polarity_accuracy", ratio(ok, with_polarity.len()));
         }
         StageRole::S4 => {
             let ok = pairs.iter().filter(|(i, p)| i.gold == p.label).count();
             let gold_no = pairs.iter().filter(|(i, _)| i.gold == "no").count();
-            let trapped = pairs.iter().filter(|(i, p)| i.gold == "no" && p.label == "yes").count();
+            let trapped = pairs
+                .iter()
+                .filter(|(i, p)| i.gold == "no" && p.label == "yes")
+                .count();
             put("accuracy", ratio(ok, pairs.len()));
             put("trap_rate", ratio(trapped, gold_no));
         }
         StageRole::S5 => {
-            let tp = pairs.iter().filter(|(i, p)| i.gold == "entailment" && p.label == "entailment").count();
-            let pred = pairs.iter().filter(|(_, p)| p.label == "entailment").count();
+            let tp = pairs
+                .iter()
+                .filter(|(i, p)| i.gold == "entailment" && p.label == "entailment")
+                .count();
+            let pred = pairs
+                .iter()
+                .filter(|(_, p)| p.label == "entailment")
+                .count();
             let gold = pairs.iter().filter(|(i, _)| i.gold == "entailment").count();
             put("supported_precision", ratio(tp, pred));
             put("supported_recall", ratio(tp, gold));
@@ -546,13 +713,27 @@ pub fn compare_headlines(
 ) -> (CheckStatus, Value) {
     let detail = |why: &str| json!({"candidate": candidate, "active": active, "note": why});
     if candidate.is_empty() {
-        return (CheckStatus::NeedsApproval, detail("no evaluation items for this stage"));
+        return (
+            CheckStatus::NeedsApproval,
+            detail("no evaluation items for this stage"),
+        );
     }
     if mode == GateMode::Reviewed {
-        if stage == StageRole::S5 && candidate.get("supported_precision").is_some_and(|p| *p < S5_MIN_SUPPORTED_PRECISION) {
-            return (CheckStatus::Fail, detail("S5 supported precision is below 0.95"));
+        if stage == StageRole::S5
+            && candidate
+                .get("supported_precision")
+                .is_some_and(|p| *p < S5_MIN_SUPPORTED_PRECISION)
+        {
+            return (
+                CheckStatus::Fail,
+                detail("S5 supported precision is below 0.95"),
+            );
         }
-        if stage == StageRole::S4 && candidate.get("trap_rate").is_some_and(|r| *r > S4_MAX_TRAP_RATE) {
+        if stage == StageRole::S4
+            && candidate
+                .get("trap_rate")
+                .is_some_and(|r| *r > S4_MAX_TRAP_RATE)
+        {
             return (CheckStatus::Fail, detail("S4 trap rate is above 0.02"));
         }
     }
@@ -562,21 +743,38 @@ pub fn compare_headlines(
     let mut better = false;
     let mut compared = 0;
     for (name, cand) in candidate {
-        let Some(act) = active.get(name) else { continue };
+        let Some(act) = active.get(name) else {
+            continue;
+        };
         compared += 1;
-        let gain = if lower_is_better(name) { act - cand } else { cand - act };
+        let gain = if lower_is_better(name) {
+            act - cand
+        } else {
+            cand - act
+        };
         if gain < -tolerance {
-            return (CheckStatus::Fail, detail(&format!("{name} is more than {tolerance} worse than the active model")));
+            return (
+                CheckStatus::Fail,
+                detail(&format!(
+                    "{name} is more than {tolerance} worse than the active model"
+                )),
+            );
         }
         if gain > 0.0 {
             better = true;
         }
     }
     if compared == 0 {
-        return (CheckStatus::NeedsApproval, detail("no metric could be compared with the active model"));
+        return (
+            CheckStatus::NeedsApproval,
+            detail("no metric could be compared with the active model"),
+        );
     }
     if need_better && !better {
-        return (CheckStatus::Fail, detail("not better than the active model on any headline metric"));
+        return (
+            CheckStatus::Fail,
+            detail("not better than the active model on any headline metric"),
+        );
     }
     (CheckStatus::Pass, detail("ok"))
 }
@@ -588,10 +786,18 @@ pub fn click_disagreements(stage: StageRole, set: &StageSet, preds: &[Pred]) -> 
         set.tags
             .iter()
             .zip(preds.iter())
-            .filter(|(item, pred)| item.gold.iter().any(|g| !pred.spans.iter().any(|p| overlap(*p, *g))))
+            .filter(|(item, pred)| {
+                item.gold
+                    .iter()
+                    .any(|g| !pred.spans.iter().any(|p| overlap(*p, *g)))
+            })
             .count()
     } else {
-        set.pairs.iter().zip(preds.iter()).filter(|(i, p)| i.click && i.gold != p.label).count()
+        set.pairs
+            .iter()
+            .zip(preds.iter())
+            .filter(|(i, p)| i.click && i.gold != p.label)
+            .count()
     }
 }
 
@@ -602,7 +808,11 @@ pub fn parity(a: &[Pred], b: &[Pred]) -> Option<f64> {
     if a.len() != b.len() {
         return None;
     }
-    let same = a.iter().zip(b.iter()).filter(|(x, y)| x.label == y.label && x.label2 == y.label2 && x.spans == y.spans).count();
+    let same = a
+        .iter()
+        .zip(b.iter())
+        .filter(|(x, y)| x.label == y.label && x.label2 == y.label2 && x.spans == y.spans)
+        .count();
     ratio(same, a.len())
 }
 
@@ -619,7 +829,13 @@ pub fn parity(a: &[Pred], b: &[Pred]) -> Option<f64> {
 #[async_trait]
 pub trait TierProjector: Send + Sync {
     /// Projected effective tiers for `entities`.
-    async fn project(&self, env: &Env, candidate: &ChainModels, stage: StageRole, entities: &[EntityId]) -> Result<Vec<(EntityId, i16)>>;
+    async fn project(
+        &self,
+        env: &Env,
+        candidate: &ChainModels,
+        stage: StageRole,
+        entities: &[EntityId],
+    ) -> Result<Vec<(EntityId, i16)>>;
 }
 
 static PROJECTOR: OnceLock<Arc<dyn TierProjector>> = OnceLock::new();
@@ -635,7 +851,11 @@ fn serious(tier: i16) -> bool {
 
 /// P5 from current and projected tiers: `(status, changed, touches {1,3,4})`.
 #[must_use]
-pub fn churn_check(current: &[(EntityId, i16)], projected: &HashMap<EntityId, i16>, max_churn: f64) -> (CheckStatus, usize, bool) {
+pub fn churn_check(
+    current: &[(EntityId, i16)],
+    projected: &HashMap<EntityId, i16>,
+    max_churn: f64,
+) -> (CheckStatus, usize, bool) {
     let mut changed = 0usize;
     let mut touches = false;
     for (entity, tier) in current {
@@ -657,26 +877,47 @@ pub fn churn_check(current: &[(EntityId, i16)], projected: &HashMap<EntityId, i1
     (status, changed, touches)
 }
 
-async fn projection_checks(env: &Env, mode: GateMode, candidate: &ChainModels, stage: StageRole, version: &str) -> Result<(Check, Check)> {
+async fn projection_checks(
+    env: &Env,
+    mode: GateMode,
+    candidate: &ChainModels,
+    stage: StageRole,
+    version: &str,
+) -> Result<(Check, Check)> {
     let mut conn = bb_db::acquire(&env.pool).await?;
     let sample = repo::churn_sample(&mut conn, CHURN_RANDOM, version).await?;
     let ref_bands = repo::ref_bands(&mut conn, &["train", "val"]).await?;
     drop(conn);
     if let Some(projector) = PROJECTOR.get() {
         let current: Vec<(EntityId, i16)> = sample.iter().map(|b| (b.entity_id, b.tier)).collect();
-        let reviewed_other: Vec<EntityId> = ref_bands.iter().filter(|(b, _)| !matches!(b.tier, 3 | 4)).map(|(b, _)| b.entity_id).collect();
+        let reviewed_other: Vec<EntityId> = ref_bands
+            .iter()
+            .filter(|(b, _)| !matches!(b.tier, 3 | 4))
+            .map(|(b, _)| b.entity_id)
+            .collect();
         let mut ids: Vec<EntityId> = current.iter().map(|(e, _)| *e).collect();
         ids.extend(reviewed_other.iter().copied());
         ids.sort();
         ids.dedup();
-        let projected: HashMap<EntityId, i16> = projector.project(env, candidate, stage, &ids).await?.into_iter().collect();
-        let false_positives = reviewed_other.iter().filter(|e| projected.get(e).is_some_and(|t| matches!(t, 3 | 4))).count();
+        let projected: HashMap<EntityId, i16> = projector
+            .project(env, candidate, stage, &ids)
+            .await?
+            .into_iter()
+            .collect();
+        let false_positives = reviewed_other
+            .iter()
+            .filter(|e| projected.get(e).is_some_and(|t| matches!(t, 3 | 4)))
+            .count();
         let p2_status = match (false_positives, mode) {
             (0, _) => CheckStatus::Pass,
             (_, GateMode::Reviewed) => CheckStatus::Fail,
             (_, GateMode::Provisional) => CheckStatus::NeedsApproval,
         };
-        let p2 = Check::new("P2", p2_status, json!({"reviewed_non_serious": reviewed_other.len(), "projected_t3_t4": false_positives}));
+        let p2 = Check::new(
+            "P2",
+            p2_status,
+            json!({"reviewed_non_serious": reviewed_other.len(), "projected_t3_t4": false_positives}),
+        );
         let (status, changed, touches) = churn_check(&current, &projected, env.cfg.train.max_churn);
         let p5 = Check::new(
             "P5",
@@ -689,31 +930,63 @@ async fn projection_checks(env: &Env, mode: GateMode, candidate: &ChainModels, s
     // No projector: re-run the candidate on the stored claims of the sample.
     // A claim the candidate would no longer accept may lower a tier, so this
     // is an upper bound on losses; gains cannot be seen without re-extraction.
-    let p2 = Check::new("P2", CheckStatus::NeedsApproval, json!({"note": "no tier projector installed; not verified"}));
+    let p2 = Check::new(
+        "P2",
+        CheckStatus::NeedsApproval,
+        json!({"note": "no tier projector installed; not verified"}),
+    );
     if !matches!(stage, StageRole::S3 | StageRole::S4 | StageRole::S5) {
-        let p5 = Check::new("P5", CheckStatus::NeedsApproval, json!({"note": "no tier projector installed; not verified"}));
+        let p5 = Check::new(
+            "P5",
+            CheckStatus::NeedsApproval,
+            json!({"note": "no tier projector installed; not verified"}),
+        );
         return Ok((p2, p5));
     }
-    let entities: Vec<EntityId> = sample.iter().take(PROJECTION_ENTITIES).map(|b| b.entity_id).collect();
+    let entities: Vec<EntityId> = sample
+        .iter()
+        .take(PROJECTION_ENTITIES)
+        .map(|b| b.entity_id)
+        .collect();
     let mut conn = bb_db::acquire(&env.pool).await?;
     let claims = repo::usable_claims(&mut conn, &entities).await?;
     let mut cards: HashMap<EntityId, (String, String)> = HashMap::new();
     let mut set = StageSet::default();
     let mut owners: Vec<EntityId> = Vec::with_capacity(claims.len());
     for c in &claims {
-        if !cards.contains_key(&c.entity_id) {
+        if let std::collections::hash_map::Entry::Vacant(e) = cards.entry(c.entity_id) {
             let loaded = card::load_card(&mut conn, c.entity_id).await?;
-            cards.insert(c.entity_id, (loaded.text, loaded.name));
+            e.insert((loaded.text, loaded.name));
         }
-        let Some((card_text, name)) = cards.get(&c.entity_id) else { continue };
-        let (start, end) = (usize::try_from(c.quote_start).unwrap_or(0), usize::try_from(c.quote_end).unwrap_or(0));
+        let Some((card_text, name)) = cards.get(&c.entity_id) else {
+            continue;
+        };
+        let (start, end) = (
+            usize::try_from(c.quote_start).unwrap_or(0),
+            usize::try_from(c.quote_end).unwrap_or(0),
+        );
         let polarity = inputs::normalise_polarity(&c.claim_type, &c.polarity);
         let (pair, gold) = match stage {
-            StageRole::S3 => (inputs::s3(card_text, &c.text, start, end), c.claim_type.as_str()),
-            StageRole::S4 => (inputs::s4(card_text, c.prev_text.as_deref(), &c.text, start, end), "yes"),
-            _ => (inputs::s5(&c.text, start, end, &c.claim_type, polarity, name), "entailment"),
+            StageRole::S3 => (
+                inputs::s3(card_text, &c.text, start, end),
+                c.claim_type.as_str(),
+            ),
+            StageRole::S4 => (
+                inputs::s4(card_text, c.prev_text.as_deref(), &c.text, start, end),
+                "yes",
+            ),
+            _ => (
+                inputs::s5(&c.text, start, end, &c.claim_type, polarity, name),
+                "entailment",
+            ),
         };
-        set.pairs.push(PairItem { a: pair.0, b: pair.1, gold: gold.to_owned(), gold2: None, click: false });
+        set.pairs.push(PairItem {
+            a: pair.0,
+            b: pair.1,
+            gold: gold.to_owned(),
+            gold2: None,
+            click: false,
+        });
         owners.push(c.entity_id);
     }
     drop(conn);
@@ -745,7 +1018,12 @@ async fn projection_checks(env: &Env, mode: GateMode, candidate: &ChainModels, s
 
 async fn load_candidate(env: &Env, mv: &ModelVersion, provider: Provider) -> Result<ChainModels> {
     let art = mv.artefact();
-    let dir = fetch_artefact(env.buckets.models.as_ref(), &art, Path::new(&env.cfg.chain.cache_dir)).await?;
+    let dir = fetch_artefact(
+        env.buckets.models.as_ref(),
+        &art,
+        Path::new(&env.cfg.chain.cache_dir),
+    )
+    .await?;
     let cfg = env.cfg.chain.clone();
     let (role, version) = (mv.role, mv.version.clone());
     tokio::task::spawn_blocking(move || {
@@ -757,7 +1035,12 @@ async fn load_candidate(env: &Env, mv: &ModelVersion, provider: Provider) -> Res
     .map_err(|e| Error::Internal(format!("model load task: {e}")))?
 }
 
-async fn metrics_on(models: &ChainModels, stage: StageRole, set: &StageSet, env: &Env) -> Result<(Vec<Pred>, BTreeMap<String, f64>)> {
+async fn metrics_on(
+    models: &ChainModels,
+    stage: StageRole,
+    set: &StageSet,
+    env: &Env,
+) -> Result<(Vec<Pred>, BTreeMap<String, f64>)> {
     let preds = predict(models, stage, set, &env.cfg.chain.thresholds).await?;
     let m = stage_metrics(stage, set, &preds);
     Ok((preds, m))
@@ -768,7 +1051,13 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
     let candidate = match load_candidate(env, mv, Provider::Cpu).await {
         Ok(c) => c,
         Err(e) if e.is_retryable() => return Err(e),
-        Err(e) => return Ok(vec![Check::new("artefact", CheckStatus::Fail, json!({"error": e.to_string()}))]),
+        Err(e) => {
+            return Ok(vec![Check::new(
+                "artefact",
+                CheckStatus::Fail,
+                json!({"error": e.to_string()}),
+            )])
+        }
     };
     let active = env.chain.current();
     let active_loaded = has_stage(&active, stage);
@@ -776,7 +1065,11 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
     let mut conn = bb_db::acquire(&env.pool).await?;
     let teacher_rows = repo::teacher_eval_rows(&mut conn, "gate", MAX_TEACHER_ROWS).await?;
     let refs = repo::ref_examples(&mut conn, &["train", "val"], MAX_REF_ROWS).await?;
-    let test_refs = if mode == GateMode::Reviewed { repo::ref_examples(&mut conn, &["test"], MAX_REF_ROWS).await? } else { Vec::new() };
+    let test_refs = if mode == GateMode::Reviewed {
+        repo::ref_examples(&mut conn, &["test"], MAX_REF_ROWS).await?
+    } else {
+        Vec::new()
+    };
     drop(conn);
 
     // P1 items: reviewed mode uses the validation clicks; teacher hold-out
@@ -784,18 +1077,38 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
     let mut headline = StageSet::default();
     if mode == GateMode::Reviewed {
         for r in refs.iter().filter(|r| r.split == "val") {
-            add_ref_example(&mut headline, stage, &r.text, &r.example.labels, &r.example.inputs);
+            add_ref_example(
+                &mut headline,
+                stage,
+                &r.text,
+                &r.example.labels,
+                &r.example.inputs,
+            );
         }
     }
-    if mode == GateMode::Provisional || matches!(stage, StageRole::S1 | StageRole::S2) || headline.len() < 30 {
+    if mode == GateMode::Provisional
+        || matches!(stage, StageRole::S1 | StageRole::S2)
+        || headline.len() < 30
+    {
         for t in &teacher_rows {
             add_teacher_row(&mut headline, stage, &t.text, &t.located);
         }
     }
     let mut checks = Vec::new();
     let (cand_preds, cand_metrics) = metrics_on(&candidate, stage, &headline, env).await?;
-    let active_metrics = if active_loaded { Some(metrics_on(&active, stage, &headline, env).await?.1) } else { None };
-    let (status, mut detail) = compare_headlines(stage, mode, &cand_metrics, active_metrics.as_ref(), P1_TOLERANCE, true);
+    let active_metrics = if active_loaded {
+        Some(metrics_on(&active, stage, &headline, env).await?.1)
+    } else {
+        None
+    };
+    let (status, mut detail) = compare_headlines(
+        stage,
+        mode,
+        &cand_metrics,
+        active_metrics.as_ref(),
+        P1_TOLERANCE,
+        true,
+    );
     detail["items"] = json!(headline.len());
     checks.push(Check::new("P1", status, detail));
 
@@ -806,19 +1119,45 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
     // P3: disagreements with review clicks (train + val).
     let mut clicks = StageSet::default();
     for r in &refs {
-        add_ref_example(&mut clicks, stage, &r.text, &r.example.labels, &r.example.inputs);
+        add_ref_example(
+            &mut clicks,
+            stage,
+            &r.text,
+            &r.example.labels,
+            &r.example.inputs,
+        );
     }
     if clicks.is_empty() {
-        checks.push(Check::new("P3", CheckStatus::Pass, json!({"items": 0, "note": "no review clicks for this stage yet"})));
+        checks.push(Check::new(
+            "P3",
+            CheckStatus::Pass,
+            json!({"items": 0, "note": "no review clicks for this stage yet"}),
+        ));
     } else {
-        let cand = click_disagreements(stage, &clicks, &predict(&candidate, stage, &clicks, &env.cfg.chain.thresholds).await?);
+        let cand = click_disagreements(
+            stage,
+            &clicks,
+            &predict(&candidate, stage, &clicks, &env.cfg.chain.thresholds).await?,
+        );
         let act = if active_loaded {
-            Some(click_disagreements(stage, &clicks, &predict(&active, stage, &clicks, &env.cfg.chain.thresholds).await?))
+            Some(click_disagreements(
+                stage,
+                &clicks,
+                &predict(&active, stage, &clicks, &env.cfg.chain.thresholds).await?,
+            ))
         } else {
             None
         };
-        let status = if act.is_some_and(|a| cand > a) { CheckStatus::NeedsApproval } else { CheckStatus::Pass };
-        checks.push(Check::new("P3", status, json!({"items": clicks.len(), "candidate": cand, "active": act})));
+        let status = if act.is_some_and(|a| cand > a) {
+            CheckStatus::NeedsApproval
+        } else {
+            CheckStatus::Pass
+        };
+        checks.push(Check::new(
+            "P3",
+            status,
+            json!({"items": clicks.len(), "candidate": cand, "active": act}),
+        ));
     }
 
     // P4: INT8 (CPU provider) against FP32 (CUDA provider).
@@ -830,16 +1169,40 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
             Ok(fp32_preds) => {
                 let n = fp32_preds.len();
                 let int8_preds: Vec<Pred> = cand_preds.iter().take(n).cloned().collect();
-                let min = if stage == StageRole::S2 { P4_MIN_AGREEMENT_S2 } else { P4_MIN_AGREEMENT };
+                let min = if stage == StageRole::S2 {
+                    P4_MIN_AGREEMENT_S2
+                } else {
+                    P4_MIN_AGREEMENT
+                };
                 match parity(&int8_preds, &fp32_preds) {
-                    Some(a) if a >= min => Check::new("P4", CheckStatus::Pass, json!({"agreement": a, "items": n, "min": min})),
-                    Some(a) => Check::new("P4", CheckStatus::Fail, json!({"agreement": a, "items": n, "min": min})),
-                    None => Check::new("P4", CheckStatus::Skipped, json!({"note": "no items to compare"})),
+                    Some(a) if a >= min => Check::new(
+                        "P4",
+                        CheckStatus::Pass,
+                        json!({"agreement": a, "items": n, "min": min}),
+                    ),
+                    Some(a) => Check::new(
+                        "P4",
+                        CheckStatus::Fail,
+                        json!({"agreement": a, "items": n, "min": min}),
+                    ),
+                    None => Check::new(
+                        "P4",
+                        CheckStatus::Skipped,
+                        json!({"note": "no items to compare"}),
+                    ),
                 }
             }
-            Err(e) => Check::new("P4", CheckStatus::Skipped, json!({"note": "FP32 graph could not be run here", "error": e.to_string()})),
+            Err(e) => Check::new(
+                "P4",
+                CheckStatus::Skipped,
+                json!({"note": "FP32 graph could not be run here", "error": e.to_string()}),
+            ),
         },
-        Err(e) => Check::new("P4", CheckStatus::Skipped, json!({"note": "FP32 graph could not be loaded here", "error": e.to_string()})),
+        Err(e) => Check::new(
+            "P4",
+            CheckStatus::Skipped,
+            json!({"note": "FP32 graph could not be loaded here", "error": e.to_string()}),
+        ),
     };
     checks.push(p4);
     checks.push(p5);
@@ -849,19 +1212,42 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
     if mode == GateMode::Reviewed {
         let mut sealed = StageSet::default();
         for r in &test_refs {
-            add_ref_example(&mut sealed, stage, &r.text, &r.example.labels, &r.example.inputs);
+            add_ref_example(
+                &mut sealed,
+                stage,
+                &r.text,
+                &r.example.labels,
+                &r.example.inputs,
+            );
         }
         if sealed.is_empty() {
-            checks.push(Check::new("P6", CheckStatus::Skipped, json!({"note": "no sealed test items for this stage"})));
+            checks.push(Check::new(
+                "P6",
+                CheckStatus::Skipped,
+                json!({"note": "no sealed test items for this stage"}),
+            ));
         } else {
             let cand = metrics_on(&candidate, stage, &sealed, env).await?.1;
-            let act = if active_loaded { Some(metrics_on(&active, stage, &sealed, env).await?.1) } else { None };
-            let (status, detail) = compare_headlines(stage, mode, &cand, act.as_ref(), P6_TOLERANCE, false);
+            let act = if active_loaded {
+                Some(metrics_on(&active, stage, &sealed, env).await?.1)
+            } else {
+                None
+            };
+            let (status, detail) =
+                compare_headlines(stage, mode, &cand, act.as_ref(), P6_TOLERANCE, false);
             export_test_run(env, &mv.version, &detail).await;
-            checks.push(Check::new("P6", status, json!({"items": sealed.len(), "passed": status == CheckStatus::Pass})));
+            checks.push(Check::new(
+                "P6",
+                status,
+                json!({"items": sealed.len(), "passed": status == CheckStatus::Pass}),
+            ));
         }
     } else {
-        checks.push(Check::new("P6", CheckStatus::Skipped, json!({"note": "provisional gate: the sealed test split is not used"})));
+        checks.push(Check::new(
+            "P6",
+            CheckStatus::Skipped,
+            json!({"note": "provisional gate: the sealed test split is not used"}),
+        ));
     }
     Ok(checks)
 }
@@ -869,7 +1255,12 @@ async fn chain_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<Ve
 async fn export_test_run(env: &Env, version: &str, detail: &Value) {
     let key = format!("eval/test_runs/{version}.json");
     let body = serde_json::to_vec_pretty(detail).unwrap_or_default();
-    if let Err(e) = env.buckets.exports.put(&key, bytes::Bytes::from(body)).await {
+    if let Err(e) = env
+        .buckets
+        .exports
+        .put(&key, bytes::Bytes::from(body))
+        .await
+    {
         tracing::warn!(error = %e, key = %key, "could not export the sealed test aggregate");
     }
 }
@@ -900,8 +1291,16 @@ pub fn feature_vector(spec: &FeatureSpec, features: &Value) -> Vec<f32> {
 #[must_use]
 pub fn scorer_metrics(scored: &[(f32, i16)], theta: f32) -> BTreeMap<String, f64> {
     let mut m = BTreeMap::new();
-    let serious: Vec<f32> = scored.iter().filter(|(_, t)| matches!(t, 3 | 4)).map(|(p, _)| *p).collect();
-    let others: Vec<f32> = scored.iter().filter(|(_, t)| !matches!(t, 3 | 4)).map(|(p, _)| *p).collect();
+    let serious: Vec<f32> = scored
+        .iter()
+        .filter(|(_, t)| matches!(t, 3 | 4))
+        .map(|(p, _)| *p)
+        .collect();
+    let others: Vec<f32> = scored
+        .iter()
+        .filter(|(_, t)| !matches!(t, 3 | 4))
+        .map(|(p, _)| *p)
+        .collect();
     if !serious.is_empty() {
         let bar = others.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let above = serious.iter().filter(|p| **p > bar).count();
@@ -909,7 +1308,11 @@ pub fn scorer_metrics(scored: &[(f32, i16)], theta: f32) -> BTreeMap<String, f64
             m.insert("serious_recall_at_zero_fp".to_owned(), r);
         }
     }
-    let t4: Vec<f32> = scored.iter().filter(|(_, t)| *t == 4).map(|(p, _)| *p).collect();
+    let t4: Vec<f32> = scored
+        .iter()
+        .filter(|(_, t)| *t == 4)
+        .map(|(p, _)| *p)
+        .collect();
     if let Some(r) = ratio(t4.iter().filter(|p| **p >= theta).count(), t4.len()) {
         m.insert("t4_recall".to_owned(), r);
     }
@@ -918,7 +1321,10 @@ pub fn scorer_metrics(scored: &[(f32, i16)], theta: f32) -> BTreeMap<String, f64
         for bin in 0..10u8 {
             let lo = f32::from(bin) / 10.0;
             let hi = f32::from(bin + 1) / 10.0;
-            let in_bin: Vec<&(f32, i16)> = scored.iter().filter(|(p, _)| *p >= lo && (*p < hi || (bin == 9 && *p <= 1.0))).collect();
+            let in_bin: Vec<&(f32, i16)> = scored
+                .iter()
+                .filter(|(p, _)| *p >= lo && (*p < hi || (bin == 9 && *p <= 1.0)))
+                .collect();
             if in_bin.is_empty() {
                 continue;
             }
@@ -945,29 +1351,58 @@ struct LoadedScorer {
 
 impl LoadedScorer {
     async fn p_serious(&self, features: &Value) -> Result<f32> {
-        let out = self.model.predict(&feature_vector(&self.spec, features)).await?;
+        let out = self
+            .model
+            .predict(&feature_vector(&self.spec, features))
+            .await?;
         Ok(out.get(self.serious_idx).copied().unwrap_or(0.0))
     }
 }
 
-async fn open_scorer(env: &Env, mv: &ModelVersion, model: Option<Arc<dyn TabularModel>>) -> Result<LoadedScorer> {
+async fn open_scorer(
+    env: &Env,
+    mv: &ModelVersion,
+    model: Option<Arc<dyn TabularModel>>,
+) -> Result<LoadedScorer> {
     let store = env.buckets.models.as_ref();
-    let spec = FeatureSpec::from_json(&store.get(&format!("{}{}", mv.artefact_prefix, files::FEATURE_SPEC)).await?)?;
+    let spec = FeatureSpec::from_json(
+        &store
+            .get(&format!("{}{}", mv.artefact_prefix, files::FEATURE_SPEC))
+            .await?,
+    )?;
     // The scorer's calibration file is optional; without it the serious vote
     // is taken at 0.5.
-    let theta = match store.get(&format!("{}{}", mv.artefact_prefix, files::CALIBRATION)).await {
-        Ok(bytes) => Calibration::from_json(&bytes).map_or(0.5, |c| c.threshold(THETA_SERIOUS, &env.cfg.chain.thresholds, 0.5)),
+    let theta = match store
+        .get(&format!("{}{}", mv.artefact_prefix, files::CALIBRATION))
+        .await
+    {
+        Ok(bytes) => Calibration::from_json(&bytes).map_or(0.5, |c| {
+            c.threshold(THETA_SERIOUS, &env.cfg.chain.thresholds, 0.5)
+        }),
         Err(_) => 0.5,
     };
     let model = match model {
         Some(m) => m,
         None => load_scorer(store, &mv.artefact(), &env.cfg.chain).await?,
     };
-    let serious_idx = spec.outputs.iter().position(|o| o == "p_serious").unwrap_or(0);
-    Ok(LoadedScorer { model, spec, theta, serious_idx })
+    let serious_idx = spec
+        .outputs
+        .iter()
+        .position(|o| o == "p_serious")
+        .unwrap_or(0);
+    Ok(LoadedScorer {
+        model,
+        spec,
+        theta,
+        serious_idx,
+    })
 }
 
-async fn score_bands(scorer: &LoadedScorer, bands: &[(repo::RefBand, String)], split: &str) -> Result<Vec<(f32, i16)>> {
+async fn score_bands(
+    scorer: &LoadedScorer,
+    bands: &[(repo::RefBand, String)],
+    split: &str,
+) -> Result<Vec<(f32, i16)>> {
     let mut out = Vec::new();
     for (b, s) in bands {
         if s == split {
@@ -981,7 +1416,13 @@ async fn scorer_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<V
     let candidate = match open_scorer(env, mv, None).await {
         Ok(c) => c,
         Err(e) if e.is_retryable() => return Err(e),
-        Err(e) => return Ok(vec![Check::new("artefact", CheckStatus::Fail, json!({"error": e.to_string()}))]),
+        Err(e) => {
+            return Ok(vec![Check::new(
+                "artefact",
+                CheckStatus::Fail,
+                json!({"error": e.to_string()}),
+            )])
+        }
     };
     let mut conn = bb_db::acquire(&env.pool).await?;
     let active_row = models::active_for(&mut conn, StageRole::Scorer).await?;
@@ -995,12 +1436,25 @@ async fn scorer_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<V
     let mut checks = Vec::new();
 
     // P1 on the validation bands.
-    let cand_val = scorer_metrics(&score_bands(&candidate, &bands, "val").await?, candidate.theta);
+    let cand_val = scorer_metrics(
+        &score_bands(&candidate, &bands, "val").await?,
+        candidate.theta,
+    );
     let act_val = match &active {
-        Some(a) => Some(scorer_metrics(&score_bands(a, &bands, "val").await?, a.theta)),
+        Some(a) => Some(scorer_metrics(
+            &score_bands(a, &bands, "val").await?,
+            a.theta,
+        )),
         None => None,
     };
-    let (status, detail) = compare_headlines(StageRole::Scorer, mode, &cand_val, act_val.as_ref(), P1_TOLERANCE, true);
+    let (status, detail) = compare_headlines(
+        StageRole::Scorer,
+        mode,
+        &cand_val,
+        act_val.as_ref(),
+        P1_TOLERANCE,
+        true,
+    );
     checks.push(Check::new("P1", status, detail));
 
     // P2: reviewed non-serious bands (train + val) the candidate votes serious.
@@ -1016,9 +1470,21 @@ async fn scorer_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<V
     }
     // The scorer's vote is not the tier (the rules decide), so a vote on a
     // reviewed non-serious band asks for approval instead of rejecting.
-    let p2 = if false_positives == 0 { CheckStatus::Pass } else { CheckStatus::NeedsApproval };
-    checks.push(Check::new("P2", p2, json!({"reviewed_non_serious": reviewed_other, "serious_votes": false_positives})));
-    checks.push(Check::new("P3", CheckStatus::Pass, json!({"note": "band labels are covered by P1 and P2 for the scorer"})));
+    let p2 = if false_positives == 0 {
+        CheckStatus::Pass
+    } else {
+        CheckStatus::NeedsApproval
+    };
+    checks.push(Check::new(
+        "P2",
+        p2,
+        json!({"reviewed_non_serious": reviewed_other, "serious_votes": false_positives}),
+    ));
+    checks.push(Check::new(
+        "P3",
+        CheckStatus::Pass,
+        json!({"note": "band labels are covered by P1 and P2 for the scorer"}),
+    ));
     checks.push(Check::new(
         "P4",
         CheckStatus::Skipped,
@@ -1044,24 +1510,53 @@ async fn scorer_checks(env: &Env, mode: GateMode, mv: &ModelVersion) -> Result<V
             } else {
                 CheckStatus::Pass
             };
-            Check::new("P5", status, json!({"sample": sample.len(), "serious_vote_flips": flips, "max_churn": env.cfg.train.max_churn}))
+            Check::new(
+                "P5",
+                status,
+                json!({"sample": sample.len(), "serious_vote_flips": flips, "max_churn": env.cfg.train.max_churn}),
+            )
         }
-        None => Check::new("P5", CheckStatus::NeedsApproval, json!({"note": "no active scorer to compare with"})),
+        None => Check::new(
+            "P5",
+            CheckStatus::NeedsApproval,
+            json!({"note": "no active scorer to compare with"}),
+        ),
     };
     checks.push(p5);
 
     // P6.
     if mode == GateMode::Reviewed {
-        let cand = scorer_metrics(&score_bands(&candidate, &bands, "test").await?, candidate.theta);
+        let cand = scorer_metrics(
+            &score_bands(&candidate, &bands, "test").await?,
+            candidate.theta,
+        );
         let act = match &active {
-            Some(a) => Some(scorer_metrics(&score_bands(a, &bands, "test").await?, a.theta)),
+            Some(a) => Some(scorer_metrics(
+                &score_bands(a, &bands, "test").await?,
+                a.theta,
+            )),
             None => None,
         };
-        let (status, detail) = compare_headlines(StageRole::Scorer, mode, &cand, act.as_ref(), P6_TOLERANCE, false);
+        let (status, detail) = compare_headlines(
+            StageRole::Scorer,
+            mode,
+            &cand,
+            act.as_ref(),
+            P6_TOLERANCE,
+            false,
+        );
         export_test_run(env, &mv.version, &detail).await;
-        checks.push(Check::new("P6", status, json!({"passed": status == CheckStatus::Pass})));
+        checks.push(Check::new(
+            "P6",
+            status,
+            json!({"passed": status == CheckStatus::Pass}),
+        ));
     } else {
-        checks.push(Check::new("P6", CheckStatus::Skipped, json!({"note": "provisional gate: the sealed test split is not used"})));
+        checks.push(Check::new(
+            "P6",
+            CheckStatus::Skipped,
+            json!({"note": "provisional gate: the sealed test split is not used"}),
+        ));
     }
     Ok(checks)
 }
@@ -1092,7 +1587,12 @@ pub async fn evaluate(env: &Env, ctx: &JobCtx, version: &str) -> Result<GateRepo
         }
     }
     drop(conn);
-    let mode = gate_mode(test_serious, test_other, env.cfg.train.min_reference_serious, env.cfg.train.min_reference_other);
+    let mode = gate_mode(
+        test_serious,
+        test_other,
+        env.cfg.train.min_reference_serious,
+        env.cfg.train.min_reference_other,
+    );
     let mut report = GateReport {
         version: mv.version.clone(),
         stage: mv.role.as_str().to_owned(),
@@ -1101,34 +1601,48 @@ pub async fn evaluate(env: &Env, ctx: &JobCtx, version: &str) -> Result<GateRepo
         outcome: Outcome::Skipped,
         evaluated_at: bb_core::time::rfc3339(now),
     };
-    if !matches!(mv.status, ModelStatus::Candidate | ModelStatus::AwaitingApproval) {
+    if !matches!(
+        mv.status,
+        ModelStatus::Candidate | ModelStatus::AwaitingApproval
+    ) {
         return Ok(report);
     }
     report.checks = match mv.role {
         StageRole::Scorer => scorer_checks(env, mode, &mv).await?,
         // S6 is a fixed third-party translation bundle: there is nothing to
         // compare, so a new bundle always needs the owner.
-        StageRole::S6 => vec![Check::new("P1", CheckStatus::NeedsApproval, json!({"note": "S6 bundles are approved by the owner"}))],
+        StageRole::S6 => vec![Check::new(
+            "P1",
+            CheckStatus::NeedsApproval,
+            json!({"note": "S6 bundles are approved by the owner"}),
+        )],
         _ => chain_checks(env, mode, &mv).await?,
     };
     report.outcome = decide(mode, &report.checks);
 
     let mut tx = bb_db::begin(&env.pool).await?;
-    models::merge_metrics(&mut *tx, &mv.version, &json!({"gate": report})).await?;
+    models::merge_metrics(&mut tx, &mv.version, &json!({"gate": report})).await?;
     match report.outcome {
         Outcome::Rejected => {
-            models::set_status(&mut *tx, &mv.version, ModelStatus::Rejected, None).await?;
+            models::set_status(&mut tx, &mv.version, ModelStatus::Rejected, None).await?;
         }
         Outcome::AwaitingApproval => {
-            models::set_status(&mut *tx, &mv.version, ModelStatus::AwaitingApproval, None).await?;
+            models::set_status(&mut tx, &mv.version, ModelStatus::AwaitingApproval, None).await?;
         }
         Outcome::Promoted => {
-            let previous = models::activate(&mut *tx, &mv.version, None).await?;
+            let previous = models::activate(&mut tx, &mv.version, None).await?;
             let entry = audit::AuditEntry::new(audit::actor::system("promotion_gate"), "model.promote_auto")
                 .target("model_version", mv.id)
                 .payload(json!({"version": mv.version, "stage": mv.role.as_str(), "previous": previous, "gate_mode": mode.as_str()}));
-            audit::append(&mut *tx, &entry).await?;
-            queue::enqueue_singleton(&mut *tx, queues::MAINT, kind::MAINT_REEXTRACT_PLAN, json!({"v": 1}), priority::VERSION_CHANGE).await?;
+            audit::append(&mut tx, &entry).await?;
+            queue::enqueue_singleton(
+                &mut tx,
+                queues::MAINT,
+                kind::MAINT_REEXTRACT_PLAN,
+                json!({"v": 1}),
+                priority::VERSION_CHANGE,
+            )
+            .await?;
         }
         Outcome::Skipped => {}
     }
@@ -1150,11 +1664,20 @@ mod tests {
     use uuid::Uuid;
 
     fn pair(gold: &str, click: bool) -> PairItem {
-        PairItem { a: "a".into(), b: "b".into(), gold: gold.into(), gold2: None, click }
+        PairItem {
+            a: "a".into(),
+            b: "b".into(),
+            gold: gold.into(),
+            gold2: None,
+            click,
+        }
     }
 
     fn pred(label: &str) -> Pred {
-        Pred { label: label.into(), ..Pred::default() }
+        Pred {
+            label: label.into(),
+            ..Pred::default()
+        }
     }
 
     fn metrics(pairs: &[(&str, f64)]) -> BTreeMap<String, f64> {
@@ -1168,21 +1691,52 @@ mod tests {
         let pass = Check::new("P1", CheckStatus::Pass, json!({}));
         let open = Check::new("P5", CheckStatus::NeedsApproval, json!({}));
         let fail = Check::new("P4", CheckStatus::Fail, json!({}));
-        assert_eq!(decide(GateMode::Reviewed, &[pass.clone()]), Outcome::Promoted);
-        assert_eq!(decide(GateMode::Provisional, &[pass.clone()]), Outcome::AwaitingApproval);
-        assert_eq!(decide(GateMode::Reviewed, &[pass.clone(), open.clone()]), Outcome::AwaitingApproval);
-        assert_eq!(decide(GateMode::Provisional, &[pass, open, fail]), Outcome::Rejected);
+        assert_eq!(
+            decide(GateMode::Reviewed, std::slice::from_ref(&pass)),
+            Outcome::Promoted
+        );
+        assert_eq!(
+            decide(GateMode::Provisional, std::slice::from_ref(&pass)),
+            Outcome::AwaitingApproval
+        );
+        assert_eq!(
+            decide(GateMode::Reviewed, &[pass.clone(), open.clone()]),
+            Outcome::AwaitingApproval
+        );
+        assert_eq!(
+            decide(GateMode::Provisional, &[pass, open, fail]),
+            Outcome::Rejected
+        );
     }
 
     #[test]
     fn s4_and_s5_metrics() {
-        let set = StageSet { pairs: vec![pair("yes", false), pair("no", false), pair("no", false), pair("cannot_tell", false)], tags: vec![] };
+        let set = StageSet {
+            pairs: vec![
+                pair("yes", false),
+                pair("no", false),
+                pair("no", false),
+                pair("cannot_tell", false),
+            ],
+            tags: vec![],
+        };
         let preds = vec![pred("yes"), pred("yes"), pred("no"), pred("cannot_tell")];
         let m = stage_metrics(StageRole::S4, &set, &preds);
         assert!((m["accuracy"] - 0.75).abs() < 1e-9);
         assert!((m["trap_rate"] - 0.5).abs() < 1e-9);
-        let set = StageSet { pairs: vec![pair("entailment", false), pair("neutral", false), pair("entailment", false)], tags: vec![] };
-        let m = stage_metrics(StageRole::S5, &set, &[pred("entailment"), pred("entailment"), pred("neutral")]);
+        let set = StageSet {
+            pairs: vec![
+                pair("entailment", false),
+                pair("neutral", false),
+                pair("entailment", false),
+            ],
+            tags: vec![],
+        };
+        let m = stage_metrics(
+            StageRole::S5,
+            &set,
+            &[pred("entailment"), pred("entailment"), pred("neutral")],
+        );
         assert!((m["supported_precision"] - 0.5).abs() < 1e-9);
         assert!((m["supported_recall"] - 0.5).abs() < 1e-9);
     }
@@ -1192,15 +1746,32 @@ mod tests {
         let set = StageSet {
             pairs: vec![],
             tags: vec![
-                TagItem { text: String::new(), gold: vec![(0, 10), (20, 30)], complete: true },
-                TagItem { text: String::new(), gold: vec![], complete: true },
+                TagItem {
+                    text: String::new(),
+                    gold: vec![(0, 10), (20, 30)],
+                    complete: true,
+                },
+                TagItem {
+                    text: String::new(),
+                    gold: vec![],
+                    complete: true,
+                },
             ],
         };
-        let preds = vec![Pred { spans: vec![(0, 10), (40, 50)], ..Pred::default() }, Pred::default()];
+        let preds = vec![
+            Pred {
+                spans: vec![(0, 10), (40, 50)],
+                ..Pred::default()
+            },
+            Pred::default(),
+        ];
         let m = stage_metrics(StageRole::S2, &set, &preds);
         assert!((m["f1_exact"] - 0.5).abs() < 1e-9);
         assert!((m["f1_overlap"] - 0.5).abs() < 1e-9);
-        let set = StageSet { pairs: vec![pair("lyrics", false), pair("none", false)], tags: vec![] };
+        let set = StageSet {
+            pairs: vec![pair("lyrics", false), pair("none", false)],
+            tags: vec![],
+        };
         let m = stage_metrics(StageRole::S3, &set, &[pred("lyrics"), pred("lyrics")]);
         // lyrics: P 0.5, R 1 -> F1 2/3; none: F1 0.
         assert!((m["macro_f1"] - 1.0 / 3.0).abs() < 1e-9);
@@ -1210,34 +1781,117 @@ mod tests {
     fn headline_comparison() {
         let active = metrics(&[("accuracy", 0.90), ("trap_rate", 0.01)]);
         let better = metrics(&[("accuracy", 0.92), ("trap_rate", 0.015)]);
-        assert_eq!(compare_headlines(StageRole::S4, GateMode::Reviewed, &better, Some(&active), 0.01, true).0, CheckStatus::Pass);
+        assert_eq!(
+            compare_headlines(
+                StageRole::S4,
+                GateMode::Reviewed,
+                &better,
+                Some(&active),
+                0.01,
+                true
+            )
+            .0,
+            CheckStatus::Pass
+        );
         let worse = metrics(&[("accuracy", 0.95), ("trap_rate", 0.019 + 0.011)]);
-        assert_eq!(compare_headlines(StageRole::S4, GateMode::Provisional, &worse, Some(&active), 0.01, true).0, CheckStatus::Fail);
+        assert_eq!(
+            compare_headlines(
+                StageRole::S4,
+                GateMode::Provisional,
+                &worse,
+                Some(&active),
+                0.01,
+                true
+            )
+            .0,
+            CheckStatus::Fail
+        );
         // Reviewed mode blocks a high trap rate even without an active model.
-        assert_eq!(compare_headlines(StageRole::S4, GateMode::Reviewed, &worse, None, 0.01, true).0, CheckStatus::Fail);
+        assert_eq!(
+            compare_headlines(StageRole::S4, GateMode::Reviewed, &worse, None, 0.01, true).0,
+            CheckStatus::Fail
+        );
         let same = active.clone();
-        assert_eq!(compare_headlines(StageRole::S4, GateMode::Reviewed, &same, Some(&active), 0.01, true).0, CheckStatus::Fail);
-        assert_eq!(compare_headlines(StageRole::S4, GateMode::Reviewed, &same, Some(&active), 0.02, false).0, CheckStatus::Pass);
-        assert_eq!(compare_headlines(StageRole::S4, GateMode::Reviewed, &BTreeMap::new(), None, 0.01, true).0, CheckStatus::NeedsApproval);
+        assert_eq!(
+            compare_headlines(
+                StageRole::S4,
+                GateMode::Reviewed,
+                &same,
+                Some(&active),
+                0.01,
+                true
+            )
+            .0,
+            CheckStatus::Fail
+        );
+        assert_eq!(
+            compare_headlines(
+                StageRole::S4,
+                GateMode::Reviewed,
+                &same,
+                Some(&active),
+                0.02,
+                false
+            )
+            .0,
+            CheckStatus::Pass
+        );
+        assert_eq!(
+            compare_headlines(
+                StageRole::S4,
+                GateMode::Reviewed,
+                &BTreeMap::new(),
+                None,
+                0.01,
+                true
+            )
+            .0,
+            CheckStatus::NeedsApproval
+        );
         let low = metrics(&[("supported_precision", 0.9)]);
-        assert_eq!(compare_headlines(StageRole::S5, GateMode::Reviewed, &low, None, 0.01, true).0, CheckStatus::Fail);
-        assert_eq!(compare_headlines(StageRole::S5, GateMode::Provisional, &low, None, 0.01, true).0, CheckStatus::Pass);
+        assert_eq!(
+            compare_headlines(StageRole::S5, GateMode::Reviewed, &low, None, 0.01, true).0,
+            CheckStatus::Fail
+        );
+        assert_eq!(
+            compare_headlines(StageRole::S5, GateMode::Provisional, &low, None, 0.01, true).0,
+            CheckStatus::Pass
+        );
     }
 
     #[test]
     fn clicks_parity_and_churn() {
-        let set = StageSet { pairs: vec![pair("yes", true), pair("no", true), pair("no", false)], tags: vec![] };
-        assert_eq!(click_disagreements(StageRole::S4, &set, &[pred("yes"), pred("yes"), pred("yes")]), 1);
-        assert_eq!(parity(&[pred("a"), pred("b")], &[pred("a"), pred("c")]), Some(0.5));
+        let set = StageSet {
+            pairs: vec![pair("yes", true), pair("no", true), pair("no", false)],
+            tags: vec![],
+        };
+        assert_eq!(
+            click_disagreements(
+                StageRole::S4,
+                &set,
+                &[pred("yes"), pred("yes"), pred("yes")]
+            ),
+            1
+        );
+        assert_eq!(
+            parity(&[pred("a"), pred("b")], &[pred("a"), pred("c")]),
+            Some(0.5)
+        );
         assert_eq!(parity(&[pred("a")], &[]), None);
 
         let e = |n: u128| EntityId(Uuid::from_u128(n));
         let current = vec![(e(1), 0), (e(2), 2), (e(3), 3), (e(4), 0)];
         let unchanged: HashMap<EntityId, i16> = current.iter().copied().collect();
-        assert_eq!(churn_check(&current, &unchanged, 0.02), (CheckStatus::Pass, 0, false));
+        assert_eq!(
+            churn_check(&current, &unchanged, 0.02),
+            (CheckStatus::Pass, 0, false)
+        );
         let mut moved = unchanged.clone();
         moved.insert(e(3), 2);
-        assert_eq!(churn_check(&current, &moved, 0.5), (CheckStatus::NeedsApproval, 1, true));
+        assert_eq!(
+            churn_check(&current, &moved, 0.5),
+            (CheckStatus::NeedsApproval, 1, true)
+        );
         assert_eq!(churn_check(&current, &moved, 0.02).0, CheckStatus::Fail);
     }
 
@@ -1258,7 +1912,16 @@ mod tests {
         });
         let mut s = StageSet::default();
         add_teacher_row(&mut s, StageRole::S1, "chunk", &located);
-        assert_eq!(s.pairs[0], PairItem { a: "CARD".into(), b: "chunk".into(), gold: "relevant".into(), gold2: None, click: false });
+        assert_eq!(
+            s.pairs[0],
+            PairItem {
+                a: "CARD".into(),
+                b: "chunk".into(),
+                gold: "relevant".into(),
+                gold2: None,
+                click: false
+            }
+        );
         let mut s = StageSet::default();
         add_teacher_row(&mut s, StageRole::S2, "chunk", &located);
         assert_eq!(s.tags[0].gold, vec![(3, 9)]);
@@ -1280,8 +1943,16 @@ mod tests {
 
     #[test]
     fn scorer_numbers() {
-        let spec = FeatureSpec { format: 1, input: "features".into(), features: vec!["a".into(), "b".into(), "c".into()], outputs: vec!["p_serious".into()] };
-        assert_eq!(feature_vector(&spec, &json!({"a": 2.5, "b": true})), vec![2.5, 1.0, 0.0]);
+        let spec = FeatureSpec {
+            format: 1,
+            input: "features".into(),
+            features: vec!["a".into(), "b".into(), "c".into()],
+            outputs: vec!["p_serious".into()],
+        };
+        assert_eq!(
+            feature_vector(&spec, &json!({"a": 2.5, "b": true})),
+            vec![2.5, 1.0, 0.0]
+        );
         let scored = vec![(0.9, 4), (0.6, 3), (0.2, 3), (0.5, 0), (0.1, 2)];
         let m = scorer_metrics(&scored, 0.5);
         // Two of three serious bands score above the best non-serious band (0.5).

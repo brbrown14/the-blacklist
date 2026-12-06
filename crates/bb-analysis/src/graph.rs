@@ -212,13 +212,21 @@ impl Association {
     /// Hop-1 neighbours whose combined contribution is at least `min`.
     #[must_use]
     pub fn neighbours_at_least(&self, min: f64) -> usize {
-        self.per_neighbour.iter().filter(|(_, c)| *c + 1e-9 >= min).count()
+        self.per_neighbour
+            .iter()
+            .filter(|(_, c)| *c + 1e-9 >= min)
+            .count()
     }
 
     /// The `rule_trace.association` array.
     #[must_use]
     pub fn trace(&self) -> Value {
-        Value::Array(self.contributions.iter().map(Contribution::to_json).collect())
+        Value::Array(
+            self.contributions
+                .iter()
+                .map(Contribution::to_json)
+                .collect(),
+        )
     }
 }
 
@@ -313,30 +321,69 @@ fn hop1_factors(link: &Link, as_of: Date, rules: &GraphRules) -> Option<Factors>
     let f = match link.relation.as_str() {
         "released_on" => {
             let (rho, year) = rho_point(&link.a, as_of, rules);
-            Factors { relation: "on_flagged_label", w: w.on_flagged_label, rho, year, overlap: None }
+            Factors {
+                relation: "on_flagged_label",
+                w: w.on_flagged_label,
+                rho,
+                year,
+                overlap: None,
+            }
         }
         "played_at" => {
             let (rho, year) = rho_point(&link.a, as_of, rules);
-            Factors { relation: "at_flagged_festival", w: w.at_flagged_festival, rho, year, overlap: None }
+            Factors {
+                relation: "at_flagged_festival",
+                w: w.at_flagged_festival,
+                rho,
+                year,
+                overlap: None,
+            }
         }
         "split_with" => {
             let (rho, year) = rho_point(&link.a, as_of, rules);
-            Factors { relation: "split_with_flagged", w: w.split_with_flagged, rho, year, overlap: None }
+            Factors {
+                relation: "split_with_flagged",
+                w: w.split_with_flagged,
+                rho,
+                year,
+                overlap: None,
+            }
         }
         "collab" => {
             let (rho, year) = rho_point(&link.a, as_of, rules);
-            Factors { relation: "collab_with_flagged", w: w.collab_with_flagged, rho, year, overlap: None }
+            Factors {
+                relation: "collab_with_flagged",
+                w: w.collab_with_flagged,
+                rho,
+                year,
+                overlap: None,
+            }
         }
         "shared_member" => {
             let far = link.b.as_ref().unwrap_or(&link.a);
             let (rho, year) = rho_membership(far, as_of, rules);
-            let o = link.b.as_ref().map_or(1.0, |b| overlap(&link.a, b, as_of, rules));
-            Factors { relation: "shared_member", w: w.shared_member, rho, year, overlap: Some(o) }
+            let o = link
+                .b
+                .as_ref()
+                .map_or(1.0, |b| overlap(&link.a, b, as_of, rules));
+            Factors {
+                relation: "shared_member",
+                w: w.shared_member,
+                rho,
+                year,
+                overlap: Some(o),
+            }
         }
         "member_in_org" => {
             let far = link.b.as_ref().unwrap_or(&link.a);
             let (rho, year) = rho_membership(far, as_of, rules);
-            Factors { relation: "member_in_flagged_org", w: w.member_in_flagged_org, rho, year, overlap: None }
+            Factors {
+                relation: "member_in_flagged_org",
+                w: w.member_in_flagged_org,
+                rho,
+                year,
+                overlap: None,
+            }
         }
         _ => return None,
     };
@@ -359,8 +406,12 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
     let mut contributions: Vec<Contribution> = Vec::new();
 
     for link in &input.direct {
-        let Some(t) = tau(link.to_tier, rules) else { continue };
-        let Some(f) = hop1_factors(link, as_of, rules) else { continue };
+        let Some(t) = tau(link.to_tier, rules) else {
+            continue;
+        };
+        let Some(f) = hop1_factors(link, as_of, rules) else {
+            continue;
+        };
         let pre = predates(f.year, link);
         let mut c = f.w * t * f.rho * f.overlap.unwrap_or(1.0);
         if pre {
@@ -386,7 +437,9 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
     }
 
     for link in &input.co_listed {
-        let Some(t) = tau(link.to_tier, rules) else { continue };
+        let Some(t) = tau(link.to_tier, rules) else {
+            continue;
+        };
         let (relation, w) = match link.relation.as_str() {
             "released_on" => ("label_mate", rules.weights.label_mate),
             "played_at" => ("festival_bill", rules.weights.festival_bill),
@@ -396,7 +449,10 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
         let (rho, year) = match link.b.as_ref() {
             Some(b) => {
                 let (rho_b, year_b) = rho_point(b, as_of, rules);
-                (rho_a.min(rho_b), if rho_b < rho_a { year_b } else { year_a })
+                (
+                    rho_a.min(rho_b),
+                    if rho_b < rho_a { year_b } else { year_a },
+                )
             }
             None => (rho_a, year_a),
         };
@@ -427,11 +483,21 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
     }
 
     for pair in &input.second {
-        let Some(t) = tau(pair.second.to_tier, rules) else { continue };
-        let Some(f1) = hop1_factors(&pair.first, as_of, rules) else { continue };
-        let Some(f2) = hop1_factors(&pair.second, as_of, rules) else { continue };
+        let Some(t) = tau(pair.second.to_tier, rules) else {
+            continue;
+        };
+        let Some(f1) = hop1_factors(&pair.first, as_of, rules) else {
+            continue;
+        };
+        let Some(f2) = hop1_factors(&pair.second, as_of, rules) else {
+            continue;
+        };
         let w = f1.w * f2.w;
-        let (rho, year) = if f2.rho < f1.rho { (f2.rho, f2.year) } else { (f1.rho, f1.year) };
+        let (rho, year) = if f2.rho < f1.rho {
+            (f2.rho, f2.year)
+        } else {
+            (f1.rho, f1.year)
+        };
         let o = f1.overlap.unwrap_or(1.0) * f2.overlap.unwrap_or(1.0);
         let pre = predates(f2.year, &pair.second);
         let mut c = w * t * rho * o * rules.damping;
@@ -454,7 +520,11 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
             year,
             from_unreviewed: !pair.second.to_reviewed,
             predates_evidence: pre,
-            overlap: if f1.overlap.is_some() || f2.overlap.is_some() { Some(o) } else { None },
+            overlap: if f1.overlap.is_some() || f2.overlap.is_some() {
+                Some(o)
+            } else {
+                None
+            },
             via: Some(pair.first.to_id),
         });
     }
@@ -462,7 +532,11 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
     contributions.sort_by(|a, b| {
         a.hop
             .cmp(&b.hop)
-            .then(b.contribution.partial_cmp(&a.contribution).unwrap_or(std::cmp::Ordering::Equal))
+            .then(
+                b.contribution
+                    .partial_cmp(&a.contribution)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
             .then(a.neighbour.cmp(&b.neighbour))
             .then(a.relation.cmp(&b.relation))
     });
@@ -470,7 +544,10 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
     // Saturate per (hop, relation, neighbour).
     let mut groups: BTreeMap<(u8, String, EntityId), Vec<f64>> = BTreeMap::new();
     for c in &contributions {
-        groups.entry((c.hop, c.relation.clone(), c.neighbour)).or_default().push(c.contribution);
+        groups
+            .entry((c.hop, c.relation.clone(), c.neighbour))
+            .or_default()
+            .push(c.contribution);
     }
     let mut hop1: Vec<f64> = Vec::new();
     let mut hop2: Vec<f64> = Vec::new();
@@ -492,24 +569,48 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
     let assoc_2hop = saturate(hop2.iter().copied()).min(rules.hop2_cap);
     let assoc_score = (1.0 - (1.0 - assoc_1hop) * (1.0 - assoc_2hop)).min(cap.max(0.0));
 
-    let mut per_neighbour: Vec<(EntityId, f64)> =
-        per_neighbour_parts.into_iter().map(|(id, parts)| (id, saturate(parts.into_iter()))).collect();
-    per_neighbour.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+    let mut per_neighbour: Vec<(EntityId, f64)> = per_neighbour_parts
+        .into_iter()
+        .map(|(id, parts)| (id, saturate(parts.into_iter())))
+        .collect();
+    per_neighbour.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.0.cmp(&b.0))
+    });
 
-    let n1: BTreeSet<EntityId> = contributions.iter().filter(|c| c.hop == 1).map(|c| c.neighbour).collect();
-    let n2: BTreeSet<EntityId> =
-        contributions.iter().filter(|c| c.hop == 2 && !n1.contains(&c.neighbour)).map(|c| c.neighbour).collect();
-    let t4: BTreeSet<EntityId> =
-        contributions.iter().filter(|c| c.hop == 1 && c.tier == 4).map(|c| c.neighbour).collect();
+    let n1: BTreeSet<EntityId> = contributions
+        .iter()
+        .filter(|c| c.hop == 1)
+        .map(|c| c.neighbour)
+        .collect();
+    let n2: BTreeSet<EntityId> = contributions
+        .iter()
+        .filter(|c| c.hop == 2 && !n1.contains(&c.neighbour))
+        .map(|c| c.neighbour)
+        .collect();
+    let t4: BTreeSet<EntityId> = contributions
+        .iter()
+        .filter(|c| c.hop == 1 && c.tier == 4)
+        .map(|c| c.neighbour)
+        .collect();
     let structural: BTreeSet<EntityId> = contributions
         .iter()
         .filter(|c| {
             c.hop == 1
-                && matches!(c.relation.as_str(), "on_flagged_label" | "at_flagged_festival" | "split_with_flagged")
+                && matches!(
+                    c.relation.as_str(),
+                    "on_flagged_label" | "at_flagged_festival" | "split_with_flagged"
+                )
         })
         .map(|c| c.neighbour)
         .collect();
-    let count_rel = |r: &str| contributions.iter().filter(|c| c.hop == 1 && c.relation == r).count();
+    let count_rel = |r: &str| {
+        contributions
+            .iter()
+            .filter(|c| c.hop == 1 && c.relation == r)
+            .count()
+    };
 
     Association {
         assoc_1hop,
@@ -519,7 +620,10 @@ pub fn compute(input: &GraphInput, rules: &GraphRules, as_of: Date, cap: f64) ->
         n_flagged_1hop: to_u32(n1.len()),
         n_flagged_2hop: to_u32(n2.len()),
         n_t4_1hop: to_u32(t4.len()),
-        per_kind: per_kind_parts.into_iter().map(|(k, parts)| (k, saturate(parts.into_iter()))).collect(),
+        per_kind: per_kind_parts
+            .into_iter()
+            .map(|(k, parts)| (k, saturate(parts.into_iter())))
+            .collect(),
         n_releases_on_flagged_labels: to_u32(count_rel("on_flagged_label")),
         n_flagged_festival_appearances: to_u32(count_rel("at_flagged_festival")),
         most_recent_year: contributions.iter().filter_map(|c| c.year).max(),
@@ -553,13 +657,20 @@ pub async fn load(conn: &mut Conn, entity_id: EntityId, rules: &GraphRules) -> R
         .filter(|l| {
             !l.is_flagged()
                 && l.to_kind == EntityKind::Band
-                && matches!(l.relation.as_str(), "split_with" | "collab" | "shared_member")
+                && matches!(
+                    l.relation.as_str(),
+                    "split_with" | "collab" | "shared_member"
+                )
         })
         .collect();
     let mut ids: BTreeSet<EntityId> = candidates.iter().map(|l| l.to_id).collect();
     ids.extend(candidates.iter().filter_map(|l| l.via_id));
     let id_list: Vec<EntityId> = ids.into_iter().collect();
-    let degrees = if id_list.is_empty() { Vec::new() } else { repo::degrees(conn, &id_list).await? };
+    let degrees = if id_list.is_empty() {
+        Vec::new()
+    } else {
+        repo::degrees(conn, &id_list).await?
+    };
     let mut person_degree: BTreeMap<EntityId, i32> = BTreeMap::new();
     let mut band_degree: BTreeMap<EntityId, i32> = BTreeMap::new();
     for d in &degrees {
@@ -574,12 +685,13 @@ pub async fn load(conn: &mut Conn, entity_id: EntityId, rules: &GraphRules) -> R
     let mut firsts: Vec<&Link> = candidates
         .into_iter()
         .filter(|l| {
-            let person_ok =
-                l.via_id.map_or(true, |p| person_degree.get(&p).copied().unwrap_or(0) <= rules.hubs.person_max);
+            let person_ok = l.via_id.is_none_or(|p| {
+                person_degree.get(&p).copied().unwrap_or(0) <= rules.hubs.person_max
+            });
             person_ok && band_degree.get(&l.to_id).copied().unwrap_or(0) <= rules.hubs.band_max
         })
         .collect();
-    firsts.sort_by(|a, b| a.to_id.cmp(&b.to_id));
+    firsts.sort_by_key(|a| a.to_id);
     let mut intermediates: Vec<EntityId> = Vec::new();
     for l in &firsts {
         if !intermediates.contains(&l.to_id) && intermediates.len() < rules.max_intermediates {
@@ -590,23 +702,37 @@ pub async fn load(conn: &mut Conn, entity_id: EntityId, rules: &GraphRules) -> R
     let mut second = Vec::new();
     if !intermediates.is_empty() {
         let onward = repo::links_from(conn, &intermediates, repo::FANOUT_HOP2_LIMIT).await?;
-        let direct_flagged: BTreeSet<EntityId> = direct.iter().filter(|l| l.is_flagged()).map(|l| l.to_id).collect();
+        let direct_flagged: BTreeSet<EntityId> = direct
+            .iter()
+            .filter(|l| l.is_flagged())
+            .map(|l| l.to_id)
+            .collect();
         for s in onward {
             if !s.is_flagged()
                 || s.to_id == entity_id
                 || s.to_kind != EntityKind::Band
                 || direct_flagged.contains(&s.to_id)
-                || !matches!(s.relation.as_str(), "split_with" | "collab" | "shared_member")
+                || !matches!(
+                    s.relation.as_str(),
+                    "split_with" | "collab" | "shared_member"
+                )
             {
                 continue;
             }
             // The strongest first link to this intermediate is enough.
             if let Some(first) = firsts.iter().find(|f| f.to_id == s.from_id) {
-                second.push(SecondLink { first: (*first).clone(), second: s });
+                second.push(SecondLink {
+                    first: (*first).clone(),
+                    second: s,
+                });
             }
         }
     }
-    Ok(GraphInput { direct, co_listed, second })
+    Ok(GraphInput {
+        direct,
+        co_listed,
+        second,
+    })
 }
 
 #[cfg(test)]
@@ -628,7 +754,11 @@ pub(crate) mod testkit {
             edge_ids: vec![EdgeId(Uuid::from_u128(5000 + n))],
             via_id: None,
             via_degree: None,
-            a: LinkSpan { start: date, end: None, role: None },
+            a: LinkSpan {
+                start: date,
+                end: None,
+                role: None,
+            },
             b: None,
             to_name: format!("Neighbour {n}"),
             to_kind: match relation {
@@ -664,7 +794,10 @@ mod tests {
 
     #[test]
     fn split_with_t4_five_years_ago() {
-        let a = one(GraphInput { direct: vec![link(2, "split_with", 4, Some(date!(2021 - 06 - 01)))], ..Default::default() });
+        let a = one(GraphInput {
+            direct: vec![link(2, "split_with", 4, Some(date!(2021 - 06 - 01)))],
+            ..Default::default()
+        });
         assert!((a.assoc_1hop - 0.57).abs() < 0.01, "{}", a.assoc_1hop);
         assert_eq!(a.n_t4_1hop, 1);
         assert_eq!(a.neighbours_at_least(0.30), 1);
@@ -672,7 +805,10 @@ mod tests {
 
     #[test]
     fn split_with_t3_twenty_years_ago() {
-        let a = one(GraphInput { direct: vec![link(2, "split_with", 3, Some(date!(2006 - 06 - 01)))], ..Default::default() });
+        let a = one(GraphInput {
+            direct: vec![link(2, "split_with", 3, Some(date!(2006 - 06 - 01)))],
+            ..Default::default()
+        });
         assert!((a.assoc_1hop - 0.14).abs() < 0.01, "{}", a.assoc_1hop);
     }
 
@@ -680,13 +816,27 @@ mod tests {
     fn former_member_without_overlap_plus_label() {
         let mut m = link(2, "shared_member", 4, None);
         m.via_id = Some(EntityId(uuid::Uuid::from_u128(9)));
-        m.a = LinkSpan { start: Some(date!(1995 - 01 - 01)), end: Some(date!(1998 - 01 - 01)), role: None };
-        m.b = Some(LinkSpan { start: Some(date!(2010 - 01 - 01)), end: None, role: None });
-        let a = one(GraphInput { direct: vec![m.clone()], ..Default::default() });
+        m.a = LinkSpan {
+            start: Some(date!(1995 - 01 - 01)),
+            end: Some(date!(1998 - 01 - 01)),
+            role: None,
+        };
+        m.b = Some(LinkSpan {
+            start: Some(date!(2010 - 01 - 01)),
+            end: None,
+            role: None,
+        });
+        let a = one(GraphInput {
+            direct: vec![m.clone()],
+            ..Default::default()
+        });
         assert!((a.assoc_1hop - 0.35).abs() < 0.01, "{}", a.assoc_1hop);
 
         let label = link(3, "released_on", 3, Some(date!(2024 - 06 - 01)));
-        let both = one(GraphInput { direct: vec![m, label], ..Default::default() });
+        let both = one(GraphInput {
+            direct: vec![m, label],
+            ..Default::default()
+        });
         assert_eq!(both.neighbours_at_least(0.30), 2);
         assert!((both.per_kind["on_flagged_label"] - 0.43).abs() < 0.01);
         assert_eq!(both.n_releases_on_flagged_labels, 1);
@@ -699,8 +849,15 @@ mod tests {
         l.to_kind = EntityKind::Band;
         l.via_id = Some(EntityId(uuid::Uuid::from_u128(7)));
         l.via_degree = Some(40);
-        l.b = Some(LinkSpan { start: Some(AS_OF), end: None, role: None });
-        let a = one(GraphInput { co_listed: vec![l], ..Default::default() });
+        l.b = Some(LinkSpan {
+            start: Some(AS_OF),
+            end: None,
+            role: None,
+        });
+        let a = one(GraphInput {
+            co_listed: vec![l],
+            ..Default::default()
+        });
         assert!((a.assoc_2hop - 0.028).abs() < 0.002, "{}", a.assoc_2hop);
         assert!(a.assoc_1hop.abs() < 1e-12);
         assert_eq!(a.n_flagged_2hop, 1);
@@ -710,19 +867,30 @@ mod tests {
     fn unflagged_neighbours_contribute_nothing() {
         let mut l = link(2, "split_with", 2, Some(AS_OF));
         l.to_tier = Some(2);
-        let a = one(GraphInput { direct: vec![l, link(3, "split_with", 1, Some(AS_OF))], ..Default::default() });
+        let a = one(GraphInput {
+            direct: vec![l, link(3, "split_with", 1, Some(AS_OF))],
+            ..Default::default()
+        });
         assert!(a.assoc_score.abs() < 1e-12);
         assert!(a.contributions.is_empty());
     }
 
     #[test]
     fn caps_and_bounds() {
-        let many: Vec<Link> = (0..20).map(|i| link(2, "split_with", 4, Some(AS_OF)).tap(i)).collect();
-        let a = one(GraphInput { direct: many, ..Default::default() });
+        let many: Vec<Link> = (0..20)
+            .map(|i| link(2, "split_with", 4, Some(AS_OF)).tap(i))
+            .collect();
+        let a = one(GraphInput {
+            direct: many,
+            ..Default::default()
+        });
         assert!(a.max_contrib <= 0.9 + 1e-9);
         assert!(a.assoc_score <= 1.0);
         let capped = compute(
-            &GraphInput { direct: vec![link(2, "split_with", 4, Some(AS_OF))], ..Default::default() },
+            &GraphInput {
+                direct: vec![link(2, "split_with", 4, Some(AS_OF))],
+                ..Default::default()
+            },
             &rules(),
             AS_OF,
             0.5,
@@ -734,7 +902,10 @@ mod tests {
     fn predating_link_is_halved() {
         let mut l = link(2, "split_with", 4, Some(date!(2021 - 06 - 01)));
         l.to_earliest_support_year = Some(2024);
-        let a = one(GraphInput { direct: vec![l], ..Default::default() });
+        let a = one(GraphInput {
+            direct: vec![l],
+            ..Default::default()
+        });
         assert!((a.assoc_1hop - 0.283).abs() < 0.01);
         assert!(a.contributions[0].predates_evidence);
     }

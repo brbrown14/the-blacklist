@@ -31,7 +31,6 @@ serde_jcs = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
-testcontainers = { workspace = true }
 
 [lints]
 workspace = true

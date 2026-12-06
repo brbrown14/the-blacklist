@@ -53,14 +53,17 @@ pub fn compress(body: &[u8]) -> Result<Vec<u8>> {
 
 /// Decompresses a snapshot object, refusing bodies over 64 MiB.
 pub fn decompress(compressed: &[u8]) -> Result<Vec<u8>> {
-    let decoder = zstd::Decoder::new(compressed).map_err(|e| Error::Invalid(format!("zstd decode: {e}")))?;
+    let decoder =
+        zstd::Decoder::new(compressed).map_err(|e| Error::Invalid(format!("zstd decode: {e}")))?;
     let mut out = Vec::new();
     decoder
         .take(MAX_DECOMPRESSED + 1)
         .read_to_end(&mut out)
         .map_err(|e| Error::Invalid(format!("zstd decode: {e}")))?;
     if out.len() as u64 > MAX_DECOMPRESSED {
-        return Err(Error::Invalid("snapshot decompresses to more than 64 MiB".into()));
+        return Err(Error::Invalid(
+            "snapshot decompresses to more than 64 MiB".into(),
+        ));
     }
     Ok(out)
 }
@@ -72,13 +75,20 @@ pub async fn store(snapshots: &dyn BlobStore, body: &[u8]) -> Result<Stored> {
     let key = snapshot_key(&hex::encode(hash));
     let compressed = compress(body)?;
     let compressed_bytes = i64::try_from(compressed.len()).unwrap_or(i64::MAX);
-    let newly_written = snapshots.put_if_absent(&key, Bytes::from(compressed)).await?;
+    let newly_written = snapshots
+        .put_if_absent(&key, Bytes::from(compressed))
+        .await?;
     if !body.is_empty() {
         #[allow(clippy::cast_precision_loss)]
         let ratio = body.len() as f64 / compressed_bytes.max(1) as f64;
         metrics::histogram!("bb_snapshot_ratio").record(ratio);
     }
-    Ok(Stored { hash: hash.to_vec(), key, compressed_bytes, newly_written })
+    Ok(Stored {
+        hash: hash.to_vec(),
+        key,
+        compressed_bytes,
+        newly_written,
+    })
 }
 
 /// Reads a snapshot and verifies it against `expected_hash`. A mismatch is
@@ -165,7 +175,11 @@ pub fn sidecar_key(doc_id: DocId) -> String {
 }
 
 /// Writes a sidecar.
-pub async fn put_sidecar(snapshots: &dyn BlobStore, doc_id: DocId, sidecar: &Sidecar) -> Result<()> {
+pub async fn put_sidecar(
+    snapshots: &dyn BlobStore,
+    doc_id: DocId,
+    sidecar: &Sidecar,
+) -> Result<()> {
     let json = serde_json::to_vec(sidecar)?;
     snapshots.put(&sidecar_key(doc_id), Bytes::from(json)).await
 }
@@ -208,7 +222,12 @@ mod tests {
         let bucket = ObjectStoreBlob::memory();
         let id = DocId::new();
         assert!(get_sidecar(&bucket, id).await.unwrap().is_none());
-        let mut s = Sidecar { requested_url: "https://example.com/a".into(), status: 200, connector: "generic_html".into(), ..Sidecar::default() };
+        let mut s = Sidecar {
+            requested_url: "https://example.com/a".into(),
+            status: 200,
+            connector: "generic_html".into(),
+            ..Sidecar::default()
+        };
         s.headers.insert("x-robots-tag".into(), "noarchive".into());
         put_sidecar(&bucket, id, &s).await.unwrap();
         let back = get_sidecar(&bucket, id).await.unwrap().unwrap();

@@ -257,13 +257,15 @@ fn write_json(path: &Path, value: &Value) -> anyhow::Result<()> {
 
 /// Reads a JSON-lines file; blank lines are skipped.
 fn read_jsonl(path: &Path) -> anyhow::Result<Vec<Value>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut rows = Vec::new();
     for (i, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
-        let row: Value = serde_json::from_str(line).with_context(|| format!("{}:{}: not valid JSON", path.display(), i + 1))?;
+        let row: Value = serde_json::from_str(line)
+            .with_context(|| format!("{}:{}: not valid JSON", path.display(), i + 1))?;
         rows.push(row);
     }
     Ok(rows)
@@ -300,7 +302,8 @@ fn append_jsonl(path: &Path, rows: &[Value]) -> anyhow::Result<()> {
         text.push_str(&serde_json::to_string(row)?);
         text.push('\n');
     }
-    file.write_all(text.as_bytes()).with_context(|| format!("writing {}", path.display()))?;
+    file.write_all(text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))?;
     file.flush()?;
     Ok(())
 }
@@ -409,7 +412,9 @@ fn config_hash(cfg: &bb_core::config::Config) -> anyhow::Result<String> {
     if let Some(map) = value.as_object_mut() {
         map.remove("secrets");
     }
-    Ok(bb_core::version::sha256_hex(canonical_json(&value).as_bytes()))
+    Ok(bb_core::version::sha256_hex(
+        canonical_json(&value).as_bytes(),
+    ))
 }
 
 #[cfg(test)]
@@ -420,7 +425,10 @@ mod tests {
     #[test]
     fn canonical_json_sorts_keys_and_keeps_unicode() {
         let v = json!({"b": [1, {"z": null, "a": "ż\n\"q\""}], "a": 0.0, "c": true});
-        assert_eq!(canonical_json(&v), "{\"a\":0.0,\"b\":[1,{\"a\":\"ż\\n\\\"q\\\"\",\"z\":null}],\"c\":true}");
+        assert_eq!(
+            canonical_json(&v),
+            "{\"a\":0.0,\"b\":[1,{\"a\":\"ż\\n\\\"q\\\"\",\"z\":null}],\"c\":true}"
+        );
     }
 
     #[test]

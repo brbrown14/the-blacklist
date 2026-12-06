@@ -48,12 +48,22 @@ async fn agg2(conn: &mut Conn, sql: &str, survivor: Uuid, merged: Uuid) -> Resul
 
 /// Runs a statement with `$1 = id` that returns one jsonb value.
 async fn agg1(conn: &mut Conn, sql: &str, id: Uuid) -> Result<Value> {
-    sqlx::query_scalar::<_, Value>(crate::dynsql(sql)).bind(id).fetch_one(conn).await.db()
+    sqlx::query_scalar::<_, Value>(crate::dynsql(sql))
+        .bind(id)
+        .fetch_one(conn)
+        .await
+        .db()
 }
 
 /// Runs a statement with `$1`, `$2` uuids; returns rows affected.
 async fn exec2(conn: &mut Conn, sql: &str, a: Uuid, b: Uuid) -> Result<u64> {
-    Ok(sqlx::query(crate::dynsql(sql)).bind(a).bind(b).execute(conn).await.db()?.rows_affected())
+    Ok(sqlx::query(crate::dynsql(sql))
+        .bind(a)
+        .bind(b)
+        .execute(conn)
+        .await
+        .db()?
+        .rows_affected())
 }
 
 /// Runs a statement with `$1`, `$2` uuids and `$3` a uuid array.
@@ -61,28 +71,52 @@ async fn exec2_ids(conn: &mut Conn, sql: &str, a: Uuid, b: Uuid, ids: &[Uuid]) -
     if ids.is_empty() {
         return Ok(0);
     }
-    Ok(sqlx::query(crate::dynsql(sql)).bind(a).bind(b).bind(ids).execute(conn).await.db()?.rows_affected())
+    Ok(sqlx::query(crate::dynsql(sql))
+        .bind(a)
+        .bind(b)
+        .bind(ids)
+        .execute(conn)
+        .await
+        .db()?
+        .rows_affected())
 }
 
 /// Runs a statement with `$1`, `$2` uuids and `$3` a jsonb array.
 async fn exec2_json(conn: &mut Conn, sql: &str, a: Uuid, b: Uuid, rows: &Value) -> Result<u64> {
-    if rows.as_array().map_or(true, Vec::is_empty) {
+    if rows.as_array().is_none_or(Vec::is_empty) {
         return Ok(0);
     }
-    Ok(sqlx::query(crate::dynsql(sql)).bind(a).bind(b).bind(rows).execute(conn).await.db()?.rows_affected())
+    Ok(sqlx::query(crate::dynsql(sql))
+        .bind(a)
+        .bind(b)
+        .bind(rows)
+        .execute(conn)
+        .await
+        .db()?
+        .rows_affected())
 }
 
 /// Runs a statement with `$1` a jsonb array.
 async fn exec_json(conn: &mut Conn, sql: &str, rows: &Value) -> Result<u64> {
-    if rows.as_array().map_or(true, Vec::is_empty) {
+    if rows.as_array().is_none_or(Vec::is_empty) {
         return Ok(0);
     }
-    Ok(sqlx::query(crate::dynsql(sql)).bind(rows).execute(conn).await.db()?.rows_affected())
+    Ok(sqlx::query(crate::dynsql(sql))
+        .bind(rows)
+        .execute(conn)
+        .await
+        .db()?
+        .rows_affected())
 }
 
 fn uuid_list(v: Option<&Value>) -> Vec<Uuid> {
     v.and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.as_str()).filter_map(|s| Uuid::parse_str(s).ok()).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .filter_map(|s| Uuid::parse_str(s).ok())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -107,7 +141,9 @@ fn empty_array() -> Value {
 }
 
 fn staff_from_actor(actor: &str) -> Option<Uuid> {
-    actor.strip_prefix("staff:").and_then(|s| Uuid::parse_str(s).ok())
+    actor
+        .strip_prefix("staff:")
+        .and_then(|s| Uuid::parse_str(s).ok())
 }
 
 fn ordered(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
@@ -137,7 +173,11 @@ impl MergeOpts {
     /// A merge decided by a person.
     #[must_use]
     pub fn manual() -> Self {
-        Self { reason: "manual".to_owned(), score: None, features: None }
+        Self {
+            reason: "manual".to_owned(),
+            score: None,
+            features: None,
+        }
     }
 }
 
@@ -150,7 +190,12 @@ impl MergeOpts {
 /// crawl state, disputes, tips and analysis requests; writes the log and an
 /// audit entry; enqueues the follow-up jobs; notifies `bb_aliases` and
 /// `bb_public_invalidate`. Call it inside a transaction.
-pub async fn merge_entities(conn: &mut Conn, survivor: EntityId, merged: EntityId, actor: &str) -> Result<Uuid> {
+pub async fn merge_entities(
+    conn: &mut Conn,
+    survivor: EntityId,
+    merged: EntityId,
+    actor: &str,
+) -> Result<Uuid> {
     merge_entities_with(conn, survivor, merged, actor, &MergeOpts::manual()).await
 }
 
@@ -178,13 +223,20 @@ pub async fn merge_entities_with(
         .ok_or_else(|| Error::not_found(format!("entity {merged}")))?
         .clone();
     if m.status == EntityStatus::Merged {
-        return Err(Error::conflict(format!("entity {merged} is already merged")));
+        return Err(Error::conflict(format!(
+            "entity {merged} is already merged"
+        )));
     }
     if s.status == EntityStatus::Merged {
-        return Err(Error::conflict(format!("entity {survivor} is merged itself; merge into its survivor")));
+        return Err(Error::conflict(format!(
+            "entity {survivor} is merged itself; merge into its survivor"
+        )));
     }
     if s.kind != m.kind {
-        return Err(Error::invalid(format!("cannot merge a {} into a {}", m.kind, s.kind)));
+        return Err(Error::invalid(format!(
+            "cannot merge a {} into a {}",
+            m.kind, s.kind
+        )));
     }
     let (sid, mid) = (survivor.0, merged.0);
     let mut moved = Map::new();
@@ -534,7 +586,10 @@ pub async fn merge_entities_with(
     )
     .await?;
     let (pa, pb) = ordered(sid, mid);
-    let pair_features = opts.features.clone().unwrap_or_else(|| json!({ "reason": opts.reason }));
+    let pair_features = opts
+        .features
+        .clone()
+        .unwrap_or_else(|| json!({ "reason": opts.reason }));
     sqlx::query(
         "INSERT INTO merge_candidate (id, a_id, b_id, score, features, status, decided_by, decided_at)
          VALUES ($1, $2, $3, $4, $5, 'merged', $6, now())
@@ -616,7 +671,10 @@ pub async fn merge_entities_with(
     }
 
     // 10 / 11. The entity rows.
-    moved.insert("merged_entity".into(), json!({ "status": m.status.as_str() }));
+    moved.insert(
+        "merged_entity".into(),
+        json!({ "status": m.status.as_str() }),
+    );
     moved.insert(
         "survivor_entity".into(),
         json!({
@@ -666,20 +724,27 @@ pub async fn merge_entities_with(
     // 13. Audit, follow-up jobs, notifications.
     audit::append(
         conn,
-        &AuditEntry::new(actor, "entity.merge").target("entity", survivor).payload(json!({
-            "merged_id": merged,
-            "merge_log_id": log_id,
-            "reason": opts.reason,
-            "score": opts.score,
-            "mentions_moved": mentions_moved_n,
-            "claims_moved": claims_moved_n,
-        })),
+        &AuditEntry::new(actor, "entity.merge")
+            .target("entity", survivor)
+            .payload(json!({
+                "merged_id": merged,
+                "merge_log_id": log_id,
+                "reason": opts.reason,
+                "score": opts.score,
+                "mentions_moved": mentions_moved_n,
+                "claims_moved": claims_moved_n,
+            })),
     )
     .await?;
     enqueue_resolve_for_neighbours(conn, survivor).await?;
     queue::enqueue(
         conn,
-        &AssessmentScore { v: 1, entity_id: survivor, run_id: None, reason: Some("merge".to_owned()) },
+        &AssessmentScore {
+            v: 1,
+            entity_id: survivor,
+            run_id: None,
+            reason: Some("merge".to_owned()),
+        },
         EnqueueOpts::default(),
     )
     .await?;
@@ -715,9 +780,19 @@ async fn enqueue_resolve_for_neighbours(conn: &mut Conn, id: EntityId) -> Result
     .fetch_all(&mut *conn)
     .await
     .db()?;
-    queue::enqueue(conn, &ErResolve::entity(id), EnqueueOpts::priority(priority::BACKFILL_MAX)).await?;
+    queue::enqueue(
+        conn,
+        &ErResolve::entity(id),
+        EnqueueOpts::priority(priority::BACKFILL_MAX),
+    )
+    .await?;
     for n in neighbours {
-        queue::enqueue(conn, &ErResolve::entity(EntityId(n)), EnqueueOpts::priority(priority::BACKFILL_MIN)).await?;
+        queue::enqueue(
+            conn,
+            &ErResolve::entity(EntityId(n)),
+            EnqueueOpts::priority(priority::BACKFILL_MIN),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -725,7 +800,11 @@ async fn enqueue_resolve_for_neighbours(conn: &mut Conn, id: EntityId) -> Result
 /// Which of two entities survives a merge, by the deterministic rule: the
 /// one with a published assessment; else more external IDs; else more edges;
 /// else the lower (older) ID. Returns `(survivor, merged)`.
-pub async fn choose_survivor(conn: &mut Conn, a: EntityId, b: EntityId) -> Result<(EntityId, EntityId)> {
+pub async fn choose_survivor(
+    conn: &mut Conn,
+    a: EntityId,
+    b: EntityId,
+) -> Result<(EntityId, EntityId)> {
     let rows: Vec<(Uuid, bool, i64, i64)> = sqlx::query_as(
         "SELECT e.id,
                 EXISTS (SELECT 1 FROM assessment x WHERE x.entity_id = e.id AND x.status = 'published'),
@@ -794,13 +873,19 @@ struct MergeLogRow {
 
 /// Reverses a merge recorded in `entity_merge_log`.
 pub async fn undo_merge(conn: &mut Conn, merge_log_id: Uuid, actor: &str) -> Result<()> {
-    undo_merge_report(conn, merge_log_id, actor).await.map(|_| ())
+    undo_merge_report(conn, merge_log_id, actor)
+        .await
+        .map(|_| ())
 }
 
 /// As [`undo_merge`], returning the report of rows restored, reassigned and
 /// needing attention.
 #[allow(clippy::too_many_lines)]
-pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str) -> Result<UndoReport> {
+pub async fn undo_merge_report(
+    conn: &mut Conn,
+    merge_log_id: Uuid,
+    actor: &str,
+) -> Result<UndoReport> {
     let log: Option<MergeLogRow> = sqlx::query_as(
         "SELECT op, survivor_id, merged_id, moved, at, undone_at FROM entity_merge_log WHERE id = $1 FOR UPDATE",
     )
@@ -813,17 +898,29 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
         return Err(Error::conflict("this merge has already been undone"));
     }
     if log.op != "merge" {
-        return Err(Error::invalid("a split is undone by merging the new entity back, not by undo"));
+        return Err(Error::invalid(
+            "a split is undone by merging the new entity back, not by undo",
+        ));
     }
     let (sid, mid) = (log.survivor_id, log.merged_id);
     let locked = entity::lock(conn, &[EntityId(sid), EntityId(mid)]).await?;
-    let s = locked.iter().find(|e| e.id.0 == sid).ok_or_else(|| Error::not_found(format!("entity {sid}")))?;
-    let m = locked.iter().find(|e| e.id.0 == mid).ok_or_else(|| Error::not_found(format!("entity {mid}")))?;
+    let s = locked
+        .iter()
+        .find(|e| e.id.0 == sid)
+        .ok_or_else(|| Error::not_found(format!("entity {sid}")))?;
+    let m = locked
+        .iter()
+        .find(|e| e.id.0 == mid)
+        .ok_or_else(|| Error::not_found(format!("entity {mid}")))?;
     if s.status == EntityStatus::Merged {
-        return Err(Error::conflict("the survivor has itself been merged since; undo that later merge first"));
+        return Err(Error::conflict(
+            "the survivor has itself been merged since; undo that later merge first",
+        ));
     }
     if m.status != EntityStatus::Merged || m.merged_into != Some(EntityId(sid)) {
-        return Err(Error::conflict("the merged entity no longer points at this survivor"));
+        return Err(Error::conflict(
+            "the merged entity no longer points at this survivor",
+        ));
     }
     let moved = &log.moved;
     let mut restored: u64 = 0;
@@ -843,7 +940,10 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
         .execute(&mut *conn)
         .await
         .db()?;
-    let sv = moved.get("survivor_entity").cloned().unwrap_or_else(|| json!({}));
+    let sv = moved
+        .get("survivor_entity")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let flag = |k: &str| sv.get(k).and_then(Value::as_bool).unwrap_or(false);
     sqlx::query(
         "UPDATE entity SET
@@ -862,7 +962,14 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
     .bind(flag("end_year_filled"))
     .bind(flag("disambiguation_filled"))
     .bind(sv.get("in_scope").and_then(Value::as_bool).unwrap_or(true))
-    .bind(i32::try_from(sv.get("merged_search_demand").and_then(Value::as_i64).unwrap_or(0)).unwrap_or(0))
+    .bind(
+        i32::try_from(
+            sv.get("merged_search_demand")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+        )
+        .unwrap_or(0),
+    )
     .execute(&mut *conn)
     .await
     .db()?;
@@ -882,7 +989,7 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
             &format!("UPDATE {table} SET entity_id = $2 WHERE id = ANY($3) AND entity_id = $1"),
             sid,
             mid,
-            &uuid_list(moved.get(&format!("{table}s"))),
+            &uuid_list(moved.get(format!("{table}s"))),
         )
         .await?;
     }
@@ -903,7 +1010,12 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
     let crawl_moved: Vec<String> = moved
         .get("crawl_state_moved")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
     if !crawl_moved.is_empty() {
         restored += sqlx::query(
@@ -991,7 +1103,9 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
         .await
         .db()?;
     for id in &pulled {
-        attention.push(format!("assessment {id} was public and built on the merged claim set; it is back in review"));
+        attention.push(format!(
+            "assessment {id} was public and built on the merged claim set; it is back in review"
+        ));
     }
 
     // Claims named in the log.
@@ -1069,12 +1183,14 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
         )
         .await?;
     }
-    let later_edges: i64 = sqlx::query_scalar("SELECT count(*) FROM edge WHERE (src_id = $1 OR dst_id = $1) AND created_at > $2")
-        .bind(sid)
-        .bind(log.at)
-        .fetch_one(&mut *conn)
-        .await
-        .db()?;
+    let later_edges: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM edge WHERE (src_id = $1 OR dst_id = $1) AND created_at > $2",
+    )
+    .bind(sid)
+    .bind(log.at)
+    .fetch_one(&mut *conn)
+    .await
+    .db()?;
     if later_edges > 0 {
         attention.push(format!("{later_edges} edge(s) added after the merge stay on the survivor; check which entity they belong to"));
     }
@@ -1097,16 +1213,17 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
         )
         .await?;
     }
-    let later_aliases: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM entity_alias WHERE entity_id = $1 AND id > $2",
-    )
-    .bind(sid)
-    .bind(merge_log_id)
-    .fetch_one(&mut *conn)
-    .await
-    .db()?;
+    let later_aliases: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM entity_alias WHERE entity_id = $1 AND id > $2")
+            .bind(sid)
+            .bind(merge_log_id)
+            .fetch_one(&mut *conn)
+            .await
+            .db()?;
     if later_aliases > 0 {
-        attention.push(format!("{later_aliases} alias(es) added after the merge stay on the survivor"));
+        attention.push(format!(
+            "{later_aliases} alias(es) added after the merge stay on the survivor"
+        ));
     }
 
     // S1 scores.
@@ -1240,7 +1357,9 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
     .db()?;
     reassigned += u64::try_from(claims_to_merged).unwrap_or(0);
     if claims_unclear > 0 {
-        attention.push(format!("{claims_unclear} claim(s) made after the merge need a subject check"));
+        attention.push(format!(
+            "{claims_unclear} claim(s) made after the merge need a subject check"
+        ));
     }
 
     // Close the log, fix the pair, audit, re-score.
@@ -1276,26 +1395,39 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
     };
     audit::append(
         conn,
-        &AuditEntry::new(actor, "entity.unmerge").target("entity", sid).payload(json!({
-            "merged_id": mid,
-            "merge_log_id": merge_log_id,
-            "incident": incident,
-            "rows_restored": report.rows_restored,
-            "rows_reassigned": report.rows_reassigned,
-            "needs_attention": report.needs_attention,
-        })),
+        &AuditEntry::new(actor, "entity.unmerge")
+            .target("entity", sid)
+            .payload(json!({
+                "merged_id": mid,
+                "merge_log_id": merge_log_id,
+                "incident": incident,
+                "rows_restored": report.rows_restored,
+                "rows_reassigned": report.rows_reassigned,
+                "needs_attention": report.needs_attention,
+            })),
     )
     .await?;
     for id in [sid, mid] {
         queue::enqueue(
             conn,
-            &AssessmentScore { v: 1, entity_id: EntityId(id), run_id: None, reason: Some("unmerge".to_owned()) },
+            &AssessmentScore {
+                v: 1,
+                entity_id: EntityId(id),
+                run_id: None,
+                reason: Some("unmerge".to_owned()),
+            },
             EnqueueOpts::priority(priority::STAFF),
         )
         .await?;
         crate::notify(conn, channels::PUBLIC_INVALIDATE, &id.to_string()).await?;
     }
-    enqueue_mention_backfill(conn, &format!("unmerge:{merge_log_id}"), &[sid, mid], &retag_docs).await?;
+    enqueue_mention_backfill(
+        conn,
+        &format!("unmerge:{merge_log_id}"),
+        &[sid, mid],
+        &retag_docs,
+    )
+    .await?;
     crate::notify(conn, channels::ALIASES, &sid.to_string()).await?;
     metrics::counter!("bb_er_undo_total").increment(1);
     Ok(report)
@@ -1304,7 +1436,12 @@ pub async fn undo_merge_report(conn: &mut Conn, merge_log_id: Uuid, actor: &str)
 /// Enqueues a `maint.mention_backfill` job for explicit entities and
 /// documents. The dedup key carries `tag`, so the arguments of one request
 /// are never swallowed by another.
-pub async fn enqueue_mention_backfill(conn: &mut Conn, tag: &str, entity_ids: &[Uuid], doc_ids: &[Uuid]) -> Result<()> {
+pub async fn enqueue_mention_backfill(
+    conn: &mut Conn,
+    tag: &str,
+    entity_ids: &[Uuid],
+    doc_ids: &[Uuid],
+) -> Result<()> {
     let kind = bb_core::jobs::kind::MAINT_MENTION_BACKFILL;
     queue::enqueue_raw(
         conn,
@@ -1330,7 +1467,11 @@ pub async fn enqueue_mention_backfill(conn: &mut Conn, tag: &str, entity_ids: &[
 /// Marks a candidate pair as distinct (`decided_by` may be `None` for system
 /// decisions). A pair decided distinct is not proposed again by the same
 /// `er_ruleset_version`.
-pub async fn mark_distinct(conn: &mut Conn, candidate_id: MergeCandidateId, decided_by: Option<StaffId>) -> Result<()> {
+pub async fn mark_distinct(
+    conn: &mut Conn,
+    candidate_id: MergeCandidateId,
+    decided_by: Option<StaffId>,
+) -> Result<()> {
     let pair: Option<(Uuid, Uuid)> = sqlx::query_as(
         "UPDATE merge_candidate
          SET status = 'distinct', decided_by = $2, decided_at = now(), updated_at = now(),
@@ -1345,11 +1486,12 @@ pub async fn mark_distinct(conn: &mut Conn, candidate_id: MergeCandidateId, deci
     .await
     .db()?;
     let Some((a, b)) = pair else {
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM merge_candidate WHERE id = $1)")
-            .bind(candidate_id.0)
-            .fetch_one(&mut *conn)
-            .await
-            .db()?;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM merge_candidate WHERE id = $1)")
+                .bind(candidate_id.0)
+                .fetch_one(&mut *conn)
+                .await
+                .db()?;
         return Err(if exists {
             Error::conflict("this pair has been merged; undo the merge instead")
         } else {
@@ -1420,11 +1562,21 @@ pub struct SplitResult {
 /// retires its assessments, and logs the operation with `op = 'split'`. A
 /// split is undone by merging the new entity back.
 #[allow(clippy::too_many_lines)]
-pub async fn split_entity(conn: &mut Conn, entity_id: EntityId, assignment: &SplitAssignment, actor: &str) -> Result<SplitResult> {
+pub async fn split_entity(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    assignment: &SplitAssignment,
+    actor: &str,
+) -> Result<SplitResult> {
     let locked = entity::lock(conn, &[entity_id]).await?;
-    let a = locked.first().ok_or_else(|| Error::not_found(format!("entity {entity_id}")))?.clone();
+    let a = locked
+        .first()
+        .ok_or_else(|| Error::not_found(format!("entity {entity_id}")))?
+        .clone();
     if a.status == EntityStatus::Merged {
-        return Err(Error::conflict("a merged entity cannot be split; split its survivor"));
+        return Err(Error::conflict(
+            "a merged entity cannot be split; split its survivor",
+        ));
     }
     if assignment.name.trim().is_empty() {
         return Err(Error::invalid("the new entity needs a name"));
@@ -1621,27 +1773,43 @@ pub async fn split_entity(conn: &mut Conn, entity_id: EntityId, assignment: &Spl
 
     audit::append(
         conn,
-        &AuditEntry::new(actor, "entity.split").target("entity", entity_id).payload(json!({
-            "new_entity_id": b,
-            "merge_log_id": log_id,
-            "aliases": aliases.len(),
-            "claims_pending": claims_pending,
-        })),
+        &AuditEntry::new(actor, "entity.split")
+            .target("entity", entity_id)
+            .payload(json!({
+                "new_entity_id": b,
+                "merge_log_id": log_id,
+                "aliases": aliases.len(),
+                "claims_pending": claims_pending,
+            })),
     )
     .await?;
     for id in [entity_id, b] {
         queue::enqueue(
             conn,
-            &AssessmentScore { v: 1, entity_id: id, run_id: None, reason: Some("split".to_owned()) },
+            &AssessmentScore {
+                v: 1,
+                entity_id: id,
+                run_id: None,
+                reason: Some("split".to_owned()),
+            },
             EnqueueOpts::priority(priority::STAFF),
         )
         .await?;
         crate::notify(conn, channels::PUBLIC_INVALIDATE, &id.to_string()).await?;
     }
-    queue::enqueue(conn, &ErResolve::entity(b), EnqueueOpts::priority(priority::BACKFILL_MAX)).await?;
+    queue::enqueue(
+        conn,
+        &ErResolve::entity(b),
+        EnqueueOpts::priority(priority::BACKFILL_MAX),
+    )
+    .await?;
     enqueue_mention_backfill(conn, &format!("split:{log_id}"), &[aid, bid], &[]).await?;
     crate::notify(conn, channels::ALIASES, &entity_id.to_string()).await?;
-    Ok(SplitResult { new_entity_id: b, log_id, claims_pending })
+    Ok(SplitResult {
+        new_entity_id: b,
+        log_id,
+        claims_pending,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1726,28 +1894,40 @@ const CANDIDATE_SELECT: &str = "SELECT c.id, c.a_id, c.b_id, c.score, c.features
 
 /// One candidate by ID.
 pub async fn get_candidate(conn: &mut Conn, id: MergeCandidateId) -> Result<Option<Candidate>> {
-    let row: Option<CandidateRow> = sqlx::query_as(crate::dynsql(&format!("{CANDIDATE_SELECT} WHERE c.id = $1")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<CandidateRow> = sqlx::query_as(crate::dynsql(&format!(
+        "{CANDIDATE_SELECT} WHERE c.id = $1"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Candidate::try_from).transpose()
 }
 
 /// The candidate row of a pair, in either order.
-pub async fn candidate_for_pair(conn: &mut Conn, x: EntityId, y: EntityId) -> Result<Option<Candidate>> {
+pub async fn candidate_for_pair(
+    conn: &mut Conn,
+    x: EntityId,
+    y: EntityId,
+) -> Result<Option<Candidate>> {
     let (a, b) = ordered(x.0, y.0);
-    let row: Option<CandidateRow> = sqlx::query_as(crate::dynsql(&format!("{CANDIDATE_SELECT} WHERE c.a_id = $1 AND c.b_id = $2")))
-        .bind(a)
-        .bind(b)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<CandidateRow> = sqlx::query_as(crate::dynsql(&format!(
+        "{CANDIDATE_SELECT} WHERE c.a_id = $1 AND c.b_id = $2"
+    )))
+    .bind(a)
+    .bind(b)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Candidate::try_from).transpose()
 }
 
 /// Candidate rows between `entity` and any of `others`.
-pub async fn candidates_with(conn: &mut Conn, entity: EntityId, others: &[Uuid]) -> Result<Vec<Candidate>> {
+pub async fn candidates_with(
+    conn: &mut Conn,
+    entity: EntityId,
+    others: &[Uuid],
+) -> Result<Vec<Candidate>> {
     if others.is_empty() {
         return Ok(Vec::new());
     }
@@ -1805,7 +1985,12 @@ pub async fn pending_id_assertions(conn: &mut Conn, entity: EntityId) -> Result<
 }
 
 /// Merges `patch` into a candidate's features and optionally sets its score.
-pub async fn patch_candidate(conn: &mut Conn, id: MergeCandidateId, score: Option<f32>, patch: &Value) -> Result<()> {
+pub async fn patch_candidate(
+    conn: &mut Conn,
+    id: MergeCandidateId,
+    score: Option<f32>,
+    patch: &Value,
+) -> Result<()> {
     sqlx::query(
         "UPDATE merge_candidate SET features = features || $3, score = COALESCE($2, score), updated_at = now()
          WHERE id = $1",
@@ -1822,7 +2007,13 @@ pub async fn patch_candidate(conn: &mut Conn, id: MergeCandidateId, score: Optio
 /// Inserts a pending candidate for a pair, or refreshes the score and
 /// features of one that is still pending. Rows already decided (`merged`,
 /// `distinct`, `deferred`) are left alone. Returns whether a row was written.
-pub async fn upsert_candidate(conn: &mut Conn, x: EntityId, y: EntityId, score: f32, features: &Value) -> Result<bool> {
+pub async fn upsert_candidate(
+    conn: &mut Conn,
+    x: EntityId,
+    y: EntityId,
+    score: f32,
+    features: &Value,
+) -> Result<bool> {
     if x == y {
         return Ok(false);
     }
@@ -1913,7 +2104,11 @@ pub async fn block_candidates(
 
 /// Stage 2, person scope: other active persons who are members of a band
 /// this person is a member of (ADR P-05).
-pub async fn block_persons_of_same_band(conn: &mut Conn, person: EntityId, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn block_persons_of_same_band(
+    conn: &mut Conn,
+    person: EntityId,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT o.src_id
          FROM edge m
@@ -1932,7 +2127,11 @@ pub async fn block_persons_of_same_band(conn: &mut Conn, person: EntityId, limit
 
 /// Stage 2, release scope: other active releases of a band that released
 /// this release.
-pub async fn block_releases_of_same_band(conn: &mut Conn, release: EntityId, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn block_releases_of_same_band(
+    conn: &mut Conn,
+    release: EntityId,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT o.dst_id
          FROM edge m
@@ -2018,12 +2217,25 @@ pub async fn load_profile(conn: &mut Conn, id: EntityId) -> Result<Option<ErProf
     .fetch_one(&mut *conn)
     .await
     .db()?;
-    Ok(Some(ErProfile { entity: e, aliases, external_ids, members, labels, releases, published_serious, approved_claim }))
+    Ok(Some(ErProfile {
+        entity: e,
+        aliases,
+        external_ids,
+        members,
+        labels,
+        releases,
+        published_serious,
+        approved_claim,
+    }))
 }
 
 /// Number of active entities of `kind` that have an alias with this matching
 /// form (the `name_rarity` feature).
-pub async fn alias_rarity(conn: &mut Conn, kind: bb_core::enums::EntityKind, alias_norm: &str) -> Result<i64> {
+pub async fn alias_rarity(
+    conn: &mut Conn,
+    kind: bb_core::enums::EntityKind,
+    alias_norm: &str,
+) -> Result<i64> {
     sqlx::query_scalar(
         "SELECT count(DISTINCT a.entity_id)
          FROM entity_alias a JOIN entity e ON e.id = a.entity_id
@@ -2057,7 +2269,12 @@ pub async fn cross_link(conn: &mut Conn, a: EntityId, b: EntityId) -> Result<boo
 
 /// Active entities that hold an external ID asserted by, or belonging to,
 /// `connector`, after `after` in ID order (the walk of a batch `er.resolve`).
-pub async fn batch_entities(conn: &mut Conn, connector: &str, after: Option<EntityId>, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn batch_entities(
+    conn: &mut Conn,
+    connector: &str,
+    after: Option<EntityId>,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT x.entity_id
          FROM entity_external_id x JOIN entity e ON e.id = x.entity_id AND e.status = 'active'
@@ -2131,7 +2348,11 @@ pub async fn auto_merges(conn: &mut Conn, limit: i64) -> Result<Vec<MergeLogEntr
 }
 
 /// Merge-log rows that involve an entity, newest first.
-pub async fn merge_log_for_entity(conn: &mut Conn, entity: EntityId, limit: i64) -> Result<Vec<MergeLogEntry>> {
+pub async fn merge_log_for_entity(
+    conn: &mut Conn,
+    entity: EntityId,
+    limit: i64,
+) -> Result<Vec<MergeLogEntry>> {
     sqlx::query_as(crate::dynsql(&format!(
         "{MERGE_LOG_SELECT}
          WHERE l.survivor_id = $1 OR l.merged_id = $1
@@ -2171,6 +2392,9 @@ mod tests {
         assert_eq!(field_uuid_list(Some(&rows), "id"), vec![a]);
         assert_eq!(staff_from_actor(&format!("staff:{a}")), Some(a));
         assert_eq!(staff_from_actor("system:er"), None);
-        assert_eq!(ordered(Uuid::from_u128(2), Uuid::from_u128(1)).0, Uuid::from_u128(1));
+        assert_eq!(
+            ordered(Uuid::from_u128(2), Uuid::from_u128(1)).0,
+            Uuid::from_u128(1)
+        );
     }
 }

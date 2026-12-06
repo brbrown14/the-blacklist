@@ -9,7 +9,8 @@ use bb_core::enums::EntityKind;
 use bb_core::{Error, Result};
 
 use crate::connector::{
-    Connector, DocRelation, FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc, TextOutput, ACCEPT_DOCUMENT,
+    Connector, DocRelation, FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc,
+    TextOutput, ACCEPT_DOCUMENT,
 };
 use crate::html;
 
@@ -24,7 +25,8 @@ pub fn looks_like_html(doc: &RawDoc) -> bool {
         Some("text/html" | "application/xhtml+xml") => true,
         Some("text/plain" | "application/pdf" | "application/json") => false,
         _ => {
-            let head = String::from_utf8_lossy(&doc.body[..doc.body.len().min(512)]).to_ascii_lowercase();
+            let head =
+                String::from_utf8_lossy(&doc.body[..doc.body.len().min(512)]).to_ascii_lowercase();
             head.contains("<html") || head.contains("<!doctype html")
         }
     }
@@ -51,7 +53,10 @@ pub fn parse_page(doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError
         out.text = TextOutput::MainContent;
         return Ok(out);
     }
-    Err(ParseError::Unsupported(format!("content type {:?}", doc.content_type)))
+    Err(ParseError::Unsupported(format!(
+        "content type {:?}",
+        doc.content_type
+    )))
 }
 
 impl Connector for GenericHtml {
@@ -73,7 +78,10 @@ impl Connector for GenericHtml {
     }
 
     fn plan(&self, r: &FetchRef, _known: &KnownIds) -> Result<Vec<FetchRequest>> {
-        let url = r.url.clone().ok_or_else(|| Error::invalid("generic_html needs a URL reference"))?;
+        let url = r
+            .url
+            .clone()
+            .ok_or_else(|| Error::invalid("generic_html needs a URL reference"))?;
         Ok(vec![FetchRequest::new(url).accept(ACCEPT_DOCUMENT)])
     }
 
@@ -114,15 +122,31 @@ mod tests {
 
     #[test]
     fn pdf_and_unknown() {
-        let pdf = test_doc("https://example.org/r.pdf", "application/pdf", b"%PDF-1.7 ...", None);
-        assert_eq!(GenericHtml.parse(&pdf).unwrap().text, TextOutput::MainContent);
+        let pdf = test_doc(
+            "https://example.org/r.pdf",
+            "application/pdf",
+            b"%PDF-1.7 ...",
+            None,
+        );
+        assert_eq!(
+            GenericHtml.parse(&pdf).unwrap().text,
+            TextOutput::MainContent
+        );
         let json = test_doc("https://example.org/x", "application/json", b"{}", None);
-        assert!(matches!(GenericHtml.parse(&json), Err(ParseError::Unsupported(_))));
+        assert!(matches!(
+            GenericHtml.parse(&json),
+            Err(ParseError::Unsupported(_))
+        ));
     }
 
     #[test]
     fn plan_needs_a_url() {
-        let bare = FetchRef { kind: EntityKind::Band, external_id: None, url: None, hint: None };
+        let bare = FetchRef {
+            kind: EntityKind::Band,
+            external_id: None,
+            url: None,
+            hint: None,
+        };
         assert!(GenericHtml.plan(&bare, &KnownIds::default()).is_err());
     }
 }

@@ -20,7 +20,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function parse(iso: string | null | undefined): Date | null {
   if (iso === null || iso === undefined || iso.length === 0) return null;
   // A bare year ("2019") or year-month ("2019-05") as used in rule_trace.temporal.
-  const normalised = /^\d{4}$/.test(iso) ? `${iso}-01-01` : /^\d{4}-\d{2}$/.test(iso) ? `${iso}-01` : iso;
+  const normalised = /^\d{4}$/.test(iso)
+    ? `${iso}-01-01`
+    : /^\d{4}-\d{2}$/.test(iso)
+      ? `${iso}-01`
+      : iso;
   const date = new Date(normalised);
   return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -47,7 +51,10 @@ const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** A date at its stored precision: "2004", "May 2004" or "3 May 2004". */
-export function formatDatePrecise(iso: string | null | undefined, precision: DatePrecision): string {
+export function formatDatePrecise(
+  iso: string | null | undefined,
+  precision: DatePrecision,
+): string {
   const date = parse(iso);
   if (date === null || precision === "unknown") return "date unknown";
   if (precision === "year") return String(date.getUTCFullYear());

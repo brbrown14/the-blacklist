@@ -136,7 +136,10 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
     let env = ctx.env().await?;
     match cmd {
         Cmd::Reparse { doc } => print_json(&ops::reparse(&env, DocId(doc)).await?),
-        Cmd::Rechunk { from_version, limit } => print_json(&ops::rechunk(&env, from_version, limit).await?),
+        Cmd::Rechunk {
+            from_version,
+            limit,
+        } => print_json(&ops::rechunk(&env, from_version, limit).await?),
         Cmd::Retag { all } => {
             anyhow::ensure!(all, "pass --all: this re-tags every chunk");
             print_json(&ops::retag_all(&env).await?)
@@ -147,7 +150,9 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
         Cmd::Reembed { resume, .. } => print_json(&ops::reembed(&env, resume).await?),
         Cmd::EmbedCheck { sample } => print_json(&ops::embed_check(&env, sample).await?),
         Cmd::RebuildAutomaton => print_json(&ops::rebuild_automaton(&env).await?),
-        Cmd::SeedLexicon { file } => print_json(&bb_pipeline::seed::apply_lexicon(&env, &file).await?),
+        Cmd::SeedLexicon { file } => {
+            print_json(&bb_pipeline::seed::apply_lexicon(&env, &file).await?)
+        }
     }
 }
 
@@ -162,7 +167,8 @@ pub async fn run_er(cmd: ErCmd, ctx: &Ctx) -> anyhow::Result<()> {
         }
         ErCmd::Undo { log } => print_json(&ops::er_undo(&env, log, ACTOR).await?),
         ErCmd::Split { entity, assignment } => {
-            let text = std::fs::read_to_string(&assignment).with_context(|| assignment.display().to_string())?;
+            let text = std::fs::read_to_string(&assignment)
+                .with_context(|| assignment.display().to_string())?;
             let assignment = serde_json::from_str(&text).context("assignment file")?;
             print_json(&ops::er_split(&env, EntityId(entity), assignment, ACTOR).await?)
         }

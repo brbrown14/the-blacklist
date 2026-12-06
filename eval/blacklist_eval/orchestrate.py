@@ -15,18 +15,36 @@ from typing import Any
 
 from blacklist_eval import constants as C
 from blacklist_eval.bbcli import BbCli
-from blacklist_eval.compare import Baseline, Comparison, baseline_from_file, baseline_from_run
-from blacklist_eval.compare import compare
+from blacklist_eval.compare import (
+    Baseline,
+    Comparison,
+    baseline_from_file,
+    baseline_from_run,
+    compare,
+)
 from blacklist_eval.gates import GateInputs, GateResult, evaluate_gate, external_metric, load_gates
-from blacklist_eval.jsonio import DataError, read_json, sha256_file, write_json, write_text
+from blacklist_eval.jsonio import (
+    DataError,
+    read_json,
+    read_jsonl,
+    sha256_file,
+    write_json,
+    write_text,
+)
 from blacklist_eval.metrics.base import Metric, MetricContext, MetricsDoc
 from blacklist_eval.metrics.compute import compute_metrics
 from blacklist_eval.metrics.loop import loop_file_metrics, teacher_precision
 from blacklist_eval.reference import ReferenceSet, load_reference
 from blacklist_eval.report import render_report
-from blacklist_eval.rundir import GATE_FILE, METRICS_FILE, REPORT_FILE, TEACHER_ITEMS, Run, load_run
-from blacklist_eval.rundir import _parse_teacher_item
-from blacklist_eval.jsonio import read_jsonl
+from blacklist_eval.rundir import (
+    GATE_FILE,
+    METRICS_FILE,
+    REPORT_FILE,
+    TEACHER_ITEMS,
+    Run,
+    _parse_teacher_item,
+    load_run,
+)
 
 TEST_RUNS_FILE = "TEST_RUNS.md"
 TEST_RUNS_HEADER = (
@@ -61,15 +79,23 @@ def log_test_run(ref: ReferenceSet, run: Run, purpose: str) -> bool:
         return False
     if not text.endswith("\n"):
         text += "\n"
-    text += (f"| {run.meta.run_id} | {run.meta.started_at} | {ref.snapshot} | "
-             f"{run.meta.corpus_id} | {run.meta.provider} | {run.meta.candidate or '–'} | "
-             f"{purpose} |\n")
+    text += (
+        f"| {run.meta.run_id} | {run.meta.started_at} | {ref.snapshot} | "
+        f"{run.meta.corpus_id} | {run.meta.provider} | {run.meta.candidate or '–'} | "
+        f"{purpose} |\n"
+    )
     write_text(path, text)
     return True
 
 
-def verify_pins(run: Run, *, models: dict[str, Any] | None = None, candidate: str | None = None,
-                provider: str | None = None, reference: str | None = None) -> list[str]:
+def verify_pins(
+    run: Run,
+    *,
+    models: dict[str, Any] | None = None,
+    candidate: str | None = None,
+    provider: str | None = None,
+    reference: str | None = None,
+) -> list[str]:
     """Checks that a run used what was asked for: every pinned model version,
     the candidate in exactly one stage, the provider, the reference snapshot,
     a fixed clock and recorded seeds. Returns the problems found."""
@@ -95,8 +121,11 @@ def verify_pins(run: Run, *, models: dict[str, Any] | None = None, candidate: st
             problems.append(f"models.{key} is {meta.models.get(key)!r}, not the candidate")
     if models is not None:
         for key, value in sorted(models.items()):
-            swapped = cand_stage is not None and key in (cand_stage, "scorer_version") \
+            swapped = (
+                cand_stage is not None
+                and key in (cand_stage, "scorer_version")
                 and str(meta.models.get(key)) == candidate
+            )
             if not swapped and meta.models.get(key) != value:
                 problems.append(f"models.{key} is {meta.models.get(key)!r}, pinned {value!r}")
     return problems
@@ -112,13 +141,23 @@ def parity_metrics(raw: dict[str, Any], mode: str) -> list[Metric]:
     stage, n, agree = raw.get("stage"), raw.get("n"), raw.get("agree")
     if not isinstance(stage, str) or not isinstance(n, int) or not isinstance(agree, int) or n <= 0:
         raise DataError("parity output needs stage, n > 0 and agree")
-    out = [external_metric(f"parity.agreement.{stage}", f"INT8 parity, {stage}", agree / n, mode,
-                           x=agree, n=n)]
+    out = [
+        external_metric(
+            f"parity.agreement.{stage}", f"INT8 parity, {stage}", agree / n, mode, x=agree, n=n
+        )
+    ]
     spans_n, same = raw.get("spans_n"), raw.get("spans_identical")
     if isinstance(spans_n, int) and isinstance(same, int) and spans_n > 0:
-        out.append(external_metric(f"parity.span_identical.{stage}",
-                                   f"INT8 parity, identical spans, {stage}", same / spans_n, mode,
-                                   x=same, n=spans_n))
+        out.append(
+            external_metric(
+                f"parity.span_identical.{stage}",
+                f"INT8 parity, identical spans, {stage}",
+                same / spans_n,
+                mode,
+                x=same,
+                n=spans_n,
+            )
+        )
     return out
 
 
@@ -128,13 +167,23 @@ def churn_metrics(raw: dict[str, Any], mode: str) -> list[Metric]:
     if not isinstance(sampled, int) or not isinstance(changed, int) or sampled <= 0:
         raise DataError("churn output needs sampled > 0 and changed")
     if not isinstance(touching, int):
-        touching = sum(1 for c in raw.get("changes") or []
-                       if c.get("from") in C.APPROVAL_TIERS or c.get("to") in C.APPROVAL_TIERS)
+        touching = sum(
+            1
+            for c in raw.get("changes") or []
+            if c.get("from") in C.APPROVAL_TIERS or c.get("to") in C.APPROVAL_TIERS
+        )
     return [
-        external_metric("churn.rate", "Churn: share of public tiers that change",
-                        changed / sampled, mode, x=changed, n=sampled),
-        external_metric("churn.touching_134", "Churn: changes into or out of {1, 3, 4}",
-                        touching, mode),
+        external_metric(
+            "churn.rate",
+            "Churn: share of public tiers that change",
+            changed / sampled,
+            mode,
+            x=changed,
+            n=sampled,
+        ),
+        external_metric(
+            "churn.touching_134", "Churn: changes into or out of {1, 3, 4}", touching, mode
+        ),
     ]
 
 
@@ -146,8 +195,14 @@ def _teacher_precisions(directory: Path, mode: str) -> dict[str, Metric]:
     return {m.key: m for m in teacher_precision(rows, MetricContext(mode=mode))}
 
 
-def teacher_metrics(directory: Path, mode: str, *, expected_sha: Path | None = None,
-                    previous: Path | None = None, noise: Path | None = None) -> list[Metric]:
+def teacher_metrics(
+    directory: Path,
+    mode: str,
+    *,
+    expected_sha: Path | None = None,
+    previous: Path | None = None,
+    noise: Path | None = None,
+) -> list[Metric]:
     """Metrics from a `bb-cli eval teacher` output directory
     (`teacher.json`, `teacher_labels.jsonl`, `teacher_items.jsonl`).
 
@@ -161,14 +216,22 @@ def teacher_metrics(directory: Path, mode: str, *, expected_sha: Path | None = N
         raise DataError(f"{directory}/teacher.json must be an object")
     out: list[Metric] = []
     if isinstance(info.get("misses"), int):
-        out.append(external_metric("teacher_replay.misses", "Teacher cassette misses",
-                                   info["misses"], mode))
+        out.append(
+            external_metric(
+                "teacher_replay.misses", "Teacher cassette misses", info["misses"], mode
+            )
+        )
     labels = directory / "teacher_labels.jsonl"
     if expected_sha is not None and expected_sha.exists() and labels.exists():
         wanted = expected_sha.read_text(encoding="utf-8").split()[0].lower()
-        out.append(external_metric("teacher_replay.labels_identical",
-                                   "Teacher replay output identical to the committed labels",
-                                   1.0 if sha256_file(labels) == wanted else 0.0, mode))
+        out.append(
+            external_metric(
+                "teacher_replay.labels_identical",
+                "Teacher replay output identical to the committed labels",
+                1.0 if sha256_file(labels) == wanted else 0.0,
+                mode,
+            )
+        )
     out.extend(loop_file_metrics({"teacher": info}, MetricContext(mode=mode)))
     now = _teacher_precisions(directory, mode)
     out.extend(now.values())
@@ -190,12 +253,22 @@ def teacher_metrics(directory: Path, mode: str, *, expected_sha: Path | None = N
                 excess = (a - b) - float(spread.get(stage, 0.0))
                 worst = excess if worst is None else max(worst, excess)
         if worst is not None:
-            out.append(external_metric("teacher_gate.precision_drop_beyond_noise",
-                                       "Largest drop in teacher precision beyond the noise spread",
-                                       worst, mode))
-        out.append(external_metric("teacher_gate.max_language_drop",
-                                   "Largest per-language drop in teacher precision",
-                                   worst_lang or 0.0, mode))
+            out.append(
+                external_metric(
+                    "teacher_gate.precision_drop_beyond_noise",
+                    "Largest drop in teacher precision beyond the noise spread",
+                    worst,
+                    mode,
+                )
+            )
+        out.append(
+            external_metric(
+                "teacher_gate.max_language_drop",
+                "Largest per-language drop in teacher precision",
+                worst_lang or 0.0,
+                mode,
+            )
+        )
     return out
 
 
@@ -238,9 +311,15 @@ def load_baseline(path: Path, ref_dir: Path | None, draws: int) -> Baseline:
     return baseline_from_file(path)
 
 
-def analyse(run_dir: Path, *, ref_dir: Path | None = None, baseline: Path | None = None,
-            draws: int = C.DEFAULT_BOOTSTRAP_DRAWS, open_test: bool = False,
-            purpose: str = "report") -> Analysis:
+def analyse(
+    run_dir: Path,
+    *,
+    ref_dir: Path | None = None,
+    baseline: Path | None = None,
+    draws: int = C.DEFAULT_BOOTSTRAP_DRAWS,
+    open_test: bool = False,
+    purpose: str = "report",
+) -> Analysis:
     """Loads a run and its reference snapshot, computes the metrics and, with
     a baseline, the comparison. A run that touched the test split is logged
     in `TEST_RUNS.md`."""
@@ -253,45 +332,70 @@ def analyse(run_dir: Path, *, ref_dir: Path | None = None, baseline: Path | None
     if baseline is not None:
         analysis.baseline = load_baseline(baseline, ref_dir, draws)
         reviewed = {k: b.tier for k, b in ref.gated_bands().items()}
-        sealed = set() if open_test else \
-            {k for k, b in ref.gated_bands().items() if b.split == "test"}
+        sealed = (
+            set() if open_test else {k for k, b in ref.gated_bands().items() if b.split == "test"}
+        )
         analysis.comparison = compare(run, doc, analysis.baseline, reviewed, sealed)
     return analysis
 
 
-def run_gate(analysis: Analysis, gate: str, *, gates_file: Path | None = None,
-             extra: list[Metric] | None = None, test: Analysis | None = None,
-             test_base: Analysis | None = None, strict: bool = False,
-             require_reviewed: bool = False, waived: frozenset[str] = frozenset()) -> GateResult:
+def run_gate(
+    analysis: Analysis,
+    gate: str,
+    *,
+    gates_file: Path | None = None,
+    extra: list[Metric] | None = None,
+    test: Analysis | None = None,
+    test_base: Analysis | None = None,
+    strict: bool = False,
+    require_reviewed: bool = False,
+    waived: frozenset[str] = frozenset(),
+) -> GateResult:
     """Evaluates a gate over the analysis and stores the result on it."""
     new: dict[str, Metric] = dict(analysis.doc.metrics)
     if analysis.comparison is not None:
         new.update({m.key: m for m in analysis.comparison.metrics})
     new["reference.errors"] = external_metric(
-        "reference.errors", "Reference validation errors", len(analysis.ref.errors),
-        analysis.doc.mode)
+        "reference.errors",
+        "Reference validation errors",
+        len(analysis.ref.errors),
+        analysis.doc.mode,
+    )
     for metric in extra or []:
         new[metric.key] = metric
     base = analysis.baseline.doc.metrics if analysis.baseline and analysis.baseline.doc else None
     inputs = GateInputs(
-        mode=analysis.doc.mode, new=new, base=base,
+        mode=analysis.doc.mode,
+        new=new,
+        base=base,
         test_new=test.doc.metrics if test else None,
         test_base=test_base.doc.metrics if test_base else None,
-        stage=analysis.run.meta.candidate_stage, strict=strict,
-        require_reviewed=require_reviewed, waived=waived)
+        stage=analysis.run.meta.candidate_stage,
+        strict=strict,
+        require_reviewed=require_reviewed,
+        waived=waived,
+    )
     analysis.gate = evaluate_gate(gate, load_gates(gates_file), inputs)
     return analysis.gate
 
 
-def write_outputs(analysis: Analysis, *, reports_dir: Path | None = None,
-                  aggregate_only: bool = False) -> list[Path]:
+def write_outputs(
+    analysis: Analysis, *, reports_dir: Path | None = None, aggregate_only: bool = False
+) -> list[Path]:
     """Writes `metrics.json`, `report.md` and, after a gate, `gate.json` into
     the run directory, and copies them to `<reports_dir>/<run_id>/`."""
     run_dir = analysis.run.path
     files = [run_dir / METRICS_FILE, run_dir / REPORT_FILE]
     write_json(files[0], analysis.doc.to_json())
-    write_text(files[1], render_report(analysis.doc, comparison=analysis.comparison,
-                                       gate=analysis.gate, aggregate_only=aggregate_only))
+    write_text(
+        files[1],
+        render_report(
+            analysis.doc,
+            comparison=analysis.comparison,
+            gate=analysis.gate,
+            aggregate_only=aggregate_only,
+        ),
+    )
     if analysis.gate is not None:
         payload = analysis.gate.to_json()
         if analysis.comparison is not None:
@@ -313,24 +417,38 @@ def write_outputs(analysis: Analysis, *, reports_dir: Path | None = None,
 # ---------------------------------------------------------------------------
 
 
-def run_and_gate(cli: BbCli, *, ref: str, split: str, models: str = "active",
-                 provider: str = "cpu-int8", stages: str = "all", candidate: str | None = None,
-                 ref_dir: Path | None = None, baseline: Path | None = None,
-                 gate: str | None = None, reports_dir: Path | None = None,
-                 draws: int = C.DEFAULT_BOOTSTRAP_DRAWS, strict: bool = False) -> Analysis:
+def run_and_gate(
+    cli: BbCli,
+    *,
+    ref: str,
+    split: str,
+    models: str = "active",
+    provider: str = "cpu-int8",
+    stages: str = "all",
+    candidate: str | None = None,
+    ref_dir: Path | None = None,
+    baseline: Path | None = None,
+    gate: str | None = None,
+    reports_dir: Path | None = None,
+    draws: int = C.DEFAULT_BOOTSTRAP_DRAWS,
+    strict: bool = False,
+) -> Analysis:
     """`bb-cli eval run`, pin check, metrics, report and (optionally) a gate."""
     snapshot_dir = ref_dir or eval_root() / "reference" / ref
     load_reference(snapshot_dir)  # refuse to spend a run on an invalid snapshot
-    run_dir = cli.eval_run(ref=ref, split=split, models=models, provider=provider, stages=stages,
-                           candidate=candidate)
-    analysis = analyse(run_dir, ref_dir=snapshot_dir, baseline=baseline, draws=draws,
-                       purpose=gate or "run")
+    run_dir = cli.eval_run(
+        ref=ref, split=split, models=models, provider=provider, stages=stages, candidate=candidate
+    )
+    analysis = analyse(
+        run_dir, ref_dir=snapshot_dir, baseline=baseline, draws=draws, purpose=gate or "run"
+    )
     pinned = None
     if models != "active":
         loaded = read_json(Path(models))
         pinned = loaded if isinstance(loaded, dict) else None
-    problems = verify_pins(analysis.run, models=pinned, candidate=candidate, provider=provider,
-                           reference=ref)
+    problems = verify_pins(
+        analysis.run, models=pinned, candidate=candidate, provider=provider, reference=ref
+    )
     analysis.doc.warnings.extend(f"pin check: {p}" for p in problems)
     if gate is not None:
         result = run_gate(analysis, gate, strict=strict)
@@ -338,17 +456,35 @@ def run_and_gate(cli: BbCli, *, ref: str, split: str, models: str = "active",
             result.outcome = "fail"
             result.notes.extend(f"pin check failed: {p}" for p in problems)
     write_outputs(analysis, reports_dir=reports_dir)
-    write_json(analysis.run.path / "orchestration.json", {
-        "calls": [{"argv": c.argv, "profile": c.profile, "returncode": c.returncode,
-                   "duration_s": round(c.duration_s, 3), "output": c.output} for c in cli.calls],
-        "pin_problems": problems,
-    })
+    write_json(
+        analysis.run.path / "orchestration.json",
+        {
+            "calls": [
+                {
+                    "argv": c.argv,
+                    "profile": c.profile,
+                    "returncode": c.returncode,
+                    "duration_s": round(c.duration_s, 3),
+                    "output": c.output,
+                }
+                for c in cli.calls
+            ],
+            "pin_problems": problems,
+        },
+    )
     return analysis
 
 
-def promotion(cli: BbCli, *, ref: str, candidate: str, provider: str = "gpu-fp32",
-              ref_dir: Path | None = None, reports_dir: Path | None = None,
-              draws: int = C.DEFAULT_BOOTSTRAP_DRAWS) -> Analysis:
+def promotion(
+    cli: BbCli,
+    *,
+    ref: str,
+    candidate: str,
+    provider: str = "gpu-fp32",
+    ref_dir: Path | None = None,
+    reports_dir: Path | None = None,
+    draws: int = C.DEFAULT_BOOTSTRAP_DRAWS,
+) -> Analysis:
     """The promotion gate P1–P6 for one candidate against the active models.
 
     Order: active and candidate on validation (P1, P3), candidate on train
@@ -365,8 +501,9 @@ def promotion(cli: BbCli, *, ref: str, candidate: str, provider: str = "gpu-fp32
     cand_val = cli.eval_run(split="val", candidate=candidate, **common)
     cand_train = cli.eval_run(split="train", candidate=candidate, **common)
 
-    analysis = analyse(cand_val, ref_dir=snapshot_dir, baseline=active_val, draws=draws,
-                       purpose="promotion")
+    analysis = analyse(
+        cand_val, ref_dir=snapshot_dir, baseline=active_val, draws=draws, purpose="promotion"
+    )
     mode = analysis.doc.mode
     extra: list[Metric] = []
     train_doc = analyse(cand_train, ref_dir=snapshot_dir, draws=draws, purpose="promotion").doc
@@ -380,10 +517,18 @@ def promotion(cli: BbCli, *, ref: str, candidate: str, provider: str = "gpu-fp32
     # because a failed `bb-cli` call raises.
     result = run_gate(analysis, "promotion", extra=extra)
     if result.outcome == "p6_pending":
-        test_base = analyse(cli.eval_run(split="test", **common), ref_dir=snapshot_dir,
-                            draws=draws, purpose="promotion P6 (active)")
-        test_new = analyse(cli.eval_run(split="test", candidate=candidate, **common),
-                           ref_dir=snapshot_dir, draws=draws, purpose="promotion P6 (candidate)")
+        test_base = analyse(
+            cli.eval_run(split="test", **common),
+            ref_dir=snapshot_dir,
+            draws=draws,
+            purpose="promotion P6 (active)",
+        )
+        test_new = analyse(
+            cli.eval_run(split="test", candidate=candidate, **common),
+            ref_dir=snapshot_dir,
+            draws=draws,
+            purpose="promotion P6 (candidate)",
+        )
         run_gate(analysis, "promotion", extra=extra, test=test_new, test_base=test_base)
     write_outputs(analysis, reports_dir=reports_dir)
     return analysis

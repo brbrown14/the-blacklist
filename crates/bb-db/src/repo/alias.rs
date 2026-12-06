@@ -8,7 +8,14 @@ use uuid::Uuid;
 use crate::{Conn, DbResultExt};
 
 /// Alias kinds, strongest first.
-pub const ALIAS_KINDS: &[&str] = &["primary", "legal_name", "former_name", "alias", "transliteration", "abbreviation"];
+pub const ALIAS_KINDS: &[&str] = &[
+    "primary",
+    "legal_name",
+    "former_name",
+    "alias",
+    "transliteration",
+    "abbreviation",
+];
 
 /// One row of `entity_alias`.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]

@@ -105,7 +105,10 @@ fn is_combining(c: char) -> bool {
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
-        if let Some(r) = cyrillic(c).or_else(|| greek(c)).or_else(|| latin_special(c)) {
+        if let Some(r) = cyrillic(c)
+            .or_else(|| greek(c))
+            .or_else(|| latin_special(c))
+        {
             out.push_str(r);
             continue;
         }

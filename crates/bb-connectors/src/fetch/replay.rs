@@ -54,7 +54,10 @@ impl ReplayStore {
     fn paths(&self, connector: &str, url: &str) -> (PathBuf, PathBuf) {
         let stem = fixture_stem("GET", url);
         let base = self.dir.join(connector);
-        (base.join(format!("{stem}.meta.json")), base.join(format!("{stem}.body")))
+        (
+            base.join(format!("{stem}.meta.json")),
+            base.join(format!("{stem}.body")),
+        )
     }
 
     /// Loads the fixture for a request, or `None` when there is none.
@@ -63,14 +66,24 @@ impl ReplayStore {
         let meta_bytes = match tokio::fs::read(&meta_path).await {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(Error::upstream_fatal("replay", format!("{}: {e}", meta_path.display()))),
+            Err(e) => {
+                return Err(Error::upstream_fatal(
+                    "replay",
+                    format!("{}: {e}", meta_path.display()),
+                ))
+            }
         };
         let meta: FixtureMeta = serde_json::from_slice(&meta_bytes)
             .map_err(|e| Error::Invalid(format!("fixture {}: {e}", meta_path.display())))?;
         let body = match tokio::fs::read(&body_path).await {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(Error::upstream_fatal("replay", format!("{}: {e}", body_path.display()))),
+            Err(e) => {
+                return Err(Error::upstream_fatal(
+                    "replay",
+                    format!("{}: {e}", body_path.display()),
+                ))
+            }
         };
         Ok(Some((meta, body)))
     }
@@ -112,14 +125,25 @@ mod tests {
     async fn save_then_load() {
         let dir = std::env::temp_dir().join(format!("bb-replay-{}", uuid::Uuid::now_v7()));
         let store = ReplayStore::new(&dir);
-        assert!(store.load("generic_html", "https://example.com/a").await.unwrap().is_none());
+        assert!(store
+            .load("generic_html", "https://example.com/a")
+            .await
+            .unwrap()
+            .is_none());
         let meta = FixtureMeta {
             url: "https://example.com/a".into(),
             status: 200,
             headers: BTreeMap::from([("content-type".to_owned(), "text/html".to_owned())]),
         };
-        store.save("generic_html", &meta, b"<html></html>").await.unwrap();
-        let (got, body) = store.load("generic_html", "https://example.com/a").await.unwrap().unwrap();
+        store
+            .save("generic_html", &meta, b"<html></html>")
+            .await
+            .unwrap();
+        let (got, body) = store
+            .load("generic_html", "https://example.com/a")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(got, meta);
         assert_eq!(body, b"<html></html>");
         std::fs::remove_dir_all(&dir).ok();

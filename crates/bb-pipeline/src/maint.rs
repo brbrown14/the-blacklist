@@ -57,7 +57,12 @@ fn uuid_args(p: &MaintPayload, key: &str) -> Vec<Uuid> {
     p.args
         .get(key)
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).filter_map(|s| Uuid::parse_str(s).ok()).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter_map(|s| Uuid::parse_str(s).ok())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -72,7 +77,14 @@ pub async fn alias_automaton(env: &Env) -> Result<BuildReport> {
     state::bump_generation(env).await?;
     let report = state::rebuild_gazetteer(env).await?;
     let mut conn = bb_db::acquire(&env.pool).await?;
-    queue::enqueue_singleton(&mut conn, queues::MAINT, kind::MAINT_MENTION_BACKFILL, json!({ "v": 1 }), priority::BACKFILL_MAX).await?;
+    queue::enqueue_singleton(
+        &mut conn,
+        queues::MAINT,
+        kind::MAINT_MENTION_BACKFILL,
+        json!({ "v": 1 }),
+        priority::BACKFILL_MAX,
+    )
+    .await?;
     Ok(report)
 }
 
@@ -97,14 +109,20 @@ pub struct BackfillReport {
 /// word: those match too much text and are only accepted with context that
 /// new documents bring anyway.
 fn searchable(row: &GazetteerRow) -> bool {
-    crate::mention::include_alias(&row.alias_norm) && !(row.ambiguous && !row.alias_norm.contains(' '))
+    crate::mention::include_alias(&row.alias_norm)
+        && (!row.ambiguous || row.alias_norm.contains(' '))
 }
 
-async fn docs_for_aliases(env: &Env, rows: &[GazetteerRow], docs: &mut BTreeSet<DocId>) -> Result<usize> {
+async fn docs_for_aliases(
+    env: &Env,
+    rows: &[GazetteerRow],
+    docs: &mut BTreeSet<DocId>,
+) -> Result<usize> {
     let mut conn = bb_db::acquire(&env.pool).await?;
     let mut n = 0usize;
     for r in rows.iter().filter(|r| searchable(r)) {
-        for (_, doc) in repo::chunks_matching_phrase(&mut conn, &r.alias_norm, PHRASE_LIMIT).await? {
+        for (_, doc) in repo::chunks_matching_phrase(&mut conn, &r.alias_norm, PHRASE_LIMIT).await?
+        {
             docs.insert(doc);
         }
         n += 1;
@@ -112,7 +130,12 @@ async fn docs_for_aliases(env: &Env, rows: &[GazetteerRow], docs: &mut BTreeSet<
     Ok(n)
 }
 
-async fn retag_docs(env: &Env, ctx: &JobCtx, docs: &BTreeSet<DocId>, report: &mut BackfillReport) -> Result<()> {
+async fn retag_docs(
+    env: &Env,
+    ctx: &JobCtx,
+    docs: &BTreeSet<DocId>,
+    report: &mut BackfillReport,
+) -> Result<()> {
     for (i, doc) in docs.iter().enumerate() {
         if ctx.shutting_down() {
             return Err(Error::upstream("worker", "shutting down"));
@@ -133,14 +156,25 @@ async fn retag_docs(env: &Env, ctx: &JobCtx, docs: &BTreeSet<DocId>, report: &mu
 /// document (`bb-cli pipeline retag --all`). Without arguments: find old
 /// chunks that contain aliases added since the last run.
 #[allow(clippy::too_many_lines)]
-pub async fn mention_backfill(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<BackfillReport> {
+pub async fn mention_backfill(
+    env: &Env,
+    ctx: &JobCtx,
+    payload: &MaintPayload,
+) -> Result<BackfillReport> {
     let mut report = BackfillReport::default();
     let entity_ids = uuid_args(payload, "entity_ids");
     let doc_ids = uuid_args(payload, "doc_ids");
-    let all = payload.args.get("all").and_then(Value::as_bool).unwrap_or(false);
+    let all = payload
+        .args
+        .get("all")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     if all {
-        let mut cursor: Option<DocId> = payload.str_arg("cursor").and_then(|s| Uuid::parse_str(s).ok()).map(DocId);
+        let mut cursor: Option<DocId> = payload
+            .str_arg("cursor")
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .map(DocId);
         let mut exhausted = false;
         'walk: while report.docs < RETAG_DOCS_PER_JOB {
             let page = {
@@ -209,7 +243,9 @@ pub async fn mention_backfill(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -
         .and_then(|v| v.as_str().and_then(|s| Uuid::parse_str(s).ok()));
     let Some(mut after) = watermark else {
         // First run: documents so far were tagged with the full gazetteer.
-        let newest = repo::max_alias_id(&mut conn).await?.unwrap_or_else(Uuid::nil);
+        let newest = repo::max_alias_id(&mut conn)
+            .await?
+            .unwrap_or_else(Uuid::nil);
         settings::set_state(&mut conn, KV_MENTION_WATERMARK, &json!(newest)).await?;
         return Ok(report);
     };
@@ -221,7 +257,9 @@ pub async fn mention_backfill(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -
             let mut conn = bb_db::acquire(&env.pool).await?;
             repo::gazetteer_page(&mut conn, after, 500).await?
         };
-        let Some(last) = rows.last().map(|r| r.id) else { break };
+        let Some(last) = rows.last().map(|r| r.id) else {
+            break;
+        };
         let mut docs: BTreeSet<DocId> = BTreeSet::new();
         docs_for_aliases(env, &rows, &mut docs).await?;
         report.aliases += rows.len();
@@ -261,8 +299,10 @@ pub struct SweepReport {
 pub async fn reembed_stamp(env: &Env) -> Result<Option<String>> {
     let mut conn = bb_db::acquire(&env.pool).await?;
     let v = settings::get_state(&mut conn, KV_REEMBED).await?;
-    Ok(v.filter(|v| v.get("active").and_then(Value::as_bool) == Some(true))
-        .and_then(|v| v.get("stamp").and_then(Value::as_str).map(str::to_owned)))
+    Ok(
+        v.filter(|v| v.get("active").and_then(Value::as_bool) == Some(true))
+            .and_then(|v| v.get("stamp").and_then(Value::as_str).map(str::to_owned)),
+    )
 }
 
 /// `maint.embed_backfill`: enqueue jobs for pending chunks without one (up
@@ -284,7 +324,8 @@ pub async fn embed_backfill(env: &Env, ctx: &JobCtx) -> Result<SweepReport> {
     let mut looked = 0i64;
     while looked < DEFERRED_PER_RUN && !ctx.shutting_down() {
         let page = 10_000i64;
-        let (promoted, last, seen) = repo::promote_deferred(&mut conn, filter, cursor, page).await?;
+        let (promoted, last, seen) =
+            repo::promote_deferred(&mut conn, filter, cursor, page).await?;
         report.promoted += promoted;
         looked += seen;
         match last {
@@ -299,20 +340,33 @@ pub async fn embed_backfill(env: &Env, ctx: &JobCtx) -> Result<SweepReport> {
     settings::set_state(&mut conn, KV_DEFERRED_CURSOR, &json!(cursor)).await?;
 
     report.ready_jobs = queue::count_ready(&mut conn, kind::CHUNK_EMBED).await?;
-    let mut room = usize::try_from((i64::from(cfg.max_ready_jobs) - report.ready_jobs).max(0)).unwrap_or(0);
+    let mut room =
+        usize::try_from((i64::from(cfg.max_ready_jobs) - report.ready_jobs).max(0)).unwrap_or(0);
     if room > 0 {
-        let rows = repo::pending_without_job(&mut conn, i64::try_from(room * batch).unwrap_or(i64::MAX)).await?;
+        let rows =
+            repo::pending_without_job(&mut conn, i64::try_from(room * batch).unwrap_or(i64::MAX))
+                .await?;
         for part in rows.chunks(batch) {
             let prio = part
                 .iter()
                 .map(|r| {
-                    let rep = r.reputation.parse::<ReputationTier>().unwrap_or(ReputationTier::Unknown);
+                    let rep = r
+                        .reputation
+                        .parse::<ReputationTier>()
+                        .unwrap_or(ReputationTier::Unknown);
                     embed_priority(false, r.lexicon_hits, rep, false, r.in_scope_mention)
                 })
                 .max()
                 .unwrap_or(priority::BACKFILL_MIN);
-            let job = ChunkEmbed { v: 1, chunk_ids: part.iter().map(|r| ChunkId(r.id)).collect(), target: EmbedTarget::Current };
-            if queue::enqueue(&mut conn, &job, EnqueueOpts::priority(prio)).await?.is_some() {
+            let job = ChunkEmbed {
+                v: 1,
+                chunk_ids: part.iter().map(|r| ChunkId(r.id)).collect(),
+                target: EmbedTarget::Current,
+            };
+            if queue::enqueue(&mut conn, &job, EnqueueOpts::priority(prio))
+                .await?
+                .is_some()
+            {
                 report.enqueued_jobs += 1;
                 report.enqueued_chunks += part.len();
                 room = room.saturating_sub(1);
@@ -322,24 +376,54 @@ pub async fn embed_backfill(env: &Env, ctx: &JobCtx) -> Result<SweepReport> {
 
     // A running re-embed fills what room is left.
     let reembed = settings::get_state(&mut conn, KV_REEMBED).await?;
-    let active = reembed.as_ref().and_then(|v| v.get("active")).and_then(Value::as_bool) == Some(true);
+    let active = reembed
+        .as_ref()
+        .and_then(|v| v.get("active"))
+        .and_then(Value::as_bool)
+        == Some(true);
     if active {
         let stamp = env.embedder.model_stamp().to_owned();
-        let wanted = reembed.as_ref().and_then(|v| v.get("stamp")).and_then(Value::as_str).unwrap_or("");
+        let wanted = reembed
+            .as_ref()
+            .and_then(|v| v.get("stamp"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
         if wanted != stamp {
             tracing::warn!(wanted, serving = %stamp, "re-embed is waiting: the embedding server does not serve the target model");
         } else if room > 0 {
-            let ids = repo::reembed_candidates(&mut conn, &stamp, i64::try_from(room * batch).unwrap_or(i64::MAX)).await?;
+            let ids = repo::reembed_candidates(
+                &mut conn,
+                &stamp,
+                i64::try_from(room * batch).unwrap_or(i64::MAX),
+            )
+            .await?;
             if ids.is_empty() {
-                let live = queue::count_ready(&mut conn, kind::CHUNK_EMBED).await? + queue::count_running(&mut conn, queues::EMBED).await?;
+                let live = queue::count_ready(&mut conn, kind::CHUNK_EMBED).await?
+                    + queue::count_running(&mut conn, queues::EMBED).await?;
                 if live == 0 {
-                    settings::set_state(&mut conn, KV_REEMBED, &json!({ "active": false, "stamp": stamp, "completed": true })).await?;
+                    settings::set_state(
+                        &mut conn,
+                        KV_REEMBED,
+                        &json!({ "active": false, "stamp": stamp, "completed": true }),
+                    )
+                    .await?;
                     tracing::info!(stamp = %stamp, "re-embed complete: every embedded chunk has a vector in embedding_next; swap the columns per the runbook");
                 }
             }
             for part in ids.chunks(batch) {
-                let job = ChunkEmbed { v: 1, chunk_ids: part.to_vec(), target: EmbedTarget::Next };
-                if queue::enqueue(&mut conn, &job, EnqueueOpts::priority(priority::VERSION_CHANGE)).await?.is_some() {
+                let job = ChunkEmbed {
+                    v: 1,
+                    chunk_ids: part.to_vec(),
+                    target: EmbedTarget::Next,
+                };
+                if queue::enqueue(
+                    &mut conn,
+                    &job,
+                    EnqueueOpts::priority(priority::VERSION_CHANGE),
+                )
+                .await?
+                .is_some()
+                {
                     report.reembed_jobs += 1;
                 }
             }
@@ -354,7 +438,11 @@ pub async fn embed_backfill(env: &Env, ctx: &JobCtx) -> Result<SweepReport> {
     if !filter && env.cfg.pipeline.embed.filter == bb_core::config::EmbedFilter::Auto {
         let estimate = repo::chunk_count_estimate(&mut conn).await?;
         if estimate >= VOLUME_WARNING_CHUNKS {
-            tracing::warn!(chunks = estimate, threshold = cfg.filter_threshold, "chunk volume is close to the embed filter threshold");
+            tracing::warn!(
+                chunks = estimate,
+                threshold = cfg.filter_threshold,
+                "chunk volume is close to the embed filter threshold"
+            );
         }
     }
     Ok(report)
@@ -380,21 +468,38 @@ pub struct RecountReport {
 /// `maint.lexicon_recount`: when `lexicon_version` changed since the last
 /// run, recount the chunks that contain a changed term (found through the
 /// `tsv` index). Argument `force: true` recounts for every term.
-pub async fn lexicon_recount(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<RecountReport> {
+pub async fn lexicon_recount(
+    env: &Env,
+    ctx: &JobCtx,
+    payload: &MaintPayload,
+) -> Result<RecountReport> {
     let started = ctx.clock.now();
-    let force = payload.args.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let force = payload
+        .args
+        .get("force")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut conn = bb_db::acquire(&env.pool).await?;
     let version = settings::lexicon_version(&mut conn).await?;
-    let mut report = RecountReport { version, ..RecountReport::default() };
+    let mut report = RecountReport {
+        version,
+        ..RecountReport::default()
+    };
     let last = settings::get_state(&mut conn, KV_LEXICON_RECOUNT).await?;
-    let last_version = last.as_ref().and_then(|v| v.get("version")).and_then(Value::as_i64);
+    let last_version = last
+        .as_ref()
+        .and_then(|v| v.get("version"))
+        .and_then(Value::as_i64);
     if !force && last_version == Some(i64::from(version)) {
         return Ok(report);
     }
     let since: Option<OffsetDateTime> = if force {
         None
     } else {
-        last.as_ref().and_then(|v| v.get("at")).and_then(Value::as_i64).and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
+        last.as_ref()
+            .and_then(|v| v.get("at"))
+            .and_then(Value::as_i64)
+            .and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
     };
     let terms = lexicon_repo::terms_changed_since(&mut conn, since).await?;
     report.terms = terms.len();
@@ -420,7 +525,12 @@ pub async fn lexicon_recount(env: &Env, ctx: &JobCtx, payload: &MaintPayload) ->
         }
     }
     let mut conn = bb_db::acquire(&env.pool).await?;
-    settings::set_state(&mut conn, KV_LEXICON_RECOUNT, &json!({ "version": version, "at": started.unix_timestamp() })).await?;
+    settings::set_state(
+        &mut conn,
+        KV_LEXICON_RECOUNT,
+        &json!({ "version": version, "at": started.unix_timestamp() }),
+    )
+    .await?;
     Ok(report)
 }
 
@@ -467,7 +577,9 @@ pub async fn boilerplate(env: &Env, ctx: &JobCtx) -> Result<BoilerplateReport> {
             let mut conn = bb_db::acquire(&env.pool).await?;
             repo::boilerplate_domains(&mut conn, BOILERPLATE_MIN_DOCS, &after, 100).await?
         };
-        let Some(last) = domains.last().cloned() else { break };
+        let Some(last) = domains.last().cloned() else {
+            break;
+        };
         for domain in domains {
             if ctx.shutting_down() {
                 return Ok(report);
@@ -479,12 +591,19 @@ pub async fn boilerplate(env: &Env, ctx: &JobCtx) -> Result<BoilerplateReport> {
             let mut counts: HashMap<Vec<u8>, usize> = HashMap::new();
             let mut html_docs = 0usize;
             for (doc_id, url) in docs {
-                let bytes = match env.buckets.derived.get(&ParsedText::object_key(doc_id)).await {
+                let bytes = match env
+                    .buckets
+                    .derived
+                    .get(&ParsedText::object_key(doc_id))
+                    .await
+                {
                     Ok(b) => b,
                     Err(Error::NotFound(_)) => continue,
                     Err(e) => return Err(e),
                 };
-                let Ok(parsed) = ParsedText::decode(&bytes) else { continue };
+                let Ok(parsed) = ParsedText::decode(&bytes) else {
+                    continue;
+                };
                 if !parsed.blocks.iter().any(|b| b.kind == BlockKind::RawHtml) {
                     continue;
                 }

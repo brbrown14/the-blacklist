@@ -82,7 +82,9 @@ impl ContactKey {
         let cipher = XChaCha20Poly1305::new(Key::from_slice(&self.0));
         let plain = cipher
             .decrypt(XNonce::from_slice(nonce), ciphertext)
-            .map_err(|_| Error::invalid("contact blob could not be decrypted (wrong key or corrupt data)"))?;
+            .map_err(|_| {
+                Error::invalid("contact blob could not be decrypted (wrong key or corrupt data)")
+            })?;
         String::from_utf8(plain).map_err(|_| Error::invalid("contact blob is not UTF-8"))
     }
 }

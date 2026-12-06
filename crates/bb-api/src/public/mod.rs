@@ -68,19 +68,25 @@ impl PublicState {
     pub fn new(app: AppState) -> Self {
         let api = &app.cfg.api;
         let secrets = &app.cfg.secrets;
-        let state = Self {
+
+        Self {
             cache: Arc::new(cache::ResponseCache::new(api)),
-            search_hits: Cache::builder().max_capacity(10_000).time_to_live(Duration::from_secs(30)).build(),
+            search_hits: Cache::builder()
+                .max_capacity(10_000)
+                .time_to_live(Duration::from_secs(30))
+                .build(),
             limits: Arc::new(ratelimit::Limits::from_config(&api.rate)),
-            challenge: Arc::new(challenge::PowChallenge::new(api, &secrets.challenge_hmac_key)),
+            challenge: Arc::new(challenge::PowChallenge::new(
+                api,
+                &secrets.challenge_hmac_key,
+            )),
             cursors: Arc::new(cursor::CursorSigner::from_secret(&secrets.cursor_key)),
             salt: Arc::new(identity::DailySalt::from_secret(&secrets.client_hash_key)),
             demand: Arc::new(demand::DemandCounter::new()),
             contact_key: Arc::new(ContactKey::from_secret(&secrets.contact_enc_key)),
             shell: Arc::new(seo::load_shell(&api.web_shell_dir)),
             app: app.clone(),
-        };
-        state
+        }
     }
 
     /// Absolute origin of the public site.
@@ -99,7 +105,10 @@ pub fn router(state: PublicState) -> Router {
         .route("/bands/{id}/evidence", get(bands::evidence))
         .route("/bands/{id}/graph", get(graph::graph))
         .route("/bands/{id}/history", get(bands::history))
-        .route("/bands/{id}/request-analysis", post(forms::request_analysis))
+        .route(
+            "/bands/{id}/request-analysis",
+            post(forms::request_analysis),
+        )
         .route("/disputes", post(forms::create_dispute))
         .route("/disputes/{public_ref}", get(forms::dispute_status))
         .route("/tips", post(forms::create_tip))
@@ -129,7 +138,12 @@ pub fn spawn_background(state: &PublicState) {
     let s = state.clone();
     tokio::spawn(async move {
         loop {
-            match bb_db::queue::Listener::connect(&s.app.public_pool, &[bb_db::channels::PUBLIC_INVALIDATE]).await {
+            match bb_db::queue::Listener::connect(
+                &s.app.public_pool,
+                &[bb_db::channels::PUBLIC_INVALIDATE],
+            )
+            .await
+            {
                 Ok(mut listener) => {
                     // Notifications sent while disconnected are lost.
                     s.cache.invalidate_all();

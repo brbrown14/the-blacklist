@@ -110,7 +110,10 @@ export function yearOf(value: string | null | undefined): number | null {
 }
 
 /** Whole days from `timestamp` to `now` (negative if in the future); null if unparseable. */
-export function daysSince(timestamp: string | null | undefined, now: Date = new Date()): number | null {
+export function daysSince(
+  timestamp: string | null | undefined,
+  now: Date = new Date(),
+): number | null {
   if (!timestamp) return null;
   const ms = Date.parse(timestamp);
   if (Number.isNaN(ms)) return null;

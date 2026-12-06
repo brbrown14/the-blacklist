@@ -78,7 +78,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Builds a problem from any parsed body, tolerating non-problem bodies. */
 export function toProblem(body: unknown, status: number, statusText: string): Problem {
   if (isRecord(body)) {
-    const title = typeof body["title"] === "string" ? body["title"] : statusText || "Request failed";
+    const title =
+      typeof body["title"] === "string" ? body["title"] : statusText || "Request failed";
     const problem: Problem = {
       ...(body as Partial<Problem>),
       type: typeof body["type"] === "string" ? body["type"] : "about:blank",

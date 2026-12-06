@@ -78,32 +78,64 @@ async fn wait_for_trainer(env: &Env, ctx: &JobCtx, stage: StageRole) -> Result<J
     let mut conn = bb_db::acquire(&env.pool).await?;
     let mode = queue::gpu_mode(&mut conn).await?;
     if mode.desired != GpuMode::Training || mode.actual != GpuMode::Training {
-        return Ok(JobOutcome::retry_after(Duration::from_secs(60), "the GPU is not in training mode"));
+        return Ok(JobOutcome::retry_after(
+            Duration::from_secs(60),
+            "the GPU is not in training mode",
+        ));
     }
-    let run = repo::open_train_run(&mut conn, ctx.job_id.0, stage, &run_params(env, stage), ctx.clock.now()).await?;
-    if matches!(run.status.as_str(), "requested" | "running") && !repo::set_training_note(&mut conn, &note_for(stage)).await? {
-        return Ok(JobOutcome::retry_after(Duration::from_secs(60), "the GPU left training mode"));
+    let run = repo::open_train_run(
+        &mut conn,
+        ctx.job_id.0,
+        stage,
+        &run_params(env, stage),
+        ctx.clock.now(),
+    )
+    .await?;
+    if matches!(run.status.as_str(), "requested" | "running")
+        && !repo::set_training_note(&mut conn, &note_for(stage)).await?
+    {
+        return Ok(JobOutcome::retry_after(
+            Duration::from_secs(60),
+            "the GPU left training mode",
+        ));
     }
     drop(conn);
-    let limit = time::Duration::minutes(i64::from(env.cfg.gpu.schedule.training_max_minutes) + GRACE_MINUTES);
+    let limit = time::Duration::minutes(
+        i64::from(env.cfg.gpu.schedule.training_max_minutes) + GRACE_MINUTES,
+    );
     tracing::info!(stage = %stage, run = %run.id, "waiting for the trainer");
 
     loop {
         let mut conn = bb_db::acquire(&env.pool).await?;
         let Some(current) = repo::get_train_run(&mut conn, run.id).await? else {
-            return Ok(JobOutcome::dead(format!("train_run {} disappeared", run.id)));
+            return Ok(JobOutcome::dead(format!(
+                "train_run {} disappeared",
+                run.id
+            )));
         };
         match current.status.as_str() {
             "succeeded" => {
                 let Some(version) = current.model_version.clone() else {
-                    return Ok(JobOutcome::dead("the trainer reported success without a model_version"));
+                    return Ok(JobOutcome::dead(
+                        "the trainer reported success without a model_version",
+                    ));
                 };
                 if models::get_by_version(&mut conn, &version).await?.is_none() {
-                    return Ok(JobOutcome::dead(format!("the trainer reported {version} but did not register it")));
+                    return Ok(JobOutcome::dead(format!(
+                        "the trainer reported {version} but did not register it"
+                    )));
                 }
                 drop(conn);
                 let mut tx = bb_db::begin(&env.pool).await?;
-                queue::enqueue(&mut *tx, &ModelEvaluate { v: 1, model_version: version.clone() }, EnqueueOpts::default()).await?;
+                queue::enqueue(
+                    &mut tx,
+                    &ModelEvaluate {
+                        v: 1,
+                        model_version: version.clone(),
+                    },
+                    EnqueueOpts::default(),
+                )
+                .await?;
                 bb_db::commit(tx).await?;
                 metrics::counter!("bb_model_train_total", "stage" => stage.as_str(), "outcome" => "succeeded").increment(1);
                 tracing::info!(stage = %stage, version = %version, "candidate trained; evaluation enqueued");
@@ -124,16 +156,28 @@ async fn wait_for_trainer(env: &Env, ctx: &JobCtx, stage: StageRole) -> Result<J
             _ => {
                 let now = ctx.clock.now();
                 if now - current.requested_at > limit {
-                    repo::close_train_run(&mut conn, run.id, "failed", Some("timed out waiting for the trainer"), now).await?;
+                    repo::close_train_run(
+                        &mut conn,
+                        run.id,
+                        "failed",
+                        Some("timed out waiting for the trainer"),
+                        now,
+                    )
+                    .await?;
                     metrics::counter!("bb_model_train_total", "stage" => stage.as_str(), "outcome" => "timeout").increment(1);
-                    return Ok(JobOutcome::dead(format!("trainer for {stage} did not finish in time")));
+                    return Ok(JobOutcome::dead(format!(
+                        "trainer for {stage} did not finish in time"
+                    )));
                 }
             }
         }
         drop(conn);
         if ctx.shutting_down() {
             // The run stays open; the next attempt (same job ID, same run) resumes waiting.
-            return Ok(JobOutcome::retry_after(Duration::from_secs(30), "worker shutting down while the trainer runs"));
+            return Ok(JobOutcome::retry_after(
+                Duration::from_secs(30),
+                "worker shutting down while the trainer runs",
+            ));
         }
         tokio::time::sleep(POLL).await;
     }
@@ -149,7 +193,8 @@ pub async fn run(env: &Env, ctx: &JobCtx, stage: StageRole) -> JobOutcome {
         Err(e) => JobOutcome::from_error(&e),
     };
     // Keep the note while a resumed attempt will wait for the same run.
-    let resuming = matches!(&outcome, JobOutcome::Retry { reason, .. } if reason.contains("shutting down"));
+    let resuming =
+        matches!(&outcome, JobOutcome::Retry { reason, .. } if reason.contains("shutting down"));
     if !resuming {
         reset_note(env).await;
     }

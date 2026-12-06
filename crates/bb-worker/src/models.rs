@@ -63,18 +63,33 @@ pub async fn load(shared: &Arc<Shared>, target: Target) -> bb_core::Result<()> {
         after.provider = Some(Provider::Cpu);
     } else {
         // The card is ours only when inference is both wanted and confirmed.
-        let gpu_free = gpu_row.desired == GpuMode::Inference && gpu_row.actual == GpuMode::Inference;
+        let gpu_free =
+            gpu_row.desired == GpuMode::Inference && gpu_row.actual == GpuMode::Inference;
         let provider = match target {
             Target::ForceCpu => Provider::Cpu,
-            Target::Auto if gpu_free => resolve_provider(&cfg.chain, cfg.gpu.enabled, GpuMode::Inference),
+            Target::Auto if gpu_free => {
+                resolve_provider(&cfg.chain, cfg.gpu.enabled, GpuMode::Inference)
+            }
             Target::Auto => Provider::Cpu,
         };
-        let chain_arts: Vec<StageArtefact> = artefacts.iter().filter(|a| a.role != StageRole::Scorer).cloned().collect();
-        let wanted: BTreeMap<String, String> =
-            chain_arts.iter().map(|a| (a.role.as_str().to_owned(), a.version.clone())).collect();
+        let chain_arts: Vec<StageArtefact> = artefacts
+            .iter()
+            .filter(|a| a.role != StageRole::Scorer)
+            .cloned()
+            .collect();
+        let wanted: BTreeMap<String, String> = chain_arts
+            .iter()
+            .map(|a| (a.role.as_str().to_owned(), a.version.clone()))
+            .collect();
 
         if before.provider != Some(provider) || before.chain != wanted {
-            let models = load_chain(env.buckets.models.as_ref(), &chain_arts, provider, &cfg.chain).await;
+            let models = load_chain(
+                env.buckets.models.as_ref(),
+                &chain_arts,
+                provider,
+                &cfg.chain,
+            )
+            .await;
             let loaded = loaded_stages(&models);
             for (stage, version) in &before.chain {
                 if loaded.get(stage) != Some(version) {
@@ -85,7 +100,8 @@ pub async fn load(shared: &Arc<Shared>, target: Target) -> bb_core::Result<()> {
                 metrics::gauge!("bb_model_active_info", "stage" => stage.clone(), "version" => version.clone()).set(1.0);
             }
             if loaded.len() < wanted.len() {
-                metrics::counter!("bb_model_load_failed_total").increment((wanted.len() - loaded.len()) as u64);
+                metrics::counter!("bb_model_load_failed_total")
+                    .increment((wanted.len() - loaded.len()) as u64);
             }
             tracing::info!(provider = %provider, stages = ?loaded, extraction_ready = models.extraction_ready(), "chain loaded");
             let old = env.chain.current();
@@ -93,7 +109,11 @@ pub async fn load(shared: &Arc<Shared>, target: Target) -> bb_core::Result<()> {
             if before.provider == Some(Provider::Cuda) && provider == Provider::Cpu {
                 // Leaving the GPU: wait until running batches have let go of
                 // the CUDA sessions so the memory is really free.
-                wait_released(old, Duration::from_secs(cfg.queue.analysis.lease_secs.min(300))).await;
+                wait_released(
+                    old,
+                    Duration::from_secs(cfg.queue.analysis.lease_secs.min(300)),
+                )
+                .await;
             }
             after.provider = Some(provider);
             // Record what was wanted, not what loaded: a stage that failed
@@ -103,14 +123,15 @@ pub async fn load(shared: &Arc<Shared>, target: Target) -> bb_core::Result<()> {
     }
 
     // --- scorer -------------------------------------------------------
-    let wanted_scorer: Option<(String, Option<StageArtefact>)> = match (cfg.scorer.mode, cfg.scorer.path.as_deref()) {
-        (ScorerMode::RulesOnly, _) => None,
-        (ScorerMode::Model, Some(path)) => Some((format!("path:{path}"), None)),
-        (ScorerMode::Model, None) => artefacts
-            .iter()
-            .find(|a| a.role == StageRole::Scorer)
-            .map(|a| (a.version.clone(), Some(a.clone()))),
-    };
+    let wanted_scorer: Option<(String, Option<StageArtefact>)> =
+        match (cfg.scorer.mode, cfg.scorer.path.as_deref()) {
+            (ScorerMode::RulesOnly, _) => None,
+            (ScorerMode::Model, Some(path)) => Some((format!("path:{path}"), None)),
+            (ScorerMode::Model, None) => artefacts
+                .iter()
+                .find(|a| a.role == StageRole::Scorer)
+                .map(|a| (a.version.clone(), Some(a.clone()))),
+        };
     let wanted_key = wanted_scorer.as_ref().map(|(k, _)| k.clone());
     if wanted_key != before.scorer {
         match wanted_scorer {
@@ -120,16 +141,22 @@ pub async fn load(shared: &Arc<Shared>, target: Target) -> bb_core::Result<()> {
                 tracing::info!("scorer unloaded (rules-only, or no active scorer version)");
             }
             Some((key, art)) => {
-                let model: bb_core::Result<Arc<dyn TabularModel>> = match art {
-                    Some(a) => load_scorer(env.buckets.models.as_ref(), &a, &cfg.chain).await,
-                    None => {
-                        let dir = PathBuf::from(cfg.scorer.path.clone().unwrap_or_default());
-                        let version = format!("scorer-local@{}", bb_core::version::short_hash(&bb_core::version::sha256_hex(key.as_bytes())));
-                        match tokio::task::spawn_blocking(move || OnnxTabularModel::load(&dir, &version)).await {
-                            Ok(Ok(m)) => Ok(Arc::new(m) as Arc<dyn TabularModel>),
-                            Ok(Err(e)) => Err(e),
-                            Err(e) => Err(bb_core::Error::Internal(format!("scorer load task: {e}"))),
-                        }
+                let model: bb_core::Result<Arc<dyn TabularModel>> = if let Some(a) = art {
+                    load_scorer(env.buckets.models.as_ref(), &a, &cfg.chain).await
+                } else {
+                    let dir = PathBuf::from(cfg.scorer.path.clone().unwrap_or_default());
+                    let version = format!(
+                        "scorer-local@{}",
+                        bb_core::version::short_hash(&bb_core::version::sha256_hex(key.as_bytes()))
+                    );
+                    match tokio::task::spawn_blocking(move || {
+                        OnnxTabularModel::load(&dir, &version)
+                    })
+                    .await
+                    {
+                        Ok(Ok(m)) => Ok(Arc::new(m) as Arc<dyn TabularModel>),
+                        Ok(Err(e)) => Err(e),
+                        Err(e) => Err(bb_core::Error::Internal(format!("scorer load task: {e}"))),
                     }
                 };
                 match model {
@@ -178,7 +205,10 @@ async fn wait_released(old: Arc<ChainModels>, timeout: Duration) {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     if busy(&old) {
-        tracing::warn!("CUDA sessions still in use after {}s; handing the GPU over anyway", timeout.as_secs());
+        tracing::warn!(
+            "CUDA sessions still in use after {}s; handing the GPU over anyway",
+            timeout.as_secs()
+        );
     }
     drop(old);
 }

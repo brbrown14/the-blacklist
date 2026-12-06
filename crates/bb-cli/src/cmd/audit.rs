@@ -58,17 +58,23 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
     let env = ctx.env().await?;
     let mut conn = bb_db::acquire(&env.pool).await?;
     match cmd {
-        Cmd::Verify { from_id, anchors, verbose } => {
+        Cmd::Verify {
+            from_id,
+            anchors,
+            verbose,
+        } => {
             let report = audit::verify(&mut conn, from_id, u64::MAX).await?;
             let mut bad_anchors = Vec::new();
             if let Some(path) = anchors {
-                let file = std::fs::File::open(&path).with_context(|| path.display().to_string())?;
+                let file =
+                    std::fs::File::open(&path).with_context(|| path.display().to_string())?;
                 for line in std::io::BufReader::new(file).lines() {
                     let line = line?;
                     if line.trim().is_empty() {
                         continue;
                     }
-                    let v: Value = serde_json::from_str(&line).with_context(|| format!("anchor line: {line}"))?;
+                    let v: Value = serde_json::from_str(&line)
+                        .with_context(|| format!("anchor line: {line}"))?;
                     // Accept both a bare head and a journal `_audit_head` line.
                     let head = v.get("row").unwrap_or(&v);
                     let id = head.get("id").and_then(Value::as_i64).unwrap_or(0);
@@ -77,7 +83,9 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
                         continue;
                     }
                     let row = audit::page(&mut conn, id - 1, 1).await?;
-                    let ok = row.first().is_some_and(|r| r.id == id && hex(&r.hash) == hash);
+                    let ok = row
+                        .first()
+                        .is_some_and(|r| r.id == id && hex(&r.hash) == hash);
                     if !ok {
                         bad_anchors.push(id);
                     }
@@ -85,8 +93,10 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             }
             let ok = report.ok() && bad_anchors.is_empty();
             if ctx.json {
-                print_json(&json!({ "ok": ok, "rows": report.rows, "last_id": report.last_id,
-                    "first_bad_id": report.first_bad_id, "bad_anchors": bad_anchors }))?;
+                print_json(
+                    &json!({ "ok": ok, "rows": report.rows, "last_id": report.last_id,
+                    "first_bad_id": report.first_bad_id, "bad_anchors": bad_anchors }),
+                )?;
             } else {
                 println!("rows checked: {}, last id: {}", report.rows, report.last_id);
                 if let Some(bad) = report.first_bad_id {
@@ -104,11 +114,18 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
                     println!("audit chain OK");
                 }
             }
-            anyhow::ensure!(ok, "audit chain verification failed (runbook: 'audit chain mismatch')");
+            anyhow::ensure!(
+                ok,
+                "audit chain verification failed (runbook: 'audit chain mismatch')"
+            );
         }
         Cmd::Export { from, to } => {
             let from = parse_ts(&from)?;
-            let to = to.as_deref().map(parse_ts).transpose()?.unwrap_or_else(time::OffsetDateTime::now_utc);
+            let to = to
+                .as_deref()
+                .map(parse_ts)
+                .transpose()?
+                .unwrap_or_else(time::OffsetDateTime::now_utc);
             let stdout = std::io::stdout();
             let mut out = stdout.lock();
             let mut after = 0i64;
@@ -136,15 +153,22 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             anyhow::ensure!(!text.trim().is_empty(), "the note is empty");
             let id = audit::append(
                 &mut conn,
-                &audit::AuditEntry::new(audit::actor::system("cli"), "ops.note").payload(json!({ "note": text })),
+                &audit::AuditEntry::new(audit::actor::system("cli"), "ops.note")
+                    .payload(json!({ "note": text })),
             )
             .await?;
             println!("audit row {id} written");
         }
         Cmd::Quotes { enqueue } => {
             if enqueue {
-                let id = bb_db::queue::enqueue_singleton(&mut conn, queues::MAINT, kind::MAINT_QUOTE_AUDIT, json!({ "v": 1 }), priority::STAFF)
-                    .await?;
+                let id = bb_db::queue::enqueue_singleton(
+                    &mut conn,
+                    queues::MAINT,
+                    kind::MAINT_QUOTE_AUDIT,
+                    json!({ "v": 1 }),
+                    priority::STAFF,
+                )
+                .await?;
                 match id {
                     Some(id) => println!("maint.quote_audit queued as job {id}"),
                     None => println!("maint.quote_audit is already queued or running"),
@@ -160,8 +184,10 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
 
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }

@@ -73,7 +73,13 @@ def build_manifest(
         "trainer": __version__,
     }
     fingerprint = json_sha256(
-        {"settings": settings, "teacher_train": t_train, "teacher_tune": t_tune, "clicks": c_all, "bands": b_all}
+        {
+            "settings": settings,
+            "teacher_train": t_train,
+            "teacher_tune": t_tune,
+            "clicks": c_all,
+            "bands": b_all,
+        }
     )
     train_ids = [e["id"] for e in t_train]
     click_ids = [e["id"] for e in c_all]

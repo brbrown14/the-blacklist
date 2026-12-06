@@ -59,7 +59,13 @@ function statusText(status: ModelStatus): string {
   return status.replaceAll("_", " ");
 }
 
-function ModelTable({ caption, rows }: { caption: string; rows: readonly ModelVersion[] }): ReactElement {
+function ModelTable({
+  caption,
+  rows,
+}: {
+  caption: string;
+  rows: readonly ModelVersion[];
+}): ReactElement {
   return (
     <table className="bb-table bg-white">
       <caption className="sr-only">{caption}</caption>
@@ -132,11 +138,13 @@ export function ModelsScreen(): ReactElement {
               }}
             >
               <option value="">All</option>
-              {(["candidate", "awaiting_approval", "active", "retired", "rejected"] as const).map((s) => (
-                <option key={s} value={s}>
-                  {statusText(s)}
-                </option>
-              ))}
+              {(["candidate", "awaiting_approval", "active", "retired", "rejected"] as const).map(
+                (s) => (
+                  <option key={s} value={s}>
+                    {statusText(s)}
+                  </option>
+                ),
+              )}
             </Select>
           </label>
         }
@@ -236,7 +244,8 @@ export function ModelDetailScreen({ version }: { version: string }): ReactElemen
   const stale = needsStepUp(me.login_at, now);
   const checks = r.gate?.checks ?? [];
   const failed = checks.filter((check) => check.status === "fail");
-  const provisional = r.provisional === true || (r.gate?.gate_mode ?? r.gate_mode) === "provisional";
+  const provisional =
+    r.provisional === true || (r.gate?.gate_mode ?? r.gate_mode) === "provisional";
   const tierChanges = parseTierChanges(r.tier_changes);
   const disagreementExamples = r.reviewed_disagreements.examples ?? [];
   const activeMetrics = r.active?.metrics ?? {};
@@ -295,7 +304,10 @@ export function ModelDetailScreen({ version }: { version: string }): ReactElemen
       ) : null}
       {provisional ? (
         <div className="mb-3">
-          <Notice tone="warn" title="Provisional: measured against teacher labels, not reviewed labels">
+          <Notice
+            tone="warn"
+            title="Provisional: measured against teacher labels, not reviewed labels"
+          >
             There are not yet enough reviewed labels for this stage. The numbers below compare the
             candidate with machine-made labels and say less than a reviewed gate would.
           </Notice>
@@ -339,7 +351,9 @@ export function ModelDetailScreen({ version }: { version: string }): ReactElemen
                   </td>
                   <td>
                     {/* `detail` is free-form JSON from the evaluator; shown as stored. */}
-                    <pre className="whitespace-pre-wrap break-words text-sm">{jsonText(check.detail)}</pre>
+                    <pre className="whitespace-pre-wrap break-words text-sm">
+                      {jsonText(check.detail)}
+                    </pre>
                   </td>
                 </tr>
               ))}
@@ -351,7 +365,9 @@ export function ModelDetailScreen({ version }: { version: string }): ReactElemen
       {metricNames.length > 0 ? (
         <Panel title="Metrics" className="mb-4">
           <table className="bb-table">
-            <caption className="sr-only">Stored metrics of the candidate and the active version</caption>
+            <caption className="sr-only">
+              Stored metrics of the candidate and the active version
+            </caption>
             <thead>
               <tr>
                 <th scope="col">Metric</th>

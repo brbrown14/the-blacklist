@@ -86,29 +86,35 @@ def join_bands(ref: ReferenceSet, run: Run, warnings: list[str]) -> list[BandOut
         elif row.reviewed_tier is not None and row.reviewed_tier != band.tier:
             mismatched += 1
         errored = row is None or row.errored
-        outcomes.append(BandOutcome(
-            ref_id=ref_id,
-            name=band.name,
-            split=band.split,
-            group=band.group,
-            g=band.tier,
-            p=None if errored or row is None else row.predicted_tier,
-            model_tier=None if row is None else row.model_tier,
-            origin=band.origin,
-            hard_negative=band.hard_negative,
-            score=None if row is None else row.score,
-            confidence=None if row is None else row.confidence,
-            errored=errored,
-            linked=ref_id in linked,
-            as_of=band.as_of,
-            oof=False if row is None else row.oof,
-        ))
+        outcomes.append(
+            BandOutcome(
+                ref_id=ref_id,
+                name=band.name,
+                split=band.split,
+                group=band.group,
+                g=band.tier,
+                p=None if errored or row is None else row.predicted_tier,
+                model_tier=None if row is None else row.model_tier,
+                origin=band.origin,
+                hard_negative=band.hard_negative,
+                score=None if row is None else row.score,
+                confidence=None if row is None else row.confidence,
+                errored=errored,
+                linked=ref_id in linked,
+                as_of=band.as_of,
+                oof=False if row is None else row.oof,
+            )
+        )
     if missing:
-        warnings.append(f"{missing} reference band(s) of split {run.meta.split!r} have no row in "
-                        f"{PER_BAND}; counted as errored")
+        warnings.append(
+            f"{missing} reference band(s) of split {run.meta.split!r} have no row in "
+            f"{PER_BAND}; counted as errored"
+        )
     if mismatched:
-        warnings.append(f"{mismatched} band(s): reviewed_tier in {PER_BAND} differs from the "
-                        "reference snapshot; the snapshot is used")
+        warnings.append(
+            f"{mismatched} band(s): reviewed_tier in {PER_BAND} differs from the "
+            "reference snapshot; the snapshot is used"
+        )
     return outcomes
 
 
@@ -150,8 +156,9 @@ def confusion_matrix(outcomes: Sequence[BandOutcome]) -> list[list[int]]:
     return matrix
 
 
-def tier_metrics(outcomes: Sequence[BandOutcome], ctx: MetricContext,
-                 suffix: str = "") -> list[Metric]:
+def tier_metrics(
+    outcomes: Sequence[BandOutcome], ctx: MetricContext, suffix: str = ""
+) -> list[Metric]:
     """Precision and recall per tier, T3/T4 false positives, serious recall,
     under-call rate, hard-negative false positives, accuracy."""
     scope = SCOPE_LABELS.get(suffix, suffix)
@@ -163,34 +170,77 @@ def tier_metrics(outcomes: Sequence[BandOutcome], ctx: MetricContext,
         both = sum(1 for o in outcomes if o.p == t and o.g == t)
         predicted = sum(1 for o in outcomes if o.p == t)
         reviewed = sum(1 for o in outcomes if o.g == t)
-        metrics.append(ctx.rate(f"tier.precision.t{t}{suffix}", f"Precision of T{t}{where}",
-                                both, predicted, target=PRECISION_TARGETS.get(t)))
-        metrics.append(ctx.rate(f"tier.recall.t{t}{suffix}", f"Recall of T{t}{where}",
-                                both, reviewed, target=RECALL_TARGETS.get(t)))
+        metrics.append(
+            ctx.rate(
+                f"tier.precision.t{t}{suffix}",
+                f"Precision of T{t}{where}",
+                both,
+                predicted,
+                target=PRECISION_TARGETS.get(t),
+            )
+        )
+        metrics.append(
+            ctx.rate(
+                f"tier.recall.t{t}{suffix}",
+                f"Recall of T{t}{where}",
+                both,
+                reviewed,
+                target=RECALL_TARGETS.get(t),
+            )
+        )
 
     negatives = [o for o in outcomes if not o.serious_g]
     false_pos = [o for o in negatives if o.serious_p]
-    metrics.append(ctx.count(
-        f"tier.fp_serious{suffix}", f"T3/T4 false positives{where}", len(false_pos),
-        n=len(negatives), target="0 (E-04)", note=oof_note))
+    metrics.append(
+        ctx.count(
+            f"tier.fp_serious{suffix}",
+            f"T3/T4 false positives{where}",
+            len(false_pos),
+            n=len(negatives),
+            target="0 (E-04)",
+            note=oof_note,
+        )
+    )
 
     positives = [o for o in outcomes if o.serious_g]
-    metrics.append(ctx.rate(f"tier.serious_recall{suffix}", f"Serious recall{where}",
-                            sum(1 for o in positives if o.serious_p), len(positives),
-                            target="≥ 0.80",
-                            note="optimistic: reviewed serious bands mostly entered because "
-                                 "the system flagged them"))
-    metrics.append(ctx.rate(f"tier.under_call{suffix}", f"Under-call rate, T3/T4 shown as T0{where}",
-                            sum(1 for o in positives if o.p == 0), len(positives),
-                            target="≤ 0.05"))
+    metrics.append(
+        ctx.rate(
+            f"tier.serious_recall{suffix}",
+            f"Serious recall{where}",
+            sum(1 for o in positives if o.serious_p),
+            len(positives),
+            target="≥ 0.80",
+            note="optimistic: reviewed serious bands mostly entered because "
+            "the system flagged them",
+        )
+    )
+    metrics.append(
+        ctx.rate(
+            f"tier.under_call{suffix}",
+            f"Under-call rate, T3/T4 shown as T0{where}",
+            sum(1 for o in positives if o.p == 0),
+            len(positives),
+            target="≤ 0.05",
+        )
+    )
     miss_capable = [o for o in positives if o.origin in C.MISS_CAPABLE_ORIGINS]
-    metrics.append(ctx.rate(
-        f"tier.serious_recall_miss_origins{suffix}",
-        f"Serious recall on items from overrides and spot checks{where}",
-        sum(1 for o in miss_capable if o.serious_p), len(miss_capable),
-        note="items that did not enter because the system flagged them"))
-    metrics.append(ctx.rate(f"tier.accuracy{suffix}", f"Tier accuracy{where}",
-                            sum(1 for o in outcomes if o.correct), len(outcomes)))
+    metrics.append(
+        ctx.rate(
+            f"tier.serious_recall_miss_origins{suffix}",
+            f"Serious recall on items from overrides and spot checks{where}",
+            sum(1 for o in miss_capable if o.serious_p),
+            len(miss_capable),
+            note="items that did not enter because the system flagged them",
+        )
+    )
+    metrics.append(
+        ctx.rate(
+            f"tier.accuracy{suffix}",
+            f"Tier accuracy{where}",
+            sum(1 for o in outcomes if o.correct),
+            len(outcomes),
+        )
+    )
 
     hn_total = 0
     hn_n = 0
@@ -199,12 +249,24 @@ def tier_metrics(outcomes: Sequence[BandOutcome], ctx: MetricContext,
         fps = sum(1 for o in members if o.serious_p)
         hn_total += fps
         hn_n += len(members)
-        metrics.append(ctx.count(f"tier.hn_fp.{category}{suffix}",
-                                 f"Hard-negative false positives, {category}{where}",
-                                 fps, n=len(members), target="0"))
-    metrics.append(ctx.count(f"tier.hn_fp_total{suffix}",
-                             f"Hard-negative false positives, all categories{where}",
-                             hn_total, n=hn_n, target="0"))
+        metrics.append(
+            ctx.count(
+                f"tier.hn_fp.{category}{suffix}",
+                f"Hard-negative false positives, {category}{where}",
+                fps,
+                n=len(members),
+                target="0",
+            )
+        )
+    metrics.append(
+        ctx.count(
+            f"tier.hn_fp_total{suffix}",
+            f"Hard-negative false positives, all categories{where}",
+            hn_total,
+            n=hn_n,
+            target="0",
+        )
+    )
     return metrics
 
 
@@ -212,10 +274,14 @@ def spot_under_call(ref: ReferenceSet, ctx: MetricContext) -> Metric:
     """Under-call rate from the random-T0 spot checks: the share the owner
     rated "should be higher". The only unbiased miss estimate (metrics.md)."""
     spot = [b for b in ref.gated_bands().values() if b.origin == "spot_random_t0"]
-    return ctx.rate("tier.under_call_spot", "Under-call rate, random T0 spot checks",
-                    sum(1 for b in spot if b.tier != 0), len(spot),
-                    note="unbiased but noisy; all splits; a property of the results that were "
-                         "public when the spot check was answered")
+    return ctx.rate(
+        "tier.under_call_spot",
+        "Under-call rate, random T0 spot checks",
+        sum(1 for b in spot if b.tier != 0),
+        len(spot),
+        note="unbiased but noisy; all splits; a property of the results that were "
+        "public when the spot check was answered",
+    )
 
 
 def fp_bound_projection(ref: ReferenceSet, x: int, n: int) -> dict[str, Any]:
@@ -223,8 +289,9 @@ def fp_bound_projection(ref: ReferenceSet, x: int, n: int) -> dict[str, Any]:
     upper bound would pass below 1% at the current rate of new reviewed
     non-serious bands (metrics.md)."""
     needed = trials_needed_for_bound(x, 0.01)
-    dates = sorted(b.as_of for b in ref.gated_bands().values()
-                   if not b.serious and b.as_of is not None)
+    dates = sorted(
+        b.as_of for b in ref.gated_bands().values() if not b.serious and b.as_of is not None
+    )
     weekly: float | None = None
     projected: str | None = None
     if dates:
@@ -256,11 +323,17 @@ def weak_signal_agreement(run: Run, ctx: MetricContext) -> Metric | None:
     if not rows:
         return None
     scored = [b for b in rows if not b.errored]
-    agree = sum(1 for b in scored
-                if (b.predicted_tier in C.SERIOUS) == (b.weak_expected == "serious"))
-    return ctx.rate("weak.agreement", "Agreement of band tiers with strong weak signals",
-                    agree, len(rows), basis=BASIS_WEAK,
-                    note="consistency with weak signals, not accuracy")
+    agree = sum(
+        1 for b in scored if (b.predicted_tier in C.SERIOUS) == (b.weak_expected == "serious")
+    )
+    return ctx.rate(
+        "weak.agreement",
+        "Agreement of band tiers with strong weak signals",
+        agree,
+        len(rows),
+        basis=BASIS_WEAK,
+        note="consistency with weak signals, not accuracy",
+    )
 
 
 def association_cap(run: Run, ctx: MetricContext) -> tuple[Metric, list[str]] | None:
@@ -271,7 +344,12 @@ def association_cap(run: Run, ctx: MetricContext) -> tuple[Metric, list[str]] | 
     with_direct = {c.ref_id for c in run.claims if c.direct}
     serious = [b for b in run.bands if not b.errored and b.predicted_tier in C.SERIOUS]
     violations = sorted(b.ref_id for b in serious if b.ref_id not in with_direct)
-    metric = ctx.count("invariant.assoc_cap_violations",
-                       "Association cap violations (T3/T4 without a usable direct claim)",
-                       len(violations), n=len(serious), basis=BASIS_SYSTEM, target="0")
+    metric = ctx.count(
+        "invariant.assoc_cap_violations",
+        "Association cap violations (T3/T4 without a usable direct claim)",
+        len(violations),
+        n=len(serious),
+        basis=BASIS_SYSTEM,
+        target="0",
+    )
     return (metric, violations)

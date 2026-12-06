@@ -38,8 +38,9 @@ use uuid::Uuid;
 use super::reference::{self, Snapshot};
 use super::setup::{self, ModelSet, Pinned, Plan, CHAIN_STAGES};
 use super::{
-    absolute, append_jsonl, config_hash, emit, eval_root, git_commit, millis, num, opt_num, read_json, read_jsonl,
-    read_jsonl_optional, run_dir_of, wall_now, write_json, write_jsonl, RunArgs,
+    absolute, append_jsonl, config_hash, emit, eval_root, git_commit, millis, num, opt_num,
+    read_json, read_jsonl, read_jsonl_optional, run_dir_of, wall_now, write_json, write_jsonl,
+    RunArgs,
 };
 use crate::cmd::{parse_ts, Ctx};
 
@@ -148,9 +149,20 @@ fn chunk_key(content_hash: &str, seq: i32) -> String {
 /// `per_chunk.jsonl` rows: the candidates with both ranks, then the chunks
 /// of claim-level reference items that were not retrieved.
 fn chunk_rows(task: &BandTask, cands: &[ChunkCand]) -> Vec<Value> {
-    let mut reranked: Vec<(usize, f32)> = cands.iter().enumerate().filter_map(|(i, c)| c.rerank_score.map(|s| (i, s))).collect();
-    reranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| cands[a.0].chunk_id.cmp(&cands[b.0].chunk_id)));
-    let rank: HashMap<usize, usize> = reranked.iter().enumerate().map(|(pos, (i, _))| (*i, pos + 1)).collect();
+    let mut reranked: Vec<(usize, f32)> = cands
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| c.rerank_score.map(|s| (i, s)))
+        .collect();
+    reranked.sort_by(|a, b| {
+        b.1.total_cmp(&a.1)
+            .then_with(|| cands[a.0].chunk_id.cmp(&cands[b.0].chunk_id))
+    });
+    let rank: HashMap<usize, usize> = reranked
+        .iter()
+        .enumerate()
+        .map(|(pos, (i, _))| (*i, pos + 1))
+        .collect();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut rows = Vec::with_capacity(cands.len());
     for (i, c) in cands.iter().enumerate() {
@@ -219,7 +231,10 @@ fn read_run_chunks(ref_id: &str, rows: &[RunChunkRow]) -> (Vec<ChunkCand>, Vec<V
     let mut index: SpanIndex = HashMap::new();
     for row in rows {
         let key = chunk_key(&row.content_hash, row.seq);
-        let parsed: Option<StageOutputs> = row.stage_outputs.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+        let parsed: Option<StageOutputs> = row
+            .stage_outputs
+            .as_ref()
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
         if let Some(out) = &parsed {
             if row.extracted && out.s2_done {
                 span_rows.push(json!({"ref_id": ref_id, "chunk_key": key, "lang": row.lang, "spans": predicted_spans(out)}));
@@ -245,9 +260,21 @@ fn cosine(a: &[f32], b: &[f32]) -> Option<f32> {
     if a.len() != b.len() || a.is_empty() {
         return None;
     }
-    let dot: f64 = a.iter().zip(b).map(|(x, y)| f64::from(*x) * f64::from(*y)).sum();
-    let na: f64 = a.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>().sqrt();
-    let nb: f64 = b.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>().sqrt();
+    let dot: f64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| f64::from(*x) * f64::from(*y))
+        .sum();
+    let na: f64 = a
+        .iter()
+        .map(|x| f64::from(*x) * f64::from(*x))
+        .sum::<f64>()
+        .sqrt();
+    let nb: f64 = b
+        .iter()
+        .map(|x| f64::from(*x) * f64::from(*x))
+        .sum::<f64>()
+        .sqrt();
     if na == 0.0 || nb == 0.0 {
         return None;
     }
@@ -280,52 +307,75 @@ async fn claim_rows(
         let span = spans.get(&(c.chunk_id, start, end));
         let scores = c.verify_scores.as_ref();
         let stored = |name: &str| scores.and_then(|v| v.get(name)).and_then(Value::as_f64);
-        let s4: Option<S4Out> = span
-            .and_then(|s| s.s4)
-            .or_else(|| scores.and_then(|v| v.get("s4")).and_then(|v| serde_json::from_value(v.clone()).ok()));
+        let s4: Option<S4Out> = span.and_then(|s| s.s4).or_else(|| {
+            scores
+                .and_then(|v| v.get("s4"))
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+        });
         let s3 = span.and_then(|s| s.s3.as_ref());
         let s5 = span.and_then(|s| s.s5.as_ref());
         let s4_probs = match &s4 {
-            Some(o) => json!({"yes": num(o.yes), "no": num(o.no), "cannot_tell": num(o.cannot_tell)}),
+            Some(o) => {
+                json!({"yes": num(o.yes), "no": num(o.no), "cannot_tell": num(o.cannot_tell)})
+            }
             None => Value::Null,
         };
         let s5_probs = match (s5, stored("p_entail")) {
-            (Some(o), _) => json!({"entailment": num(o.entail), "neutral": num(o.neutral), "contradiction": num(o.contra)}),
-            (None, Some(entail)) => json!({"entailment": entail, "neutral": stored("p_neutral"), "contradiction": stored("p_contra")}),
+            (Some(o), _) => {
+                json!({"entailment": num(o.entail), "neutral": num(o.neutral), "contradiction": num(o.contra)})
+            }
+            (None, Some(entail)) => {
+                json!({"entailment": entail, "neutral": stored("p_neutral"), "contradiction": stored("p_contra")})
+            }
             (None, None) => Value::Null,
         };
-        let s3_type = s3.map(|o| o.p_type).or(c.extract_confidence).map_or(Value::Null, num);
+        let s3_type = s3
+            .map(|o| o.p_type)
+            .or(c.extract_confidence)
+            .map_or(Value::Null, num);
         let s3_polarity = s3.map_or(Value::Null, |o| num(o.p_polarity));
-        let probs = json!({"s3_type": s3_type, "s3_polarity": s3_polarity, "s4": s4_probs, "s5": s5_probs});
+        let probs =
+            json!({"s3_type": s3_type, "s3_polarity": s3_polarity, "s4": s4_probs, "s5": s5_probs});
         let subject = match (&s4, c.verdict.as_deref()) {
             (Some(o), _) => Some(subject_label(o, pinned.theta_subject)),
             (None, Some("wrong_subject")) => Some("no"),
             _ => None,
         };
-        let snapshot = match snapshot_ok.get(&c.snapshot_key) {
-            Some(v) => v.clone(),
-            None => {
-                let v = match env.buckets.snapshots.head(&c.snapshot_key).await {
-                    Ok(meta) => Value::Bool(meta.is_some()),
-                    Err(e) => {
-                        eprintln!("warning: {ref_id}: snapshot {} could not be checked: {e}", c.snapshot_key);
-                        Value::Null
-                    }
-                };
-                snapshot_ok.insert(c.snapshot_key.clone(), v.clone());
-                v
-            }
+        let snapshot = if let Some(v) = snapshot_ok.get(&c.snapshot_key) {
+            v.clone()
+        } else {
+            let v = match env.buckets.snapshots.head(&c.snapshot_key).await {
+                Ok(meta) => Value::Bool(meta.is_some()),
+                Err(e) => {
+                    eprintln!(
+                        "warning: {ref_id}: snapshot {} could not be checked: {e}",
+                        c.snapshot_key
+                    );
+                    Value::Null
+                }
+            };
+            snapshot_ok.insert(c.snapshot_key.clone(), v.clone());
+            v
         };
         // The S6 faithfulness measure: cosine of the embeddings of the quote
         // and its stored translation.
         let translation_cosine = match &c.translation {
-            Some(t) if !t.is_empty() => match env.embedder.embed(&[c.quote.clone(), t.clone()]).await {
-                Ok(v) => v.first().zip(v.get(1)).and_then(|(a, b)| cosine(a, b)).map_or(Value::Null, num),
-                Err(e) => {
-                    eprintln!("warning: {ref_id}: translation of claim {} could not be embedded: {e}", c.id);
-                    Value::Null
+            Some(t) if !t.is_empty() => {
+                match env.embedder.embed(&[c.quote.clone(), t.clone()]).await {
+                    Ok(v) => v
+                        .first()
+                        .zip(v.get(1))
+                        .and_then(|(a, b)| cosine(a, b))
+                        .map_or(Value::Null, num),
+                    Err(e) => {
+                        eprintln!(
+                            "warning: {ref_id}: translation of claim {} could not be embedded: {e}",
+                            c.id
+                        );
+                        Value::Null
+                    }
                 }
-            },
+            }
             _ => Value::Null,
         };
         let role = cited.get(&c.id.0);
@@ -363,14 +413,29 @@ async fn claim_rows(
 /// scoring time, forbidden phrases of the wording contract, and whether
 /// every `[c:<id>]` marker names a claim the assessment cites.
 fn summary_check(a: &Assessment, cited: &BTreeMap<Uuid, String>, pinned: &Pinned) -> Value {
-    let problems: Vec<Value> = a.rule_trace.get("summary_problems").and_then(Value::as_array).cloned().unwrap_or_default();
+    let problems: Vec<Value> = a
+        .rule_trace
+        .get("summary_problems")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let Some(text) = a.summary.as_deref() else {
         return json!({"passed": false, "failed": problems, "forbidden_phrases": 0, "markers": 0, "markers_resolved": 0});
     };
     let plain = summary::strip_markers(text);
-    let forbidden = pinned.env.wording.forbidden_all.patterns.iter().filter(|p| summary::contains_phrase(&plain, p)).count();
+    let forbidden = pinned
+        .env
+        .wording
+        .forbidden_all
+        .patterns
+        .iter()
+        .filter(|p| summary::contains_phrase(&plain, p))
+        .count();
     let markers = summary::markers(text);
-    let resolved = markers.iter().filter(|m| m.parse::<Uuid>().is_ok_and(|id| cited.contains_key(&id))).count();
+    let resolved = markers
+        .iter()
+        .filter(|m| m.parse::<Uuid>().is_ok_and(|id| cited.contains_key(&id)))
+        .count();
     json!({
         "passed": problems.is_empty() && forbidden == 0 && resolved == markers.len(),
         "failed": problems,
@@ -396,13 +461,21 @@ async fn resolve_task(pinned: &Pinned, task: &BandTask) -> anyhow::Result<Entity
     match found.as_slice() {
         [one] => Ok(*one),
         [] => anyhow::bail!("no entity in this database has any of the band's external IDs"),
-        many => anyhow::bail!("the band's external IDs resolve to {} different entities", many.len()),
+        many => anyhow::bail!(
+            "the band's external IDs resolve to {} different entities",
+            many.len()
+        ),
     }
 }
 
 /// Runs the selected stages for one band and builds its rows.
 #[allow(clippy::too_many_lines)]
-async fn process_band(pinned: &Pinned, task: &BandTask, stages: Stages, out: &mut BandOutput) -> anyhow::Result<()> {
+async fn process_band(
+    pinned: &Pinned,
+    task: &BandTask,
+    stages: Stages,
+    out: &mut BandOutput,
+) -> anyhow::Result<()> {
     let env = &pinned.env;
     let started = Instant::now();
     let mut entity_id = resolve_task(pinned, task).await?;
@@ -417,14 +490,24 @@ async fn process_band(pinned: &Pinned, task: &BandTask, stages: Stages, out: &mu
         };
         let found = retrieve::retrieve(env, &target.entity).await?;
         out.stage_ms.insert("retrieve".to_owned(), json!(millis(t)));
-        let ids: Vec<Uuid> = found.candidates.iter().map(|c| c.chunk.chunk_id.0).collect();
+        let ids: Vec<Uuid> = found
+            .candidates
+            .iter()
+            .map(|c| c.chunk.chunk_id.0)
+            .collect();
         let keys: HashMap<ChunkId, (String, i32, String)> = {
             let mut conn = bb_db::acquire(&env.pool).await?;
-            eval_repo::chunk_keys(&mut conn, &ids).await?.into_iter().map(|(id, hash, seq, lang)| (id, (hash, seq, lang))).collect()
+            eval_repo::chunk_keys(&mut conn, &ids)
+                .await?
+                .into_iter()
+                .map(|(id, hash, seq, lang)| (id, (hash, seq, lang)))
+                .collect()
         };
         let mut cands = Vec::with_capacity(found.candidates.len());
         for c in &found.candidates {
-            let (hash, seq, lang) = keys.get(&c.chunk.chunk_id).with_context(|| format!("chunk {} has no document", c.chunk.chunk_id))?;
+            let (hash, seq, lang) = keys
+                .get(&c.chunk.chunk_id)
+                .with_context(|| format!("chunk {} has no document", c.chunk.chunk_id))?;
             cands.push(ChunkCand {
                 chunk_id: c.chunk.chunk_id,
                 key: chunk_key(hash, *seq),
@@ -445,15 +528,31 @@ async fn process_band(pinned: &Pinned, task: &BandTask, stages: Stages, out: &mu
         out.entity_id = Some(entity_id);
         let (run, rows) = {
             let mut conn = bb_db::acquire(&env.pool).await?;
-            (analysis::get_run(&mut conn, ran.run_id).await?, eval_repo::run_chunks(&mut conn, ran.run_id).await?)
+            (
+                analysis::get_run(&mut conn, ran.run_id).await?,
+                eval_repo::run_chunks(&mut conn, ran.run_id).await?,
+            )
         };
-        let run = run.with_context(|| format!("analysis_run {} was not written (outcome {})", ran.run_id, ran.outcome))?;
+        let run = run.with_context(|| {
+            format!(
+                "analysis_run {} was not written (outcome {})",
+                ran.run_id, ran.outcome
+            )
+        })?;
         for stage in ["retrieve", "chain"] {
-            if let Some(ms) = run.stats.pointer(&format!("/timings_ms/{stage}")).and_then(Value::as_u64) {
+            if let Some(ms) = run
+                .stats
+                .pointer(&format!("/timings_ms/{stage}"))
+                .and_then(Value::as_u64)
+            {
                 out.stage_ms.insert(stage.to_owned(), json!(ms));
             }
         }
-        out.quote_invariant_failed = run.stats.pointer("/claims/quote_invariant_failed").and_then(Value::as_u64).unwrap_or(0);
+        out.quote_invariant_failed = run
+            .stats
+            .pointer("/claims/quote_invariant_failed")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         let (cands, span_rows, index) = read_run_chunks(&task.ref_id, &rows);
         out.chunks = chunk_rows(task, &cands);
         out.spans = span_rows;
@@ -479,13 +578,21 @@ async fn process_band(pinned: &Pinned, task: &BandTask, stages: Stages, out: &mu
             scored.scorer_version,
             pinned.scorer_version
         );
-        let assessment_id = scored.assessment_id.context("scoring returned no assessment")?;
+        let assessment_id = scored
+            .assessment_id
+            .context("scoring returned no assessment")?;
         let (a, cited_claims) = {
             let mut conn = bb_db::acquire(&env.pool).await?;
-            (assessment::get(&mut conn, assessment_id).await?, assessment::cited_claims(&mut conn, assessment_id).await?)
+            (
+                assessment::get(&mut conn, assessment_id).await?,
+                assessment::cited_claims(&mut conn, assessment_id).await?,
+            )
         };
         let a = a.with_context(|| format!("assessment {assessment_id} not found"))?;
-        cited = cited_claims.iter().map(|c| (c.claim_id.0, c.role.as_str().to_owned())).collect();
+        cited = cited_claims
+            .iter()
+            .map(|c| (c.claim_id.0, c.role.as_str().to_owned()))
+            .collect();
 
         let mut rule_trace = a.rule_trace.clone();
         if let Some(map) = rule_trace.as_object_mut() {
@@ -518,7 +625,7 @@ async fn process_band(pinned: &Pinned, task: &BandTask, stages: Stages, out: &mu
             "split": task.split,
             "reviewed_tier": task.reviewed_tier,
             "predicted_tier": a.tier.value(),
-            "model_tier": a.model_tier.as_ref().map(|t| t.value()),
+            "model_tier": a.model_tier.as_ref().map(bb_core::Tier::value),
             "score": opt_num(a.score),
             "confidence": num(a.confidence),
             "features": a.features,
@@ -546,7 +653,12 @@ async fn process_band(pinned: &Pinned, task: &BandTask, stages: Stages, out: &mu
     Ok(())
 }
 
-fn error_band_row(task: &BandTask, entity_id: Option<EntityId>, error: &str, wall_ms: u64) -> Value {
+fn error_band_row(
+    task: &BandTask,
+    entity_id: Option<EntityId>,
+    error: &str,
+    wall_ms: u64,
+) -> Value {
     json!({
         "ref_id": task.ref_id,
         "entity_id": entity_id,
@@ -575,8 +687,15 @@ fn drop_unfinished(dir: &Path, stages: Stages, done: &BTreeSet<String>) -> anyho
             continue;
         }
         let rows = read_jsonl(&path)?;
-        let kept: Vec<Value> =
-            rows.iter().filter(|r| r.get("ref_id").and_then(Value::as_str).is_some_and(|id| done.contains(id))).cloned().collect();
+        let kept: Vec<Value> = rows
+            .iter()
+            .filter(|r| {
+                r.get("ref_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| done.contains(id))
+            })
+            .cloned()
+            .collect();
         if kept.len() != rows.len() {
             write_jsonl(&path, &kept)?;
         }
@@ -594,7 +713,10 @@ fn finished_bands(dir: &Path) -> anyhow::Result<(BTreeSet<String>, u64, u64)> {
                 if row.get("error").is_some_and(|e| !e.is_null()) {
                     errored += 1;
                 }
-                quote_invariant_failed += row.get("quote_invariant_failed").and_then(Value::as_u64).unwrap_or(0);
+                quote_invariant_failed += row
+                    .get("quote_invariant_failed")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
             }
         }
     }
@@ -604,14 +726,23 @@ fn finished_bands(dir: &Path) -> anyhow::Result<(BTreeSet<String>, u64, u64)> {
 /// Processes the tasks in order, appending to the run directory after every
 /// band. Returns `(bands in the directory, errored bands, quote invariant
 /// failures)`.
-async fn process_all(pinned: &Pinned, dir: &Path, tasks: &[BandTask], stages: Stages) -> anyhow::Result<(usize, u64, u64)> {
+async fn process_all(
+    pinned: &Pinned,
+    dir: &Path,
+    tasks: &[BandTask],
+    stages: Stages,
+) -> anyhow::Result<(usize, u64, u64)> {
     let (done, _, _) = finished_bands(dir)?;
     drop_unfinished(dir, stages, &done)?;
     for name in stages.files() {
         append_jsonl(&dir.join(name), &[])?;
     }
     let todo: Vec<&BandTask> = tasks.iter().filter(|t| !done.contains(&t.ref_id)).collect();
-    eprintln!("eval: {} band(s) to process, {} already finished", todo.len(), tasks.len() - todo.len());
+    eprintln!(
+        "eval: {} band(s) to process, {} already finished",
+        todo.len(),
+        tasks.len() - todo.len()
+    );
     for (i, task) in todo.iter().enumerate() {
         let started = Instant::now();
         let mut out = BandOutput::default();
@@ -629,7 +760,15 @@ async fn process_all(pinned: &Pinned, dir: &Path, tasks: &[BandTask], stages: St
             Some(message) => {
                 eprintln!("eval: {} failed: {message}", task.ref_id);
                 if stages.scores() {
-                    append_jsonl(&dir.join(PER_BAND), &[error_band_row(task, out.entity_id, message, millis(started))])?;
+                    append_jsonl(
+                        &dir.join(PER_BAND),
+                        &[error_band_row(
+                            task,
+                            out.entity_id,
+                            message,
+                            millis(started),
+                        )],
+                    )?;
                 }
             }
         }
@@ -652,7 +791,10 @@ async fn process_all(pinned: &Pinned, dir: &Path, tasks: &[BandTask], stages: St
     // by the appends above; an absent file means "not measured".
     for name in [PER_CHUNK, PER_SPAN, PER_CLAIM, PER_BAND] {
         let path = dir.join(name);
-        if !stages.files().contains(&name) && path.is_file() && std::fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(false) {
+        if !stages.files().contains(&name)
+            && path.is_file()
+            && std::fs::metadata(&path).is_ok_and(|m| m.len() == 0)
+        {
             std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
         }
     }
@@ -683,7 +825,12 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
     setup::parse_provider(&args.provider)?;
     let snapshot = Snapshot::load(&args.reference)?;
     let bands = snapshot.bands_for(&args.split)?;
-    anyhow::ensure!(!bands.is_empty(), "snapshot {} has no gated band in split {:?}", snapshot.name, args.split);
+    anyhow::ensure!(
+        !bands.is_empty(),
+        "snapshot {} has no gated band in split {:?}",
+        snapshot.name,
+        args.split
+    );
     let tasks: Vec<BandTask> = bands
         .iter()
         .map(|b| BandTask {
@@ -695,7 +842,10 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
             reference_chunks: if stages == Stages::Score {
                 Vec::new()
             } else {
-                snapshot.claims_of(&b.ref_id).map(|c| (c.chunk_key.clone(), c.lang.clone())).collect()
+                snapshot
+                    .claims_of(&b.ref_id)
+                    .map(|c| (c.chunk_key.clone(), c.lang.clone()))
+                    .collect()
             },
         })
         .collect();
@@ -705,19 +855,20 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
     };
 
     // --- Run directory --------------------------------------------------------
-    let (run_id, dir, previous) = match &args.resume {
-        Some(id) => {
-            let dir = run_dir_of(id)?;
-            let previous = read_json(&dir.join(RUN_FILE))?;
-            let run_id = previous.get("run_id").and_then(Value::as_str).unwrap_or(id).to_owned();
-            (run_id, dir, Some(previous))
-        }
-        None => {
-            let run_id = Uuid::now_v7().to_string();
-            let dir = eval_root().join("runs").join(&run_id);
-            std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-            (run_id, dir, None)
-        }
+    let (run_id, dir, previous) = if let Some(id) = &args.resume {
+        let dir = run_dir_of(id)?;
+        let previous = read_json(&dir.join(RUN_FILE))?;
+        let run_id = previous
+            .get("run_id")
+            .and_then(Value::as_str)
+            .unwrap_or(id)
+            .to_owned();
+        (run_id, dir, Some(previous))
+    } else {
+        let run_id = Uuid::now_v7().to_string();
+        let dir = eval_root().join("runs").join(&run_id);
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        (run_id, dir, None)
     };
 
     let pinned = setup::build(
@@ -735,7 +886,12 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
 
     let (test_serious, test_other) = snapshot.test_counts();
     let cfg = &pinned.env.cfg;
-    let gate_mode = gate::gate_mode(test_serious, test_other, cfg.train.min_reference_serious, cfg.train.min_reference_other);
+    let gate_mode = gate::gate_mode(
+        test_serious,
+        test_other,
+        cfg.train.min_reference_serious,
+        cfg.train.min_reference_other,
+    );
     let mut meta = json!({
         "run_id": run_id,
         "started_at": wall_now(),
@@ -759,7 +915,15 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
         "limits": LIMITS,
     });
     if let Some(previous) = &previous {
-        for key in ["reference", "split", "provider", "stages", "models", "candidate", "clock"] {
+        for key in [
+            "reference",
+            "split",
+            "provider",
+            "stages",
+            "models",
+            "candidate",
+            "clock",
+        ] {
             anyhow::ensure!(
                 previous.get(key) == meta.get(key),
                 "--resume {run_id}: {key} differs from the stored run ({} then, {} now)",
@@ -773,7 +937,8 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
     }
     write_json(&dir.join(RUN_FILE), &meta)?;
 
-    let (n_bands, errored, quote_invariant_failed) = process_all(&pinned, &dir, &tasks, stages).await?;
+    let (n_bands, errored, quote_invariant_failed) =
+        process_all(&pinned, &dir, &tasks, stages).await?;
 
     // Entity-resolution pairs ride along with a full run (`eval er` writes
     // the same file on its own).
@@ -797,18 +962,31 @@ pub async fn run(args: RunArgs, ctx: &Ctx) -> anyhow::Result<()> {
 pub async fn rescore(run: &str, scorer: Option<&str>, ctx: &Ctx) -> anyhow::Result<()> {
     let source = run_dir_of(run)?;
     let old = read_json(&source.join(RUN_FILE))?;
-    let old_id = old.get("run_id").and_then(Value::as_str).unwrap_or(run).to_owned();
+    let old_id = old
+        .get("run_id")
+        .and_then(Value::as_str)
+        .unwrap_or(run)
+        .to_owned();
     let band_rows = read_jsonl_optional(&source.join(PER_BAND))?;
-    anyhow::ensure!(!band_rows.is_empty(), "{}: no per_band.jsonl rows to rescore (the run had no score stage)", source.display());
+    anyhow::ensure!(
+        !band_rows.is_empty(),
+        "{}: no per_band.jsonl rows to rescore (the run had no score stage)",
+        source.display()
+    );
     let mut tasks = Vec::with_capacity(band_rows.len());
     for row in &band_rows {
-        let ref_id = row.get("ref_id").and_then(Value::as_str).context("per_band.jsonl: row without ref_id")?;
+        let ref_id = row
+            .get("ref_id")
+            .and_then(Value::as_str)
+            .context("per_band.jsonl: row without ref_id")?;
         let entity = row
             .get("entity_id")
             .and_then(Value::as_str)
             .map(str::parse::<EntityId>)
             .transpose()?
-            .with_context(|| format!("{ref_id}: the stored run resolved no entity; it cannot be rescored"))?;
+            .with_context(|| {
+                format!("{ref_id}: the stored run resolved no entity; it cannot be rescored")
+            })?;
         tasks.push(BandTask {
             ref_id: ref_id.to_owned(),
             split: row.get("split").and_then(Value::as_str).map(str::to_owned),
@@ -819,18 +997,44 @@ pub async fn rescore(run: &str, scorer: Option<&str>, ctx: &Ctx) -> anyhow::Resu
         });
     }
     tasks.sort_by(|a, b| a.ref_id.cmp(&b.ref_id));
-    let clock = old.get("clock").and_then(Value::as_str).context("run.json records no clock")?;
+    let clock = old
+        .get("clock")
+        .and_then(Value::as_str)
+        .context("run.json records no clock")?;
     let clock = parse_ts(clock)?;
-    let provider = old.get("provider").and_then(Value::as_str).unwrap_or("cpu-int8").to_owned();
-    let mut models: Map<String, Value> = old.get("models").and_then(Value::as_object).cloned().context("run.json records no models")?;
+    let provider = old
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or("cpu-int8")
+        .to_owned();
+    let mut models: Map<String, Value> = old
+        .get("models")
+        .and_then(Value::as_object)
+        .cloned()
+        .context("run.json records no models")?;
     // The chain is not loaded; only the stage stamps and the scorer matter.
-    models.retain(|key, _| key == "scorer_version" || CHAIN_STAGES.iter().any(|r| r.as_str() == key));
-    let stored_fake = models.values().filter_map(Value::as_str).any(|v| v.ends_with(bb_core::inference::fake::FAKE_SUFFIX));
-    let model_set = if stored_fake { ModelSet::Active } else { ModelSet::Pinned(models) };
+    models
+        .retain(|key, _| key == "scorer_version" || CHAIN_STAGES.iter().any(|r| r.as_str() == key));
+    let stored_fake = models
+        .values()
+        .filter_map(Value::as_str)
+        .any(|v| v.ends_with(bb_core::inference::fake::FAKE_SUFFIX));
+    let model_set = if stored_fake {
+        ModelSet::Active
+    } else {
+        ModelSet::Pinned(models)
+    };
 
     let pinned = setup::build(
         ctx,
-        &Plan { models: model_set, provider: &provider, candidate: scorer, clock, chain: false, scorer: true },
+        &Plan {
+            models: model_set,
+            provider: &provider,
+            candidate: scorer,
+            clock,
+            chain: false,
+            scorer: true,
+        },
     )
     .await?;
 
@@ -841,7 +1045,10 @@ pub async fn rescore(run: &str, scorer: Option<&str>, ctx: &Ctx) -> anyhow::Resu
     let mut stamped = pinned.models.clone();
     if stored_fake {
         // Keep the stored stage stamps: they say which models wrote the claims.
-        if let (Some(new), Some(stored)) = (stamped.as_object_mut(), old.get("models").and_then(Value::as_object)) {
+        if let (Some(new), Some(stored)) = (
+            stamped.as_object_mut(),
+            old.get("models").and_then(Value::as_object),
+        ) {
             for role in CHAIN_STAGES {
                 if let Some(v) = stored.get(role.as_str()) {
                     new.insert(role.as_str().to_owned(), v.clone());
@@ -864,14 +1071,18 @@ pub async fn rescore(run: &str, scorer: Option<&str>, ctx: &Ctx) -> anyhow::Resu
     // Retrieval and span output do not change when only the scorer does.
     for name in [PER_CHUNK, PER_SPAN, ER_FILE] {
         if source.join(name).is_file() {
-            std::fs::copy(source.join(name), dir.join(name)).with_context(|| format!("copying {name}"))?;
+            std::fs::copy(source.join(name), dir.join(name))
+                .with_context(|| format!("copying {name}"))?;
         }
     }
-    let (n_bands, errored, quote_invariant_failed) = process_all(&pinned, &dir, &tasks, Stages::Score).await?;
-    let stored_failures = old.pointer("/counters/quote_invariant_failed").and_then(Value::as_u64).unwrap_or(0);
+    let (n_bands, errored, quote_invariant_failed) =
+        process_all(&pinned, &dir, &tasks, Stages::Score).await?;
+    let stored_failures = old
+        .pointer("/counters/quote_invariant_failed")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     meta["finished_at"] = json!(wall_now());
-    meta["counters"] =
-        json!({"quote_invariant_failed": stored_failures + quote_invariant_failed, "bands": n_bands, "errored_bands": errored});
+    meta["counters"] = json!({"quote_invariant_failed": stored_failures + quote_invariant_failed, "bands": n_bands, "errored_bands": errored});
     write_json(&dir.join(RUN_FILE), &meta)?;
     pinned.release().await?;
     emit(&json!({"run_id": run_id, "run_dir": absolute(&dir), "rescored_from": old_id}))
@@ -883,12 +1094,18 @@ pub fn export_features(run: &str) -> anyhow::Result<()> {
     let dir = run_dir_of(run)?;
     let meta = read_json(&dir.join(RUN_FILE))?;
     let band_rows = read_jsonl_optional(&dir.join(PER_BAND))?;
-    anyhow::ensure!(!band_rows.is_empty(), "{}: no per_band.jsonl rows (the run had no score stage)", dir.display());
+    anyhow::ensure!(
+        !band_rows.is_empty(),
+        "{}: no per_band.jsonl rows (the run had no score stage)",
+        dir.display()
+    );
     let mut rows = Vec::with_capacity(band_rows.len());
     let mut skipped = 0usize;
     for row in &band_rows {
         let errored = row.get("error").is_some_and(|e| !e.is_null());
-        let features = row.get("features").filter(|f| f.as_object().is_some_and(|m| !m.is_empty()));
+        let features = row
+            .get("features")
+            .filter(|f| f.as_object().is_some_and(|m| !m.is_empty()));
         match (errored, features) {
             (false, Some(features)) => rows.push(json!({
                 "ref_id": row.get("ref_id"),

@@ -37,9 +37,11 @@ pub const ACCEPT_HTML: &str = "text/html,application/xhtml+xml;q=0.9";
 /// `Accept` value for JSON APIs.
 pub const ACCEPT_JSON: &str = "application/json";
 /// `Accept` value for feeds.
-pub const ACCEPT_FEED: &str = "application/atom+xml,application/rss+xml,application/xml;q=0.9,text/xml;q=0.8";
+pub const ACCEPT_FEED: &str =
+    "application/atom+xml,application/rss+xml,application/xml;q=0.9,text/xml;q=0.8";
 /// `Accept` value for pages that may be HTML or PDF.
-pub const ACCEPT_DOCUMENT: &str = "text/html,application/xhtml+xml;q=0.9,application/pdf;q=0.8,text/plain;q=0.5";
+pub const ACCEPT_DOCUMENT: &str =
+    "text/html,application/xhtml+xml;q=0.9,application/pdf;q=0.8,text/plain;q=0.5";
 /// `Accept` value for SPARQL JSON results.
 pub const ACCEPT_SPARQL: &str = "application/sparql-results+json,application/json;q=0.9";
 
@@ -69,13 +71,21 @@ impl ApiEndpoint {
     /// An API endpoint.
     #[must_use]
     pub const fn api(host: &'static str, path_prefix: &'static str) -> Self {
-        Self { host, path_prefix, kind: EndpointKind::Api }
+        Self {
+            host,
+            path_prefix,
+            kind: EndpointKind::Api,
+        }
     }
 
     /// A dump location.
     #[must_use]
     pub const fn dump(host: &'static str, path_prefix: &'static str) -> Self {
-        Self { host, path_prefix, kind: EndpointKind::Dump }
+        Self {
+            host,
+            path_prefix,
+            kind: EndpointKind::Dump,
+        }
     }
 
     /// Whether `url` falls inside this endpoint.
@@ -145,7 +155,10 @@ impl KnownIds {
     /// The first ID of a source.
     #[must_use]
     pub fn first(&self, source: &str) -> Option<&str> {
-        self.ids.get(source).and_then(|v| v.first()).map(String::as_str)
+        self.ids
+            .get(source)
+            .and_then(|v| v.first())
+            .map(String::as_str)
     }
 
     /// Every ID of a source.
@@ -164,7 +177,8 @@ impl KnownIds {
         for x in repo::entity::external_ids(conn, entity_id).await? {
             ids.entry(x.source).or_default().push(x.external_id);
         }
-        let same = repo::entity::find_by_name_norm(conn, Some(entity.kind), &entity.name_norm, 2).await?;
+        let same =
+            repo::entity::find_by_name_norm(conn, Some(entity.kind), &entity.name_norm, 2).await?;
         Ok(Self {
             entity_id: Some(entity_id),
             kind: Some(entity.kind),
@@ -233,7 +247,11 @@ impl FetchRequest {
     /// A JSON API request.
     #[must_use]
     pub fn json(url: Url) -> Self {
-        Self { accept: ACCEPT_JSON, basis_hint: Some(AccessBasis::ApiTerms), ..Self::new(url) }
+        Self {
+            accept: ACCEPT_JSON,
+            basis_hint: Some(AccessBasis::ApiTerms),
+            ..Self::new(url)
+        }
     }
 
     /// Sets the `Accept` value.
@@ -370,7 +388,10 @@ impl ExtRef {
     /// Builds a reference.
     #[must_use]
     pub fn new(source: &str, external_id: impl Into<String>) -> Self {
-        Self { source: source.to_owned(), external_id: external_id.into() }
+        Self {
+            source: source.to_owned(),
+            external_id: external_id.into(),
+        }
     }
 
     /// `source:external_id`, the form used in suppression entries.
@@ -429,13 +450,21 @@ impl AliasRecord {
     /// A plain alias.
     #[must_use]
     pub fn new(alias: impl Into<String>) -> Self {
-        Self { alias: alias.into(), kind: AliasKind::Alias, lang: None }
+        Self {
+            alias: alias.into(),
+            kind: AliasKind::Alias,
+            lang: None,
+        }
     }
 
     /// An alias of a given kind.
     #[must_use]
     pub fn of_kind(alias: impl Into<String>, kind: AliasKind) -> Self {
-        Self { alias: alias.into(), kind, lang: None }
+        Self {
+            alias: alias.into(),
+            kind,
+            lang: None,
+        }
     }
 
     /// Sets the language.
@@ -508,13 +537,21 @@ impl EdgeEnd {
     #[must_use]
     pub fn named(ext: ExtRef, kind: EntityKind, name: impl Into<String>) -> Self {
         let name: String = name.into();
-        Self { ext, kind, name: (!name.trim().is_empty()).then_some(name) }
+        Self {
+            ext,
+            kind,
+            name: (!name.trim().is_empty()).then_some(name),
+        }
     }
 
     /// An endpoint that must already exist.
     #[must_use]
     pub fn known(ext: ExtRef, kind: EntityKind) -> Self {
-        Self { ext, kind, name: None }
+        Self {
+            ext,
+            kind,
+            name: None,
+        }
     }
 }
 
@@ -567,7 +604,7 @@ impl EdgeRecord {
 }
 
 /// "The entity with ID `subject` also has ID `other`" (e.g. Wikidata says
-/// Q123 has MusicBrainz ID X).
+/// Q123 has `MusicBrainz` ID X).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdAssertion {
     /// The entity the statement is about.
@@ -655,13 +692,27 @@ impl FollowUp {
     /// A follow-up for the parsed document's own entity.
     #[must_use]
     pub fn same_entity(connector: &str, fetch_ref: FetchRef, priority: i16) -> Self {
-        Self { connector: connector.to_owned(), fetch_ref, priority, about: None, same_entity: true, only_if_new: false }
+        Self {
+            connector: connector.to_owned(),
+            fetch_ref,
+            priority,
+            about: None,
+            same_entity: true,
+            only_if_new: false,
+        }
     }
 
     /// A follow-up not tied to the document's entity.
     #[must_use]
     pub fn other(connector: &str, fetch_ref: FetchRef, priority: i16) -> Self {
-        Self { connector: connector.to_owned(), fetch_ref, priority, about: None, same_entity: false, only_if_new: false }
+        Self {
+            connector: connector.to_owned(),
+            fetch_ref,
+            priority,
+            about: None,
+            same_entity: false,
+            only_if_new: false,
+        }
     }
 }
 
@@ -736,7 +787,10 @@ impl ParsedRecords {
     /// Whether the parse produced nothing at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.record_count() == 0 && self.text.is_empty() && self.sub_docs.is_empty() && self.leads.is_empty()
+        self.record_count() == 0
+            && self.text.is_empty()
+            && self.sub_docs.is_empty()
+            && self.leads.is_empty()
     }
 }
 
@@ -818,7 +872,10 @@ pub trait Connector: Send + Sync {
     /// Expands a seed into references. May issue requests through
     /// [`DiscoverCtx::get`]. Dump connectors stream and write here.
     async fn discover(&self, _ctx: &DiscoverCtx, seed: Seed) -> Result<Discovery> {
-        Err(Error::Invalid(format!("connector {} has no discovery for seed {seed:?}", self.name())))
+        Err(Error::Invalid(format!(
+            "connector {} has no discovery for seed {seed:?}",
+            self.name()
+        )))
     }
 
     /// Requests needed to fetch one reference. Pure: no I/O.
@@ -841,7 +898,9 @@ pub struct DiscoverCtx {
 
 impl std::fmt::Debug for DiscoverCtx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DiscoverCtx").field("connector", &self.connector).finish_non_exhaustive()
+        f.debug_struct("DiscoverCtx")
+            .field("connector", &self.connector)
+            .finish_non_exhaustive()
     }
 }
 
@@ -873,9 +932,15 @@ impl DiscoverCtx {
 
     /// External IDs of one source already stored, as a filter set for dump
     /// passes.
-    pub async fn external_ids(&self, source: &str, kind: Option<EntityKind>, in_scope_only: bool) -> Result<HashSet<String>> {
+    pub async fn external_ids(
+        &self,
+        source: &str,
+        kind: Option<EntityKind>,
+        in_scope_only: bool,
+    ) -> Result<HashSet<String>> {
         let mut conn = bb_db::acquire(&self.ingest.env.pool).await?;
-        let ids = repo::source::external_ids_of_source(&mut conn, source, kind, in_scope_only).await?;
+        let ids =
+            repo::source::external_ids_of_source(&mut conn, source, kind, in_scope_only).await?;
         Ok(ids.into_iter().collect())
     }
 
@@ -913,19 +978,34 @@ impl DiscoverCtx {
             domains.push(domain);
         }
         let mut conn = bb_db::acquire(&self.ingest.env.pool).await?;
-        let known: HashSet<String> = repo::source::known_urls(&mut conn, &canon_urls).await?.into_iter().collect();
+        let known: HashSet<String> = repo::source::known_urls(&mut conn, &canon_urls)
+            .await?
+            .into_iter()
+            .collect();
         let mut uniq_domains = domains.clone();
         uniq_domains.sort();
         uniq_domains.dedup();
-        let off: HashSet<String> = repo::source::disabled_domains(&mut conn, &uniq_domains).await?.into_iter().collect();
-        let suppressed_urls: HashSet<String> = repo::source::suppressed_values(&mut conn, "url").await?.into_iter().collect();
+        let off: HashSet<String> = repo::source::disabled_domains(&mut conn, &uniq_domains)
+            .await?
+            .into_iter()
+            .collect();
+        let suppressed_urls: HashSet<String> = repo::source::suppressed_values(&mut conn, "url")
+            .await?
+            .into_iter()
+            .collect();
         let suppressed_domains: HashSet<String> =
-            repo::source::suppressed_values(&mut conn, "domain").await?.into_iter().collect();
+            repo::source::suppressed_values(&mut conn, "domain")
+                .await?
+                .into_iter()
+                .collect();
         Ok(canon_urls
             .into_iter()
             .zip(domains)
             .filter(|(u, d)| {
-                !known.contains(u) && !off.contains(d) && !suppressed_urls.contains(u) && !suppressed_domains.contains(d)
+                !known.contains(u)
+                    && !off.contains(d)
+                    && !suppressed_urls.contains(u)
+                    && !suppressed_domains.contains(d)
             })
             .map(|(u, _)| u)
             .collect())
@@ -934,7 +1014,13 @@ impl DiscoverCtx {
     /// The connector's settings.
     #[must_use]
     pub fn config(&self) -> ConnectorConfig {
-        self.ingest.env.cfg.connectors.get(&self.connector).cloned().unwrap_or_default()
+        self.ingest
+            .env
+            .cfg
+            .connectors
+            .get(&self.connector)
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
@@ -944,7 +1030,10 @@ impl DiscoverCtx {
 #[must_use]
 pub fn alias_ngrams(text: &str) -> Vec<String> {
     let norm = match_form(text);
-    let words: Vec<&str> = norm.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = norm
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
     let mut out = Vec::new();
     for n in 1..=4usize {
         if words.len() < n {
@@ -997,7 +1086,9 @@ pub struct ConnectorRegistry {
 
 impl std::fmt::Debug for ConnectorRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ConnectorRegistry").field("names", &self.names()).finish()
+        f.debug_struct("ConnectorRegistry")
+            .field("names", &self.names())
+            .finish()
     }
 }
 
@@ -1024,11 +1115,15 @@ impl ConnectorRegistry {
 
     /// An enabled connector, or the reason a job for it is dead.
     pub fn enabled(&self, name: &str) -> Result<Arc<dyn Connector>> {
-        let connector = self.get(name).ok_or_else(|| Error::Invalid(format!("unknown connector {name}")))?;
+        let connector = self
+            .get(name)
+            .ok_or_else(|| Error::Invalid(format!("unknown connector {name}")))?;
         if self.enabled.contains(connector.name()) {
             Ok(connector)
         } else {
-            Err(Error::Forbidden(format!("connector {name} is disabled ([connectors.{name}] enabled = false)")))
+            Err(Error::Forbidden(format!(
+                "connector {name} is disabled ([connectors.{name}] enabled = false)"
+            )))
         }
     }
 
@@ -1053,7 +1148,11 @@ impl ConnectorRegistry {
     /// Enabled connectors.
     #[must_use]
     pub fn all_enabled(&self) -> Vec<Arc<dyn Connector>> {
-        self.connectors.values().filter(|c| self.enabled.contains(c.name())).cloned().collect()
+        self.connectors
+            .values()
+            .filter(|c| self.enabled.contains(c.name()))
+            .cloned()
+            .collect()
     }
 
     /// The connector that owns an external-ID source key, for stub fetches.
@@ -1090,7 +1189,10 @@ mod tests {
     #[test]
     fn ngrams_respect_the_length_rule() {
         let grams = alias_ngrams("Burzum cancels Oslo show");
-        assert!(!grams.contains(&"burzum".to_owned()), "six letters, one word: too short");
+        assert!(
+            !grams.contains(&"burzum".to_owned()),
+            "six letters, one word: too short"
+        );
         assert!(grams.contains(&"burzum cancels".to_owned()));
         let grams = alias_ngrams("Darkthrone interview");
         assert!(grams.contains(&"darkthrone".to_owned()));

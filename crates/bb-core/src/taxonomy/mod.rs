@@ -203,7 +203,8 @@ pub struct Wording {
 impl Wording {
     /// Parses a wording file and checks it covers all five tiers.
     pub fn from_toml(text: &str) -> Result<Self> {
-        let w: Self = toml::from_str(text).map_err(|e| Error::Invalid(format!("wording.toml: {e}")))?;
+        let w: Self =
+            toml::from_str(text).map_err(|e| Error::Invalid(format!("wording.toml: {e}")))?;
         for t in Tier::ALL {
             if !w.tier.iter().any(|tw| tw.tier == t.value()) {
                 return Err(Error::Invalid(format!("wording.toml: no entry for {t}")));
@@ -245,7 +246,12 @@ impl Wording {
     /// Lower-case forbidden phrases that apply to a summary at `tier`:
     /// the all-tier list plus the tier's own.
     pub fn forbidden_for(&self, tier: Tier) -> Vec<&str> {
-        let mut out: Vec<&str> = self.forbidden_all.patterns.iter().map(String::as_str).collect();
+        let mut out: Vec<&str> = self
+            .forbidden_all
+            .patterns
+            .iter()
+            .map(String::as_str)
+            .collect();
         if let Ok(tw) = self.for_tier(tier) {
             out.extend(tw.forbidden.iter().map(String::as_str));
         }

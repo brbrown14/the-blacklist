@@ -62,7 +62,9 @@ def test_threshold_for_recall():
     assert theta == pytest.approx(0.02, abs=2e-6)
     assert sum(s >= theta for s in scores) == 98
     # Negatives do not move it; fewer than 50 positives means no positive may be missed.
-    assert threshold_for_recall([0.9, 0.2, 0.4, 0.99], [True, False, True, False], 0.98) == pytest.approx(0.4, abs=2e-6)
+    assert threshold_for_recall([0.9, 0.2, 0.4, 0.99], [True, False, True, False], 0.98) == pytest.approx(
+        0.4, abs=2e-6
+    )
     assert threshold_for_recall([0.5], [False]) is None
 
 
@@ -88,7 +90,12 @@ def test_calibration_json_shape_for_s3():
         "inputs": ["input_ids", "attention_mask"],
         "heads": [
             {"name": "type", "output": "logits_type", "temperature": 1.31, "labels": list(L.S3_TYPE)},
-            {"name": "polarity", "output": "logits_polarity", "temperature": 1.12, "labels": list(L.S3_POLARITY)},
+            {
+                "name": "polarity",
+                "output": "logits_polarity",
+                "temperature": 1.12,
+                "labels": list(L.S3_POLARITY),
+            },
         ],
         "thresholds": {"theta_type": 0.55},
         "max_length": 512,
@@ -106,13 +113,26 @@ def test_calibration_json_per_stage_details():
     assert s5["extra"]["truncation"] == "only_first" and s5["pad_token_id"] == 0
     assert s5["heads"][0]["labels"] == ["entailment", "neutral", "contradiction"]
     s2 = build_calibration("s2", {}, {}, 512, 1)
-    assert s2["heads"][0]["labels"][:3] == ["O", "B-EVIDENCE", "I-EVIDENCE"] and len(s2["heads"][0]["labels"]) == 9
+    assert (
+        s2["heads"][0]["labels"][:3] == ["O", "B-EVIDENCE", "I-EVIDENCE"]
+        and len(s2["heads"][0]["labels"]) == 9
+    )
     scorer = scorer_calibration({"theta_serious": 0.72})
     assert scorer["stage"] == "scorer" and scorer["heads"] == [] and scorer["format"] == 1
 
 
 def test_label_sets_match_the_contract():
-    assert L.S2 == ("O", "B-EVIDENCE", "I-EVIDENCE", "B-SPEAKER", "I-SPEAKER", "B-REL_ENTITY", "I-REL_ENTITY", "B-DATE", "I-DATE")
+    assert L.S2 == (
+        "O",
+        "B-EVIDENCE",
+        "I-EVIDENCE",
+        "B-SPEAKER",
+        "I-SPEAKER",
+        "B-REL_ENTITY",
+        "I-REL_ENTITY",
+        "B-DATE",
+        "I-DATE",
+    )
     assert len(L.S3_TYPE) == 13 and L.S3_TYPE[-1] == "none"
     assert L.S4 == ("yes", "no", "cannot_tell")
 

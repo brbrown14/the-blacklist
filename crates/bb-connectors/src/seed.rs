@@ -112,26 +112,36 @@ pub fn default_weight(tier: ReputationTier) -> f32 {
 
 /// Parses `source_domains.toml`.
 pub fn parse_domains(text: &str, default_delay_ms: i32) -> Result<Vec<DomainSeed>> {
-    let file: DomainsFile = toml::from_str(text).map_err(|e| Error::invalid(format!("{DOMAINS_FILE}: {e}")))?;
+    let file: DomainsFile =
+        toml::from_str(text).map_err(|e| Error::invalid(format!("{DOMAINS_FILE}: {e}")))?;
     let mut out = Vec::with_capacity(file.domain.len());
     for d in file.domain {
         let domain = d.domain.trim().to_ascii_lowercase();
         if domain.is_empty() || canon::registrable_domain_of_host(&domain) != domain {
-            return Err(Error::invalid(format!("{DOMAINS_FILE}: {domain:?} is not a registrable domain")));
+            return Err(Error::invalid(format!(
+                "{DOMAINS_FILE}: {domain:?} is not a registrable domain"
+            )));
         }
         if canon::is_excluded_domain(&domain) {
-            return Err(Error::invalid(format!("{DOMAINS_FILE}: {domain} is on the excluded list")));
+            return Err(Error::invalid(format!(
+                "{DOMAINS_FILE}: {domain} is on the excluded list"
+            )));
         }
         let reputation: ReputationTier = d.reputation.parse()?;
         let min_delay_ms = d.min_delay_ms.unwrap_or(default_delay_ms);
         if min_delay_ms < 100 {
-            return Err(Error::invalid(format!("{DOMAINS_FILE}: {domain}: min_delay_ms below 100")));
+            return Err(Error::invalid(format!(
+                "{DOMAINS_FILE}: {domain}: min_delay_ms below 100"
+            )));
         }
         out.push(DomainSeed {
             independence_group: d.independence_group.unwrap_or_else(|| domain.clone()),
             domain,
             reputation,
-            weight: d.weight.unwrap_or_else(|| default_weight(reputation)).clamp(0.0, 1.0),
+            weight: d
+                .weight
+                .unwrap_or_else(|| default_weight(reputation))
+                .clamp(0.0, 1.0),
             min_delay_ms,
             strict: d.strict,
             daily_cap: d.daily_cap,
@@ -144,13 +154,24 @@ pub fn parse_domains(text: &str, default_delay_ms: i32) -> Result<Vec<DomainSeed
 
 /// Parses `crawl_feeds.toml`.
 pub fn parse_feeds(text: &str) -> Result<Vec<FeedSeed>> {
-    let file: FeedsFile = toml::from_str(text).map_err(|e| Error::invalid(format!("{FEEDS_FILE}: {e}")))?;
+    let file: FeedsFile =
+        toml::from_str(text).map_err(|e| Error::invalid(format!("{FEEDS_FILE}: {e}")))?;
     let mut out = Vec::with_capacity(file.feed.len());
     for f in file.feed {
+        // Also rejects NaN.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
         if !(f.interval_hours >= 0.25) {
-            return Err(Error::invalid(format!("{FEEDS_FILE}: {}: interval_hours below 0.25", f.connector)));
+            return Err(Error::invalid(format!(
+                "{FEEDS_FILE}: {}: interval_hours below 0.25",
+                f.connector
+            )));
         }
-        out.push(FeedSeed { connector: f.connector, seed: f.seed, interval_secs: f.interval_hours * 3600.0, enabled: f.enabled });
+        out.push(FeedSeed {
+            connector: f.connector,
+            seed: f.seed,
+            interval_secs: f.interval_hours * 3600.0,
+            enabled: f.enabled,
+        });
     }
     Ok(out)
 }
@@ -193,7 +214,9 @@ pub async fn apply(env: &Env, seed_dir: &Path) -> Result<SeedReport> {
     }
     for f in &feeds {
         let seed = serde_json::to_value(&f.seed)?;
-        if repo::crawl::upsert_feed(&mut tx, &f.connector, &seed, f.interval_secs, f.enabled).await? {
+        if repo::crawl::upsert_feed(&mut tx, &f.connector, &seed, f.interval_secs, f.enabled)
+            .await?
+        {
             report.feeds_inserted += 1;
         } else {
             report.feeds_updated += 1;
@@ -232,9 +255,21 @@ mod tests {
 
     #[test]
     fn bad_domains_are_refused() {
-        assert!(parse_domains("[[domain]]\ndomain = \"www.example.org\"\nreputation = \"unknown\"\n", 5000).is_err());
-        assert!(parse_domains("[[domain]]\ndomain = \"example.org\"\nreputation = \"nonsense\"\n", 5000).is_err());
-        assert!(parse_domains("[[domain]]\ndomain = \"example.org\"\nreputation = \"unknown\"\nextra = 1\n", 5000).is_err());
+        assert!(parse_domains(
+            "[[domain]]\ndomain = \"www.example.org\"\nreputation = \"unknown\"\n",
+            5000
+        )
+        .is_err());
+        assert!(parse_domains(
+            "[[domain]]\ndomain = \"example.org\"\nreputation = \"nonsense\"\n",
+            5000
+        )
+        .is_err());
+        assert!(parse_domains(
+            "[[domain]]\ndomain = \"example.org\"\nreputation = \"unknown\"\nextra = 1\n",
+            5000
+        )
+        .is_err());
     }
 
     #[test]
@@ -253,7 +288,12 @@ mod tests {
         "#;
         let f = parse_feeds(text).unwrap();
         assert_eq!(f.len(), 2);
-        assert_eq!(f[0].seed, Seed::Feed { url: "https://example.org/feed.xml".into() });
+        assert_eq!(
+            f[0].seed,
+            Seed::Feed {
+                url: "https://example.org/feed.xml".into()
+            }
+        );
         assert!((f[1].interval_secs - 604_800.0).abs() < 1e-6);
         assert!(!f[1].enabled);
     }

@@ -58,7 +58,9 @@ def export_fp32(model, stage: str, sample: dict[str, Any], pad_id: int, path: Pa
         "do_constant_folding": True,
     }
     if "dynamo" in inspect.signature(torch.onnx.export).parameters:
-        kwargs["dynamo"] = False  # newer torch defaults to the dynamo exporter; dynamic_axes belongs to this one
+        kwargs["dynamo"] = (
+            False  # newer torch defaults to the dynamo exporter; dynamic_axes belongs to this one
+        )
     scratch = path.parent / f".export-{path.name}"
     scratch.mkdir(parents=True, exist_ok=True)
     tmp = scratch / path.name
@@ -66,7 +68,9 @@ def export_fp32(model, stage: str, sample: dict[str, Any], pad_id: int, path: Pa
         torch.onnx.export(model, (ids, mask), str(tmp), **kwargs)
     extra = [p.name for p in scratch.iterdir() if p.name != path.name]
     if extra:
-        raise RuntimeError(f"the exporter wrote external data files {extra[:3]}; a single-file graph is required")
+        raise RuntimeError(
+            f"the exporter wrote external data files {extra[:3]}; a single-file graph is required"
+        )
     tmp.replace(path)
     scratch.rmdir()
     assert_no_fp16(path)
@@ -123,7 +127,9 @@ def ort_predict(
     return result
 
 
-def _argmax_flat(stage: str, logits: dict[str, list[np.ndarray]], features: Sequence[dict[str, Any]]) -> np.ndarray:
+def _argmax_flat(
+    stage: str, logits: dict[str, list[np.ndarray]], features: Sequence[dict[str, Any]]
+) -> np.ndarray:
     """All argmax decisions of a prediction as one vector (S2: real tokens only)."""
     parts = []
     for _head, out, _labels in L.HEADS[stage]:
@@ -161,7 +167,7 @@ def parity_report(
     a_int8 = _argmax_flat(stage, int8_logits, features)
     report: dict[str, Any] = {
         "n_windows": len(features),
-        "n_decisions": int(len(a_fp32)),
+        "n_decisions": len(a_fp32),
         "torch_vs_fp32_max_abs_logit_diff": max_diff,
         "torch_vs_fp32_argmax_agreement": agreement(a_torch, a_fp32),
         "int8_vs_fp32_argmax_agreement": agreement(a_int8, a_fp32),

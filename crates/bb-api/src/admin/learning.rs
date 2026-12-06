@@ -20,7 +20,10 @@ use bb_db::repo::review;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::ctx::{check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_id, read_json, record, required_text, Params, Rec};
+use super::ctx::{
+    check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_id, read_json, record,
+    required_text, Params, Rec,
+};
 use super::AdminState;
 use crate::auth::{Actor, Permission};
 use crate::error::{ApiError, ApiResult};
@@ -49,9 +52,14 @@ pub async fn spot_checks(
     let pending = p.bool("pending")?;
     let expire_days = i32::try_from(st.app.cfg.review.spot_checks.expire_days).unwrap_or(14);
     let mut conn = st.conn().await?;
-    let mut items = review::spot_checks_json(&mut conn, pending, expire_days, limit + 1, offset).await?;
+    let mut items =
+        review::spot_checks_json(&mut conn, pending, expire_days, limit + 1, offset).await?;
     for item in &mut items {
-        let options = item.get("stream").and_then(Value::as_str).map(answers_for).unwrap_or_default();
+        let options = item
+            .get("stream")
+            .and_then(Value::as_str)
+            .map(answers_for)
+            .unwrap_or_default();
         if let Some(obj) = item.as_object_mut() {
             obj.insert("answers".into(), json!(options));
         }
@@ -83,14 +91,22 @@ pub async fn answer(
     let note = clean(input.note.as_deref());
     let claim_id: Option<ClaimId> = match clean(input.claim_id.as_deref()) {
         None => None,
-        Some(c) => Some(c.parse().map_err(|_| invalid("claim_id", "invalid", "This is not a claim ID."))?),
+        Some(c) => Some(
+            c.parse()
+                .map_err(|_| invalid("claim_id", "invalid", "This is not a claim ID."))?,
+        ),
     };
     let now = st.now();
     let mut tx = st.begin().await?;
-    let row = review::spot_check_lock(&mut tx, id).await?.ok_or_else(|| ApiError::not_found("No spot check has this ID."))?;
+    let row = review::spot_check_lock(&mut tx, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No spot check has this ID."))?;
     check_etag(&headers, &row.etag)?;
     if row.answered {
-        return Err(conflict("already_answered", "This spot check has already been answered."));
+        return Err(conflict(
+            "already_answered",
+            "This spot check has already been answered.",
+        ));
     }
     if row.expired {
         return Err(conflict("expired", "This spot check has expired."));
@@ -101,7 +117,13 @@ pub async fn answer(
         .as_deref()
         .map(str::trim)
         .and_then(|a| allowed.iter().copied().find(|x| *x == a))
-        .ok_or_else(|| invalid("answer", "invalid", &format!("Use one of: {}.", allowed.join(", "))))?;
+        .ok_or_else(|| {
+            invalid(
+                "answer",
+                "invalid",
+                &format!("Use one of: {}.", allowed.join(", ")),
+            )
+        })?;
     if let Some(c) = claim_id {
         if review::claim_json(&mut tx, c).await?.is_none() {
             return Err(invalid("claim_id", "unknown", "No claim has this ID."));
@@ -118,7 +140,9 @@ pub async fn answer(
     let action = record(&mut tx, &actor, now, rec).await?;
     review::answer_spot_check(&mut tx, id, &stored, action, now).await?;
     bb_db::commit(tx).await?;
-    Ok(Json(json!({ "id": id, "answer": answer, "answered_at": bb_core::time::rfc3339(now) })))
+    Ok(Json(
+        json!({ "id": id, "answer": answer, "answered_at": bb_core::time::rfc3339(now) }),
+    ))
 }
 
 fn model_summary(m: &ModelVersion) -> Value {
@@ -148,32 +172,58 @@ pub async fn models(
     let status = Params(q).parse::<ModelStatus>("status")?;
     let mut conn = st.conn().await?;
     let rows = models::list(&mut conn, None, status, 200).await?;
-    Ok(Json(json!({ "items": rows.iter().map(model_summary).collect::<Vec<_>>(), "next_cursor": null })))
+    Ok(Json(
+        json!({ "items": rows.iter().map(model_summary).collect::<Vec<_>>(), "next_cursor": null }),
+    ))
 }
 
 /// `GET /models/{version}`: the gate report as the evaluator stored it in
 /// `model_version.metrics`.
-pub async fn model(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(version): Path<String>) -> ApiResult<Response> {
+pub async fn model(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(version): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::View)?;
     model_response(&st, &version).await
 }
 
 async fn model_response(st: &AdminState, version: &str) -> ApiResult<Response> {
     let mut conn = st.conn().await?;
-    let m = models::get_by_version(&mut conn, version).await?.ok_or_else(|| ApiError::not_found("No model has this version."))?;
+    let m = models::get_by_version(&mut conn, version)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No model has this version."))?;
     let etag = review::model_etag(&mut conn, version).await?;
     let active = models::active_for(&mut conn, m.role).await?;
     let mut body = model_summary(&m);
     if let Some(obj) = body.as_object_mut() {
         obj.insert("metrics".into(), m.metrics.clone());
-        obj.insert("gate".into(), m.metrics.get("gate").cloned().unwrap_or(Value::Null));
-        obj.insert("tier_changes".into(), m.metrics.get("tier_changes").cloned().unwrap_or_else(|| json!([])));
+        obj.insert(
+            "gate".into(),
+            m.metrics.get("gate").cloned().unwrap_or(Value::Null),
+        );
+        obj.insert(
+            "tier_changes".into(),
+            m.metrics
+                .get("tier_changes")
+                .cloned()
+                .unwrap_or_else(|| json!([])),
+        );
         obj.insert(
             "reviewed_disagreements".into(),
-            m.metrics.get("reviewed_disagreements").cloned().unwrap_or_else(|| json!({ "count": 0, "examples": [] })),
+            m.metrics
+                .get("reviewed_disagreements")
+                .cloned()
+                .unwrap_or_else(|| json!({ "count": 0, "examples": [] })),
         );
         obj.insert("data_manifest".into(), m.data_manifest.clone());
-        obj.insert("active".into(), active.as_ref().map_or(Value::Null, |a| json!({ "version": a.version, "metrics": a.metrics })));
+        obj.insert(
+            "active".into(),
+            active.as_ref().map_or(
+                Value::Null,
+                |a| json!({ "version": a.version, "metrics": a.metrics }),
+            ),
+        );
         obj.insert("etag".into(), json!(etag));
     }
     Ok(json_with_etag(StatusCode::OK, body))
@@ -197,11 +247,15 @@ pub async fn approve_model(
     let now = st.now();
     actor.require_step_up(now)?;
     let mut tx = st.begin().await?;
-    let (id, status, etag) =
-        review::model_lock(&mut tx, &version).await?.ok_or_else(|| ApiError::not_found("No model has this version."))?;
+    let (id, status, etag) = review::model_lock(&mut tx, &version)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No model has this version."))?;
     check_etag(&headers, &etag)?;
     if status != ModelStatus::AwaitingApproval.as_str() {
-        return Err(conflict("not_awaiting_approval", "Only a model that is awaiting approval can be approved."));
+        return Err(conflict(
+            "not_awaiting_approval",
+            "Only a model that is awaiting approval can be approved.",
+        ));
     }
     let previous = models::activate(&mut tx, &version, Some(actor.id())).await?;
     let job = queue::enqueue_singleton(
@@ -241,14 +295,21 @@ pub async fn reject_model(
     let now = st.now();
     actor.require_step_up(now)?;
     let mut tx = st.begin().await?;
-    let (id, status, etag) =
-        review::model_lock(&mut tx, &version).await?.ok_or_else(|| ApiError::not_found("No model has this version."))?;
+    let (id, status, etag) = review::model_lock(&mut tx, &version)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No model has this version."))?;
     check_etag(&headers, &etag)?;
     if status != ModelStatus::AwaitingApproval.as_str() {
-        return Err(conflict("not_awaiting_approval", "Only a model that is awaiting approval can be rejected."));
+        return Err(conflict(
+            "not_awaiting_approval",
+            "Only a model that is awaiting approval can be rejected.",
+        ));
     }
     if !models::set_status(&mut tx, &version, ModelStatus::Rejected, Some(actor.id())).await? {
-        return Err(conflict("not_awaiting_approval", "The model changed state; reload."));
+        return Err(conflict(
+            "not_awaiting_approval",
+            "The model changed state; reload.",
+        ));
     }
     record(
         &mut tx,

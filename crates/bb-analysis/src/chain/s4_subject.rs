@@ -70,24 +70,45 @@ fn overlaps(m: &MentionSpan, lo: usize, hi: usize) -> bool {
 /// Computes the markers for one span. `mentions` are the mentions of this
 /// chunk only.
 #[must_use]
-pub fn markers(target: &Target, chunk: &ChunkDoc, mentions: &[MentionSpan], start: usize, end: usize) -> SubjectMarkers {
+pub fn markers(
+    target: &Target,
+    chunk: &ChunkDoc,
+    mentions: &[MentionSpan],
+    start: usize,
+    end: usize,
+) -> SubjectMarkers {
     let sentences = sentence_bounds(&chunk.text);
     let (lo, hi) = sentence_range_of(&sentences, start, end);
     let tid = target.id();
 
-    let in_sentence = mentions.iter().any(|m| m.entity_id == tid && overlaps(m, lo, hi))
-        || chunk.text.get(lo..hi).is_some_and(|s| target.named_in(&match_form(s)));
+    let in_sentence = mentions
+        .iter()
+        .any(|m| m.entity_id == tid && overlaps(m, lo, hi))
+        || chunk
+            .text
+            .get(lo..hi)
+            .is_some_and(|s| target.named_in(&match_form(s)));
     let target_alias = if in_sentence {
         AliasWhere::Sentence
-    } else if mentions.iter().any(|m| m.entity_id == tid) || target.named_in(&match_form(&chunk.text)) {
+    } else if mentions.iter().any(|m| m.entity_id == tid)
+        || target.named_in(&match_form(&chunk.text))
+    {
         AliasWhere::Chunk
-    } else if chunk.doc_title.as_deref().is_some_and(|t| target.named_in(&match_form(t))) {
+    } else if chunk
+        .doc_title
+        .as_deref()
+        .is_some_and(|t| target.named_in(&match_form(t)))
+    {
         AliasWhere::Title
     } else {
         AliasWhere::None
     };
 
-    let others: BTreeSet<EntityId> = mentions.iter().filter(|m| m.entity_id != tid).map(|m| m.entity_id).collect();
+    let others: BTreeSet<EntityId> = mentions
+        .iter()
+        .filter(|m| m.entity_id != tid)
+        .map(|m| m.entity_id)
+        .collect();
     let others_in_sentence: BTreeSet<EntityId> = mentions
         .iter()
         .filter(|m| m.entity_id != tid && overlaps(m, lo, hi))
@@ -112,17 +133,30 @@ pub fn markers(target: &Target, chunk: &ChunkDoc, mentions: &[MentionSpan], star
 /// feeds the cross-reference rule.
 #[must_use]
 pub fn s4_input(card: &TargetCard, chunk: &ChunkDoc, start: usize, end: usize) -> (String, String) {
-    crate::teacher::inputs::s4(&card.text, chunk.prev_text.as_deref(), &chunk.text, start, end)
+    crate::teacher::inputs::s4(
+        &card.text,
+        chunk.prev_text.as_deref(),
+        &chunk.text,
+        start,
+        end,
+    )
 }
 
 /// Runs S4; one distribution per pair.
-pub async fn classify(model: &dyn PairClassifier, pairs: &[(String, String)]) -> Result<Vec<Probs>> {
+pub async fn classify(
+    model: &dyn PairClassifier,
+    pairs: &[(String, String)],
+) -> Result<Vec<Probs>> {
     if pairs.is_empty() {
         return Ok(Vec::new());
     }
     let out = model.classify_pairs(pairs).await?;
     if out.len() != pairs.len() {
-        return Err(Error::internal(format!("S4 returned {} outputs for {} inputs", out.len(), pairs.len())));
+        return Err(Error::internal(format!(
+            "S4 returned {} outputs for {} inputs",
+            out.len(),
+            pairs.len()
+        )));
     }
     Ok(out)
 }
@@ -156,12 +190,22 @@ pub fn decide(out: &S4Out, theta_subject: f32) -> Subject {
 /// `yes`, `no`, `cannot_tell`) and returns the record, the decision and the
 /// decision margin.
 #[must_use]
-pub fn interpret(info: &ModelInfo, probs: &[f32], theta_subject: f32, alias_in_sentence: bool) -> (S4Out, Subject, f32) {
+pub fn interpret(
+    info: &ModelInfo,
+    probs: &[f32],
+    theta_subject: f32,
+    alias_in_sentence: bool,
+) -> (S4Out, Subject, f32) {
     let at = |label: &str, fallback: usize| {
         let idx = info.calibration.label_index(0, label).unwrap_or(fallback);
         probs.get(idx).copied().unwrap_or(0.0)
     };
-    let out = S4Out { yes: at("yes", 0), no: at("no", 1), cannot_tell: at("cannot_tell", 2), alias_in_sentence };
+    let out = S4Out {
+        yes: at("yes", 0),
+        no: at("no", 1),
+        cannot_tell: at("cannot_tell", 2),
+        alias_in_sentence,
+    };
     let subject = decide(&out, theta_subject);
     let mut sorted = [out.yes, out.no, out.cannot_tell];
     sorted.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
@@ -175,7 +219,12 @@ mod tests {
 
     #[test]
     fn decisions() {
-        let o = |yes, no, cannot_tell| S4Out { yes, no, cannot_tell, alias_in_sentence: false };
+        let o = |yes, no, cannot_tell| S4Out {
+            yes,
+            no,
+            cannot_tell,
+            alias_in_sentence: false,
+        };
         assert_eq!(decide(&o(0.9, 0.05, 0.05), 0.5), Subject::Yes);
         assert_eq!(decide(&o(0.45, 0.3, 0.25), 0.5), Subject::CannotTell);
         assert_eq!(decide(&o(0.1, 0.8, 0.1), 0.5), Subject::No);
@@ -190,7 +239,10 @@ mod tests {
         let probs = classify(
             &model,
             &[
-                (card.clone(), "⟨e⟩Example Band played a nazi festival.⟨/e⟩".to_owned()),
+                (
+                    card.clone(),
+                    "⟨e⟩Example Band played a nazi festival.⟨/e⟩".to_owned(),
+                ),
                 (card, "⟨e⟩They played a nazi festival.⟨/e⟩".to_owned()),
             ],
         )

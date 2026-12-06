@@ -29,7 +29,10 @@ pub struct Located {
 /// Characters that carry no content and are ignored when matching.
 #[must_use]
 pub fn is_zero_width(c: char) -> bool {
-    matches!(c, '\u{00AD}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}' | '\u{2060}')
+    matches!(
+        c,
+        '\u{00AD}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}' | '\u{2060}'
+    )
 }
 
 /// Whether a quote has an acceptable length (12–600 characters, ≥ 3 words).
@@ -37,7 +40,8 @@ pub fn is_zero_width(c: char) -> bool {
 pub fn quote_acceptable(quote: &str) -> bool {
     let q = quote.trim();
     let chars = q.chars().count();
-    chars >= MIN_QUOTE_CHARS && chars <= MAX_QUOTE_LEN && q.split_whitespace().count() >= MIN_QUOTE_WORDS
+    (MIN_QUOTE_CHARS..=MAX_QUOTE_LEN).contains(&chars)
+        && q.split_whitespace().count() >= MIN_QUOTE_WORDS
 }
 
 /// Collapses whitespace and control characters to single spaces, removes
@@ -48,7 +52,10 @@ fn squash(s: &str) -> (String, Vec<(u32, u32)>) {
     let mut map: Vec<(u32, u32)> = Vec::with_capacity(s.len());
     let mut pending_space: Option<(u32, u32)> = None;
     for (i, c) in s.char_indices() {
-        let range = (u32::try_from(i).unwrap_or(u32::MAX), u32::try_from(i + c.len_utf8()).unwrap_or(u32::MAX));
+        let range = (
+            u32::try_from(i).unwrap_or(u32::MAX),
+            u32::try_from(i + c.len_utf8()).unwrap_or(u32::MAX),
+        );
         if is_zero_width(c) {
             continue;
         }
@@ -86,7 +93,12 @@ impl<'a> Haystack<'a> {
     pub fn new(source: &'a str) -> Self {
         let form = match_form_with_offsets(source);
         let (squashed, map) = squash(&form.text);
-        Self { source, form, squashed, map }
+        Self {
+            source,
+            form,
+            squashed,
+            map,
+        }
     }
 
     /// Finds `needle` at or after source byte `from`. Tries the exact text
@@ -143,7 +155,11 @@ pub fn locate_quote(text: &str, quote: &str) -> Option<Located> {
         [] => None,
         [one] => {
             let (start, end, exact) = hay.find_from(one, 0)?;
-            Some(Located { start, end, how: if exact { "exact" } else { "normalised" } })
+            Some(Located {
+                start,
+                end,
+                how: if exact { "exact" } else { "normalised" },
+            })
         }
         many => {
             let mut cursor = 0usize;
@@ -156,7 +172,11 @@ pub fn locate_quote(text: &str, quote: &str) -> Option<Located> {
                 cursor = e;
             }
             let start = first_start?;
-            (cursor > start && cursor - start <= MAX_QUOTE_LEN).then_some(Located { start, end: cursor, how: "ellipsis" })
+            (cursor > start && cursor - start <= MAX_QUOTE_LEN).then_some(Located {
+                start,
+                end: cursor,
+                how: "ellipsis",
+            })
         }
     }
 }
@@ -175,10 +195,8 @@ pub fn locate_text(text: &str, needle: &str, near: (usize, usize)) -> Option<(us
     while let Some((s, e, _)) = hay.find_from(needle, from) {
         let dist = if e <= near.0 {
             near.0 - e
-        } else if s >= near.1 {
-            s - near.1
         } else {
-            0
+            s.saturating_sub(near.1)
         };
         let better = match best {
             Some((_, _, d)) => dist < d,
@@ -245,7 +263,10 @@ mod tests {
     fn zero_width_characters_are_ignored() {
         let text = "The band re\u{200b}leased a record on that label in 2003.";
         let l = locate_quote(text, "released a record on that label").unwrap();
-        assert_eq!(&text[l.start..l.end], "re\u{200b}leased a record on that label");
+        assert_eq!(
+            &text[l.start..l.end],
+            "re\u{200b}leased a record on that label"
+        );
     }
 
     #[test]

@@ -49,8 +49,14 @@ impl JobHandler for QueueVacuum {
     async fn handle(&self, ctx: &JobCtx, _payload: MaintPayload) -> JobOutcome {
         run_to_outcome(async {
             let mut conn = bb_db::acquire(&ctx.pool).await?;
-            let report = bb_db::queue::sweep(&mut conn, self.0.cfg.queue.done_retention_days).await?;
-            tracing::info!(vacuumed = report.vacuumed, requeued = report.requeued, dead = report.dead, "queue vacuumed");
+            let report =
+                bb_db::queue::sweep(&mut conn, self.0.cfg.queue.done_retention_days).await?;
+            tracing::info!(
+                vacuumed = report.vacuumed,
+                requeued = report.requeued,
+                dead = report.dead,
+                "queue vacuumed"
+            );
             Ok(())
         })
         .await
@@ -73,11 +79,20 @@ impl JobHandler for SessionGc {
             }
             // Same hourly pass: contact addresses of disputes closed more
             // than 90 days ago are deleted (privacy policy retention).
-            let purged = bb_db::repo::dispute::purge_contacts(&mut conn, ctx.clock.now(), DISPUTE_CONTACT_DAYS).await?;
+            let purged = bb_db::repo::dispute::purge_contacts(
+                &mut conn,
+                ctx.clock.now(),
+                DISPUTE_CONTACT_DAYS,
+            )
+            .await?;
             for id in &purged {
                 audit::append(
                     &mut conn,
-                    &audit::AuditEntry::new(audit::actor::system("retention"), "dispute.contact_purged").target("dispute", id),
+                    &audit::AuditEntry::new(
+                        audit::actor::system("retention"),
+                        "dispute.contact_purged",
+                    )
+                    .target("dispute", id),
                 )
                 .await?;
             }
@@ -160,10 +175,12 @@ impl JobHandler for AuditVerify {
 
 fn hex_of(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +191,11 @@ struct DiskGuard(Env);
 
 /// Share of the volume holding `path` that is used, from `df -P`.
 fn disk_used(path: &Path) -> Option<f64> {
-    let out = std::process::Command::new("df").arg("-P").arg(path).output().ok()?;
+    let out = std::process::Command::new("df")
+        .arg("-P")
+        .arg(path)
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }

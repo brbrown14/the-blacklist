@@ -113,7 +113,9 @@ export function RatingPanel({ assessment, onOpenCoverage }: RatingPanelProps): R
             {fixed.reviewed_mark}
           </li>
         ) : null}
-        {elements.automatedNotice ? <li className="font-semibold">{fixed.unreviewed_notice}</li> : null}
+        {elements.automatedNotice ? (
+          <li className="font-semibold">{fixed.unreviewed_notice}</li>
+        ) : null}
         {confidenceKey ? (
           <li>
             <span title={t("confidence.value", { value: assessment.confidence.toFixed(2) })}>
@@ -122,7 +124,9 @@ export function RatingPanel({ assessment, onOpenCoverage }: RatingPanelProps): R
             <span className="text-muted">{t("confidence.explanation")}</span>
           </li>
         ) : null}
-        {published ? <li className="text-muted">{t("band.publishedOn", { date: published })}</li> : null}
+        {published ? (
+          <li className="text-muted">{t("band.publishedOn", { date: published })}</li>
+        ) : null}
       </ul>
 
       {elements.associationDisclaimer ? (

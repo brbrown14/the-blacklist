@@ -15,7 +15,8 @@ use bb_core::config::Config;
 use bb_core::enums::{AssessmentStatus, ChangeCause, ClaimRole, EntityKind, ReviewMode};
 use bb_core::ids::{AssessmentId, ClaimId, EntityId, RunId};
 use bb_core::jobs::{
-    kind, priority, AnalysisRun, AnalysisTrigger, AssessmentPublishOrQueue, AssessmentScore, JobOutcome, MaintPayload,
+    kind, priority, AnalysisRun, AnalysisTrigger, AssessmentPublishOrQueue, AssessmentScore,
+    JobOutcome, MaintPayload,
 };
 use bb_core::time::rfc3339;
 use bb_core::version::{summary_template_stamp, RULESET_VERSION, SCORER_RULES_ONLY};
@@ -64,7 +65,11 @@ impl ScoreDeps {
         let ruleset = Ruleset::load(&dir, &env.cfg.analysis.rules_file)?;
         let templates = Templates::load(&dir, &env.cfg.analysis.summary_templates_file)?;
         templates.check(&env.wording)?;
-        Ok(Self { ruleset: Arc::new(ruleset), templates: Arc::new(templates), scorer_assets: AssetsCache::new() })
+        Ok(Self {
+            ruleset: Arc::new(ruleset),
+            templates: Arc::new(templates),
+            scorer_assets: AssetsCache::new(),
+        })
     }
 }
 
@@ -106,7 +111,10 @@ pub fn fingerprint(
     dormant: bool,
     trajectory: &str,
 ) -> String {
-    let mut claims: Vec<String> = cited.iter().map(|(id, role)| format!("{id}:{}", role.as_str())).collect();
+    let mut claims: Vec<String> = cited
+        .iter()
+        .map(|(id, role)| format!("{id}:{}", role.as_str()))
+        .collect();
     claims.sort();
     let mut links: Vec<String> = assoc
         .contributions
@@ -121,7 +129,10 @@ pub fn fingerprint(
         links.join(","),
         versions.join("|"),
     );
-    format!("sha256:{}", hex::encode(Sha256::digest(canonical.as_bytes())))
+    format!(
+        "sha256:{}",
+        hex::encode(Sha256::digest(canonical.as_bytes()))
+    )
 }
 
 /// Scores one entity now, exactly as the `assessment.score` handler does.
@@ -173,9 +184,14 @@ async fn score_entity(
         n_rejected_by_reviewer: to_u32(sc.rejected_by_reviewer),
         n_verified_total: to_u32(sc.verified_total),
         n_not_supported: to_u32(sc.not_supported),
-        wrong_subject_latest_run: sc.latest_run.as_ref().map_or(0, |r| to_u32(r.wrong_subject)),
+        wrong_subject_latest_run: sc
+            .latest_run
+            .as_ref()
+            .map_or(0, |r| to_u32(r.wrong_subject)),
         injection_suspect: sc.latest_run.as_ref().is_some_and(|r| r.injection_suspect),
-        prior_override: published.as_ref().is_some_and(|p| p.override_tier.is_some()),
+        prior_override: published
+            .as_ref()
+            .is_some_and(|p| p.override_tier.is_some()),
         lastfm_tag_weight: sc.lastfm_tag_weight,
     };
     let feats = features::build(&claims, &assoc, &ctx, &rs.qualifying);
@@ -184,7 +200,12 @@ async fn score_entity(
     for rule in &outcome.fired {
         metrics::counter!("bb_score_rule_fired_total", "rule" => *rule).increment(1);
     }
-    if model.is_some() && outcome.review_reasons.iter().any(|r| r == "model_below_rules" || r == "model_above_rules") {
+    if model.is_some()
+        && outcome
+            .review_reasons
+            .iter()
+            .any(|r| r == "model_below_rules" || r == "model_above_rules")
+    {
         metrics::counter!("bb_score_model_rule_disagreement_total").increment(1);
     }
 
@@ -223,7 +244,9 @@ async fn score_entity(
     reasons.dedup();
     let public_basis = summary::public_basis(&summary_input, &deps.templates);
 
-    let scorer_version = model.as_ref().map_or_else(|| SCORER_RULES_ONLY.to_owned(), |m| m.version.clone());
+    let scorer_version = model
+        .as_ref()
+        .map_or_else(|| SCORER_RULES_ONLY.to_owned(), |m| m.version.clone());
     let ruleset_version = RULESET_VERSION.to_string();
     let wording_version = env.wording.wording_version.to_string();
     let summary_version = summary_template_stamp(deps.templates.template_version);
@@ -231,7 +254,12 @@ async fn score_entity(
         outcome.tier,
         &outcome.cited,
         &assoc,
-        &[ruleset_version.as_str(), scorer_version.as_str(), wording_version.as_str(), summary_version.as_str()],
+        &[
+            ruleset_version.as_str(),
+            scorer_version.as_str(),
+            wording_version.as_str(),
+            summary_version.as_str(),
+        ],
         temporal_block.dormant,
         temporal_block.trajectory,
     );
@@ -275,14 +303,35 @@ async fn score_entity(
     repo::lock_entity(&mut tx, entity_id).await?;
     let published = repo::published_for(&mut tx, entity_id).await?;
     let open = repo::newest_open(&mut tx, entity_id).await?;
-    let (result, assessment_id) = if let Some(p) = published.as_ref().filter(|p| p.fingerprint() == Some(fp.as_str())) {
-        repo::supersede_open(&mut tx, entity_id, None, &[AssessmentStatus::Draft, AssessmentStatus::InReview], now).await?;
+    let (result, assessment_id) = if let Some(p) = published
+        .as_ref()
+        .filter(|p| p.fingerprint() == Some(fp.as_str()))
+    {
+        repo::supersede_open(
+            &mut tx,
+            entity_id,
+            None,
+            &[AssessmentStatus::Draft, AssessmentStatus::InReview],
+            now,
+        )
+        .await?;
         repo::refresh_coverage(&mut tx, p.id, &coverage, now).await?;
         ("unchanged", Some(p.id))
-    } else if let Some(o) = open.as_ref().filter(|o| o.fingerprint() == Some(fp.as_str())) {
+    } else if let Some(o) = open
+        .as_ref()
+        .filter(|o| o.fingerprint() == Some(fp.as_str()))
+    {
         repo::refresh_coverage(&mut tx, o.id, &coverage, now).await?;
         if o.status == AssessmentStatus::Draft {
-            queue::enqueue(&mut tx, &AssessmentPublishOrQueue { v: 1, assessment_id: o.id }, follow_up.clone()).await?;
+            queue::enqueue(
+                &mut tx,
+                &AssessmentPublishOrQueue {
+                    v: 1,
+                    assessment_id: o.id,
+                },
+                follow_up.clone(),
+            )
+            .await?;
         }
         ("unchanged", Some(o.id))
     } else {
@@ -305,13 +354,25 @@ async fn score_entity(
             ruleset_version,
             scorer_version: scorer_version.clone(),
             summary_version,
-            model_versions: sc.latest_run.as_ref().map_or_else(|| json!({}), |r| r.model_versions.clone()),
+            model_versions: sc
+                .latest_run
+                .as_ref()
+                .map_or_else(|| json!({}), |r| r.model_versions.clone()),
             cited: outcome.cited.clone(),
             created_at: now,
         };
         repo::insert_draft(&mut tx, &draft).await?;
-        queue::enqueue(&mut tx, &AssessmentPublishOrQueue { v: 1, assessment_id: id }, follow_up.clone()).await?;
-        metrics::counter!("bb_assessment_transitions_total", "from" => "none", "to" => "draft").increment(1);
+        queue::enqueue(
+            &mut tx,
+            &AssessmentPublishOrQueue {
+                v: 1,
+                assessment_id: id,
+            },
+            follow_up.clone(),
+        )
+        .await?;
+        metrics::counter!("bb_assessment_transitions_total", "from" => "none", "to" => "draft")
+            .increment(1);
         ("draft", Some(id))
     };
 
@@ -332,8 +393,13 @@ async fn score_entity(
     }
     bb_db::commit(tx).await?;
 
-    let mode = if model.is_some() { "model" } else { "rules-only" };
-    metrics::histogram!("bb_score_duration_seconds", "mode" => mode).record(started.elapsed().as_secs_f64());
+    let mode = if model.is_some() {
+        "model"
+    } else {
+        "rules-only"
+    };
+    metrics::histogram!("bb_score_duration_seconds", "mode" => mode)
+        .record(started.elapsed().as_secs_f64());
     Ok(ScoreSummary {
         entity_id,
         tier: outcome.tier.value(),
@@ -418,7 +484,11 @@ pub fn decide(i: &DecisionInput) -> Decision {
         return Decision::DropUnchanged;
     }
     if i.is_person {
-        return if i.tier != Tier::T0 || i.other_reasons { Decision::Review("person_entity") } else { Decision::Supersede };
+        return if i.tier != Tier::T0 || i.other_reasons {
+            Decision::Review("person_entity")
+        } else {
+            Decision::Supersede
+        };
     }
     if i.held {
         return Decision::Review("publish_hold");
@@ -446,7 +516,9 @@ pub fn decide(i: &DecisionInput) -> Decision {
             }
         }
         ReviewMode::After => {
-            if i.old.is_some_and(|o| o.overridden || (o.reviewed && o.tier != i.tier)) {
+            if i.old
+                .is_some_and(|o| o.overridden || (o.reviewed && o.tier != i.tier))
+            {
                 Decision::Review("reviewed_row_changed")
             } else if i.under_dispute {
                 Decision::Review("under_dispute")
@@ -460,7 +532,11 @@ pub fn decide(i: &DecisionInput) -> Decision {
 }
 
 fn decisive_ids(cited: &[CitedClaim]) -> Vec<ClaimId> {
-    cited.iter().filter(|c| c.role == ClaimRole::Decisive).map(|c| c.claim_id).collect()
+    cited
+        .iter()
+        .filter(|c| c.role == ClaimRole::Decisive)
+        .map(|c| c.claim_id)
+        .collect()
 }
 
 #[allow(clippy::too_many_lines)]
@@ -468,9 +544,13 @@ async fn publish_or_queue(env: &Env, assessment_id: AssessmentId) -> Result<()> 
     let now = env.clock.now();
     let actor = audit::actor::system("lifecycle");
     let mut tx = bb_db::begin(&env.pool).await?;
-    let Some(first) = repo::get(&mut tx, assessment_id).await? else { return Ok(()) };
+    let Some(first) = repo::get(&mut tx, assessment_id).await? else {
+        return Ok(());
+    };
     repo::lock_entity(&mut tx, first.entity_id).await?;
-    let Some(draft) = repo::get_for_update(&mut tx, assessment_id).await? else { return Ok(()) };
+    let Some(draft) = repo::get_for_update(&mut tx, assessment_id).await? else {
+        return Ok(());
+    };
     if draft.status != AssessmentStatus::Draft {
         return Ok(());
     }
@@ -494,7 +574,9 @@ async fn publish_or_queue(env: &Env, assessment_id: AssessmentId) -> Result<()> 
         mode,
         t4_second_approval: env.cfg.review.t4_second_approval,
         has_newer,
-        same_as_published: old.as_ref().is_some_and(|o| o.fingerprint().is_some() && o.fingerprint() == draft.fingerprint()),
+        same_as_published: old
+            .as_ref()
+            .is_some_and(|o| o.fingerprint().is_some() && o.fingerprint() == draft.fingerprint()),
         is_person: entity.kind == EntityKind::Person,
         tier: draft.tier,
         other_reasons: reasons.iter().any(|r| r != "tier_requires_review"),
@@ -538,9 +620,19 @@ async fn publish_or_queue(env: &Env, assessment_id: AssessmentId) -> Result<()> 
                 .and_then(|w| w.rule_trace.get("queue_entered_at"))
                 .and_then(Value::as_str)
                 .map_or_else(|| rfc3339(now), str::to_owned);
-            repo::supersede_open(&mut tx, entity_id, Some(draft.id), &[AssessmentStatus::InReview], now).await?;
+            repo::supersede_open(
+                &mut tx,
+                entity_id,
+                Some(draft.id),
+                &[AssessmentStatus::InReview],
+                now,
+            )
+            .await?;
             let mut all_reasons = reasons.clone();
-            if matches!(why, "publish_hold" | "under_dispute" | "person_entity" | "reviewed_row_changed") {
+            if matches!(
+                why,
+                "publish_hold" | "under_dispute" | "person_entity" | "reviewed_row_changed"
+            ) {
                 all_reasons.push(why.to_owned());
             }
             all_reasons.sort();
@@ -562,11 +654,21 @@ async fn publish_or_queue(env: &Env, assessment_id: AssessmentId) -> Result<()> 
             "in_review"
         }
         Decision::Publish => {
-            repo::publish(&mut tx, draft.id, &actor, None, None, cause, note.as_deref(), now).await?;
+            repo::publish(
+                &mut tx,
+                draft.id,
+                &actor,
+                None,
+                None,
+                cause,
+                note.as_deref(),
+                now,
+            )
+            .await?;
             "published"
         }
-        Decision::PublishCarried => match old.as_ref().and_then(|o| o.reviewed_by.map(|r| (o, r))) {
-            Some((o, reviewer)) => {
+        Decision::PublishCarried => {
+            if let Some((o, reviewer)) = old.as_ref().and_then(|o| o.reviewed_by.map(|r| (o, r))) {
                 repo::publish_carried_forward(
                     &mut tx,
                     draft.id,
@@ -580,15 +682,25 @@ async fn publish_or_queue(env: &Env, assessment_id: AssessmentId) -> Result<()> 
                 )
                 .await?;
                 "published"
-            }
-            None => {
-                repo::publish(&mut tx, draft.id, &actor, None, None, cause, note.as_deref(), now).await?;
+            } else {
+                repo::publish(
+                    &mut tx,
+                    draft.id,
+                    &actor,
+                    None,
+                    None,
+                    cause,
+                    note.as_deref(),
+                    now,
+                )
+                .await?;
                 "published"
             }
-        },
+        }
     };
     bb_db::commit(tx).await?;
-    metrics::counter!("bb_assessment_transitions_total", "from" => "draft", "to" => to).increment(1);
+    metrics::counter!("bb_assessment_transitions_total", "from" => "draft", "to" => to)
+        .increment(1);
     Ok(())
 }
 
@@ -624,21 +736,38 @@ async fn assessment_audit(env: &Env, limit: i64) -> Result<()> {
         if s.unusable > 0 {
             let mut job = AssessmentScore::new(EntityId(s.entity_id));
             job.reason = Some("evidence_removed".to_owned());
-            queue::enqueue(&mut conn, &job, EnqueueOpts::priority(priority::NEW_EVIDENCE)).await?;
+            queue::enqueue(
+                &mut conn,
+                &job,
+                EnqueueOpts::priority(priority::NEW_EVIDENCE),
+            )
+            .await?;
         }
     }
     metrics::counter!("bb_assessment_audit_violations_total").increment(violations);
     let dormant = repo::count_dormant(&mut conn).await?;
     #[allow(clippy::cast_precision_loss)]
     metrics::gauge!("bb_temporal_dormant_entities").set(dormant as f64);
-    tracing::info!(sampled = sample.len(), violations, dormant, "assessment audit finished");
+    tracing::info!(
+        sampled = sample.len(),
+        violations,
+        dormant,
+        "assessment audit finished"
+    );
     Ok(())
 }
 
 async fn refresh_plan(env: &Env, limit: i64) -> Result<()> {
     let now = env.clock.now();
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let due = repo::refresh_due(&mut conn, now, REFRESH_SERIOUS_DAYS, REFRESH_OTHER_DAYS, limit).await?;
+    let due = repo::refresh_due(
+        &mut conn,
+        now,
+        REFRESH_SERIOUS_DAYS,
+        REFRESH_OTHER_DAYS,
+        limit,
+    )
+    .await?;
     for (entity_id, _) in &due {
         queue::enqueue(
             &mut conn,
@@ -649,7 +778,9 @@ async fn refresh_plan(env: &Env, limit: i64) -> Result<()> {
     }
     let backfill = repo::backfill_candidates(&mut conn, limit).await?;
     for (entity_id, demand) in &backfill {
-        let p = i16::try_from((*demand).clamp(0, 1000)).unwrap_or(0).saturating_add(priority::BACKFILL_MIN);
+        let p = i16::try_from((*demand).clamp(0, 1000))
+            .unwrap_or(0)
+            .saturating_add(priority::BACKFILL_MIN);
         queue::enqueue(
             &mut conn,
             &AnalysisRun::new(*entity_id, AnalysisTrigger::Backfill),
@@ -657,7 +788,11 @@ async fn refresh_plan(env: &Env, limit: i64) -> Result<()> {
         )
         .await?;
     }
-    tracing::info!(refresh = due.len(), backfill = backfill.len(), "refresh plan enqueued");
+    tracing::info!(
+        refresh = due.len(),
+        backfill = backfill.len(),
+        "refresh plan enqueued"
+    );
     Ok(())
 }
 
@@ -748,18 +883,45 @@ impl JobHandler for MaintHandler {
 /// Fails when the ruleset or the summary templates do not load.
 pub fn register(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
     let deps = ScoreDeps::load(env)?;
-    reg.register(kind::ASSESSMENT_SCORE, ScoreHandler { env: env.clone(), deps });
-    reg.register(kind::ASSESSMENT_PUBLISH_OR_QUEUE, PublishOrQueueHandler { env: env.clone() });
-    reg.register(kind::MAINT_ENTITY_DEGREE, MaintHandler { env: env.clone(), which: MaintKind::EntityDegree });
-    reg.register(kind::MAINT_ASSESSMENT_AUDIT, MaintHandler { env: env.clone(), which: MaintKind::AssessmentAudit });
-    reg.register(kind::MAINT_REFRESH_PLAN, MaintHandler { env: env.clone(), which: MaintKind::RefreshPlan });
+    reg.register(
+        kind::ASSESSMENT_SCORE,
+        ScoreHandler {
+            env: env.clone(),
+            deps,
+        },
+    );
+    reg.register(
+        kind::ASSESSMENT_PUBLISH_OR_QUEUE,
+        PublishOrQueueHandler { env: env.clone() },
+    );
+    reg.register(
+        kind::MAINT_ENTITY_DEGREE,
+        MaintHandler {
+            env: env.clone(),
+            which: MaintKind::EntityDegree,
+        },
+    );
+    reg.register(
+        kind::MAINT_ASSESSMENT_AUDIT,
+        MaintHandler {
+            env: env.clone(),
+            which: MaintKind::AssessmentAudit,
+        },
+    );
+    reg.register(
+        kind::MAINT_REFRESH_PLAN,
+        MaintHandler {
+            env: env.clone(),
+            which: MaintKind::RefreshPlan,
+        },
+    );
     Ok(())
 }
 
 /// Periodic jobs of the scoring half: all three daily.
 #[must_use]
 pub fn periodic(_cfg: &Config) -> Vec<Periodic> {
-    let day = Duration::from_secs(24 * 60 * 60);
+    let day = Duration::from_hours(24);
     vec![
         Periodic::maint(kind::MAINT_ENTITY_DEGREE, day),
         Periodic::maint(kind::MAINT_ASSESSMENT_AUDIT, day),
@@ -789,56 +951,159 @@ mod tests {
     }
 
     fn reviewed(tier: Tier) -> OldRow {
-        OldRow { tier, reviewed: true, second_approved: false, overridden: false }
+        OldRow {
+            tier,
+            reviewed: true,
+            second_approved: false,
+            overridden: false,
+        }
     }
 
     #[test]
     fn before_mode_table() {
         assert_eq!(decide(&base()), Decision::Publish);
-        assert_eq!(decide(&DecisionInput { tier: Tier::T0, ..base() }), Decision::Publish);
+        assert_eq!(
+            decide(&DecisionInput {
+                tier: Tier::T0,
+                ..base()
+            }),
+            Decision::Publish
+        );
         for t in [Tier::T1, Tier::T3, Tier::T4] {
-            assert_eq!(decide(&DecisionInput { tier: t, ..base() }), Decision::Review("tier_requires_review"));
+            assert_eq!(
+                decide(&DecisionInput { tier: t, ..base() }),
+                Decision::Review("tier_requires_review")
+            );
         }
-        assert_eq!(decide(&DecisionInput { has_newer: true, ..base() }), Decision::Supersede);
-        assert_eq!(decide(&DecisionInput { same_as_published: true, ..base() }), Decision::DropUnchanged);
-        assert_eq!(decide(&DecisionInput { other_reasons: true, ..base() }), Decision::Review("review_reasons"));
-        assert_eq!(decide(&DecisionInput { held: true, ..base() }), Decision::Review("publish_hold"));
-        assert_eq!(decide(&DecisionInput { under_dispute: true, ..base() }), Decision::Review("under_dispute"));
+        assert_eq!(
+            decide(&DecisionInput {
+                has_newer: true,
+                ..base()
+            }),
+            Decision::Supersede
+        );
+        assert_eq!(
+            decide(&DecisionInput {
+                same_as_published: true,
+                ..base()
+            }),
+            Decision::DropUnchanged
+        );
+        assert_eq!(
+            decide(&DecisionInput {
+                other_reasons: true,
+                ..base()
+            }),
+            Decision::Review("review_reasons")
+        );
+        assert_eq!(
+            decide(&DecisionInput {
+                held: true,
+                ..base()
+            }),
+            Decision::Review("publish_hold")
+        );
+        assert_eq!(
+            decide(&DecisionInput {
+                under_dispute: true,
+                ..base()
+            }),
+            Decision::Review("under_dispute")
+        );
     }
 
     #[test]
     fn carry_forward() {
-        let i = DecisionInput { tier: Tier::T3, old: Some(reviewed(Tier::T3)), decisive_all_approved: true, ..base() };
+        let i = DecisionInput {
+            tier: Tier::T3,
+            old: Some(reviewed(Tier::T3)),
+            decisive_all_approved: true,
+            ..base()
+        };
         assert_eq!(decide(&i), Decision::PublishCarried);
-        assert_eq!(decide(&DecisionInput { decisive_superset: false, ..i.clone() }), Decision::Review("tier_requires_review"));
-        assert_eq!(decide(&DecisionInput { decisive_all_approved: false, ..i.clone() }), Decision::Review("tier_requires_review"));
-        assert_eq!(decide(&DecisionInput { old: Some(reviewed(Tier::T2)), ..i.clone() }), Decision::Review("tier_requires_review"));
-        let t4 = DecisionInput { tier: Tier::T4, old: Some(reviewed(Tier::T4)), t4_second_approval: true, ..i };
+        assert_eq!(
+            decide(&DecisionInput {
+                decisive_superset: false,
+                ..i.clone()
+            }),
+            Decision::Review("tier_requires_review")
+        );
+        assert_eq!(
+            decide(&DecisionInput {
+                decisive_all_approved: false,
+                ..i.clone()
+            }),
+            Decision::Review("tier_requires_review")
+        );
+        assert_eq!(
+            decide(&DecisionInput {
+                old: Some(reviewed(Tier::T2)),
+                ..i.clone()
+            }),
+            Decision::Review("tier_requires_review")
+        );
+        let t4 = DecisionInput {
+            tier: Tier::T4,
+            old: Some(reviewed(Tier::T4)),
+            t4_second_approval: true,
+            ..i
+        };
         assert_eq!(decide(&t4), Decision::Review("tier_requires_review"));
         let mut second = reviewed(Tier::T4);
         second.second_approved = true;
-        assert_eq!(decide(&DecisionInput { old: Some(second), ..t4 }), Decision::PublishCarried);
+        assert_eq!(
+            decide(&DecisionInput {
+                old: Some(second),
+                ..t4
+            }),
+            Decision::PublishCarried
+        );
     }
 
     #[test]
     fn persons_are_never_published_automatically() {
-        let p = DecisionInput { is_person: true, ..base() };
+        let p = DecisionInput {
+            is_person: true,
+            ..base()
+        };
         assert_eq!(decide(&p), Decision::Review("person_entity"));
-        assert_eq!(decide(&DecisionInput { tier: Tier::T0, ..p }), Decision::Supersede);
+        assert_eq!(
+            decide(&DecisionInput {
+                tier: Tier::T0,
+                ..p
+            }),
+            Decision::Supersede
+        );
     }
 
     #[test]
     fn after_mode() {
-        let a = DecisionInput { mode: ReviewMode::After, tier: Tier::T3, ..base() };
+        let a = DecisionInput {
+            mode: ReviewMode::After,
+            tier: Tier::T3,
+            ..base()
+        };
         assert_eq!(decide(&a), Decision::Publish);
         assert_eq!(
-            decide(&DecisionInput { old: Some(reviewed(Tier::T2)), ..a.clone() }),
+            decide(&DecisionInput {
+                old: Some(reviewed(Tier::T2)),
+                ..a.clone()
+            }),
             Decision::Review("reviewed_row_changed")
         );
         let mut overridden = reviewed(Tier::T3);
         overridden.overridden = true;
-        assert_eq!(decide(&DecisionInput { old: Some(overridden), ..a.clone() }), Decision::Review("reviewed_row_changed"));
-        assert_eq!(decide(&DecisionInput { held: true, ..a }), Decision::Review("publish_hold"));
+        assert_eq!(
+            decide(&DecisionInput {
+                old: Some(overridden),
+                ..a.clone()
+            }),
+            Decision::Review("reviewed_row_changed")
+        );
+        assert_eq!(
+            decide(&DecisionInput { held: true, ..a }),
+            Decision::Review("publish_hold")
+        );
     }
 
     #[test]
@@ -847,10 +1112,34 @@ mod tests {
         let b = ClaimId(uuid::Uuid::from_u128(2));
         let assoc = graph::Association::default();
         let v = ["1", "rules-only", "1", "template@1"];
-        let one = fingerprint(Tier::T3, &[(a, ClaimRole::Decisive), (b, ClaimRole::Context)], &assoc, &v, false, "active");
-        let two = fingerprint(Tier::T3, &[(b, ClaimRole::Context), (a, ClaimRole::Decisive)], &assoc, &v, false, "active");
+        let one = fingerprint(
+            Tier::T3,
+            &[(a, ClaimRole::Decisive), (b, ClaimRole::Context)],
+            &assoc,
+            &v,
+            false,
+            "active",
+        );
+        let two = fingerprint(
+            Tier::T3,
+            &[(b, ClaimRole::Context), (a, ClaimRole::Decisive)],
+            &assoc,
+            &v,
+            false,
+            "active",
+        );
         assert_eq!(one, two);
         assert!(one.starts_with("sha256:"));
-        assert_ne!(one, fingerprint(Tier::T3, &[(a, ClaimRole::Decisive)], &assoc, &v, true, "dormant"));
+        assert_ne!(
+            one,
+            fingerprint(
+                Tier::T3,
+                &[(a, ClaimRole::Decisive)],
+                &assoc,
+                &v,
+                true,
+                "dormant"
+            )
+        );
     }
 }

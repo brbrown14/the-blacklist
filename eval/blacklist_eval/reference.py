@@ -37,7 +37,7 @@ MANIFEST_FILE = "manifest.json"
 HASHED_FILES = (BANDS_FILE, CLAIMS_FILE, PAIRS_FILE, SPLITS_FILE)
 
 
-class ReferenceError_(Exception):  # noqa: N801 - `ReferenceError` is a builtin
+class ReferenceError_(Exception):
     """The snapshot has validation errors (strict loading)."""
 
     def __init__(self, issues: list[Issue]) -> None:
@@ -316,8 +316,9 @@ class ReferenceSet:
         serious = sum(1 for b in test if b.serious)
         return (serious, len(test) - serious)
 
-    def gate_mode(self, min_serious: int = C.MIN_REFERENCE_SERIOUS,
-                  min_other: int = C.MIN_REFERENCE_OTHER) -> str:
+    def gate_mode(
+        self, min_serious: int = C.MIN_REFERENCE_SERIOUS, min_other: int = C.MIN_REFERENCE_OTHER
+    ) -> str:
         """`reviewed` when the test split holds both minimums, else `provisional`."""
         serious, other = self.test_counts()
         if serious >= min_serious and other >= min_other:
@@ -338,7 +339,7 @@ def trim_span(start: int, end: int, text: str | None) -> tuple[int, int]:
     lead = len(text) - len(text.lstrip())
     trail = len(text) - len(text.rstrip())
     new_start = start + len(text[:lead].encode("utf-8"))
-    new_end = end - (len(text[len(text) - trail:].encode("utf-8")) if trail else 0)
+    new_end = end - (len(text[len(text) - trail :].encode("utf-8")) if trail else 0)
     if new_end <= new_start:
         return (start, end)
     return (new_start, new_end)
@@ -361,8 +362,14 @@ def seeded_split(first_ref_id: str, seed: int) -> str:
     return "test"
 
 
-def assign_new_group(first_ref_id: str, seed: int, *, contains_serious: bool,
-                     serious_counts: Mapping[str, int], size: int = 1) -> str:
+def assign_new_group(
+    first_ref_id: str,
+    seed: int,
+    *,
+    contains_serious: bool,
+    serious_counts: Mapping[str, int],
+    size: int = 1,
+) -> str:
     """Split of a **new** group (gold-set-spec.md, "Splits", rules 2 and 5).
 
     A group larger than 25 goes to train. Otherwise the seeded hash decides,
@@ -439,26 +446,34 @@ def _parse_band(row: dict[str, Any], where: str, out: _Collector) -> BandItem | 
     if isinstance(ids_raw, dict):
         ids = {str(k): str(v) for k, v in ids_raw.items() if v not in (None, "")}
     if not any(source in ids for source in C.EXTERNAL_ID_SOURCES):
-        out.error("band.ids", where,
-                  f"at least one of {', '.join(C.EXTERNAL_ID_SOURCES)} is required")
+        out.error(
+            "band.ids", where, f"at least one of {', '.join(C.EXTERNAL_ID_SOURCES)} is required"
+        )
     else:
         preferred = next(s for s in C.EXTERNAL_ID_SOURCES if s in ids)
         expected = f"b-{preferred}-{ids[preferred]}"
         if ref_id != expected and not any(
             ref_id == f"b-{s}-{ids[s]}" for s in C.EXTERNAL_ID_SOURCES if s in ids
         ):
-            out.warn("band.ref_id_form", where,
-                     f"ref_id is not derived from an external ID (expected e.g. {expected})")
+            out.warn(
+                "band.ref_id_form",
+                where,
+                f"ref_id is not derived from an external ID (expected e.g. {expected})",
+            )
 
     tier = row.get("tier")
     if isinstance(tier, bool) or not isinstance(tier, int) or tier not in C.TIERS:
         out.error("band.tier", where, f"tier must be an integer 0–4, got {tier!r}")
         return None
     system_tier = row.get("system_tier")
-    if system_tier is not None and (isinstance(system_tier, bool)
-                                    or not isinstance(system_tier, int)
-                                    or system_tier not in C.TIERS):
-        out.error("band.system_tier", where, f"system_tier must be 0–4 or null, got {system_tier!r}")
+    if system_tier is not None and (
+        isinstance(system_tier, bool)
+        or not isinstance(system_tier, int)
+        or system_tier not in C.TIERS
+    ):
+        out.error(
+            "band.system_tier", where, f"system_tier must be 0–4 or null, got {system_tier!r}"
+        )
         system_tier = None
 
     origin = row.get("origin")
@@ -471,8 +486,11 @@ def _parse_band(row: dict[str, Any], where: str, out: _Collector) -> BandItem | 
         if hard_negative not in C.HN_CATEGORIES:
             out.error("band.hard_negative", where, f"unknown category {hard_negative!r}")
         elif tier in C.SERIOUS:
-            out.error("band.hard_negative_serious", where,
-                      "a band rated T3/T4 is a positive, not a hard negative")
+            out.error(
+                "band.hard_negative_serious",
+                where,
+                "a band rated T3/T4 is a positive, not a hard negative",
+            )
         elif tier == 1:
             out.warn("band.hard_negative_t1", where, "hard negatives are expected at T0 or T2")
 
@@ -538,8 +556,13 @@ def _parse_spans(raw: Any, where: str, out: _Collector) -> tuple[TaggedSpan, ...
             out.error("claim.spans", where, "each span must be an object")
             continue
         tag, start, end = entry.get("tag"), entry.get("start"), entry.get("end")
-        if tag not in C.SPAN_TAGS or not isinstance(start, int) or not isinstance(end, int) \
-                or start < 0 or end <= start:
+        if (
+            tag not in C.SPAN_TAGS
+            or not isinstance(start, int)
+            or not isinstance(end, int)
+            or start < 0
+            or end <= start
+        ):
             out.error("claim.spans", where, f"invalid span {entry!r}")
             continue
         spans.append(TaggedSpan(tag, start, end))
@@ -569,8 +592,14 @@ def _parse_claim(row: dict[str, Any], where: str, out: _Collector) -> ClaimItem 
         out.warn("claim.chunk_key_form", where, "chunk_key is expected to be '<content_hash>:<n>'")
 
     start, end, quote = row.get("quote_start"), row.get("quote_end"), row.get("quote")
-    if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, int)
-            or not isinstance(end, int) or start < 0 or end <= start):
+    if (
+        isinstance(start, bool)
+        or isinstance(end, bool)
+        or not isinstance(start, int)
+        or not isinstance(end, int)
+        or start < 0
+        or end <= start
+    ):
         out.error("claim.offsets", where, f"invalid byte offsets {start!r}..{end!r}")
         return None
     if not isinstance(quote, str) or not quote:
@@ -578,7 +607,8 @@ def _parse_claim(row: dict[str, Any], where: str, out: _Collector) -> ClaimItem 
         quote = ""
     elif len(quote.encode("utf-8")) != end - start:
         out.error(
-            "claim.quote_length", where,
+            "claim.quote_length",
+            where,
             f"quote is {len(quote.encode('utf-8'))} bytes but the offsets span {end - start}",
         )
 
@@ -602,8 +632,11 @@ def _parse_claim(row: dict[str, Any], where: str, out: _Collector) -> ClaimItem 
     if reason_code is not None and reason_code not in C.REASON_CODES:
         out.error("claim.reason_code", where, f"unknown reason_code {reason_code!r}")
     if (subject == "no") != (verdict == "wrong_subject"):
-        out.warn("claim.subject_verdict", where,
-                 "subject = 'no' and verdict = 'wrong_subject' are expected together")
+        out.warn(
+            "claim.subject_verdict",
+            where,
+            "subject = 'no' and verdict = 'wrong_subject' are expected together",
+        )
     if reason_code == "wrong_subject" and subject != "no":
         out.error("claim.reason_subject", where, "reason_code wrong_subject needs subject = 'no'")
 
@@ -634,7 +667,8 @@ def _parse_claim(row: dict[str, Any], where: str, out: _Collector) -> ClaimItem 
         origin=str(row.get("origin") or ""),
         reason_code=reason_code,
         model_versions={str(k): str(v) for k, v in versions.items()}
-        if isinstance(versions, dict) else {},
+        if isinstance(versions, dict)
+        else {},
         lang=lang,
         as_of=as_of,
         superseded_by=_opt_str(row.get("superseded_by")),
@@ -670,9 +704,18 @@ def _parse_pair(row: dict[str, Any], where: str, out: _Collector) -> ErPair | No
         out.error("pair.origin", where, f"unknown origin {origin!r}")
         origin = str(origin)
     if origin == "split_of_auto_merge" and label != "different":
-        out.error("pair.split_label", where, "a split of an automatic merge is labelled 'different'")
-    return ErPair(pair_id=pair_id, a=sides[0], b=sides[1], label=label, category=category,
-                  origin=origin, as_of=_parse_date(row.get("as_of")))
+        out.error(
+            "pair.split_label", where, "a split of an automatic merge is labelled 'different'"
+        )
+    return ErPair(
+        pair_id=pair_id,
+        a=sides[0],
+        b=sides[1],
+        label=label,
+        category=category,
+        origin=origin,
+        as_of=_parse_date(row.get("as_of")),
+    )
 
 
 def _parse_splits(raw: Any, where: str, out: _Collector) -> Splits:
@@ -697,8 +740,12 @@ def _parse_splits(raw: Any, where: str, out: _Collector) -> Splits:
         if split not in C.SPLITS:
             out.error("splits.split", gwhere, f"split must be one of {C.SPLITS}, got {split!r}")
             split = str(split)
-        groups[str(gid)] = Group(id=str(gid), members=tuple(members), split=split,
-                                 assigned=_parse_date(entry.get("assigned")))
+        groups[str(gid)] = Group(
+            id=str(gid),
+            members=tuple(members),
+            split=split,
+            assigned=_parse_date(entry.get("assigned")),
+        )
     ci = raw.get("ci") or []
     if not isinstance(ci, list) or not all(isinstance(m, str) for m in ci):
         out.error("splits.ci", where, "'ci' must be a list of ref_ids")
@@ -709,7 +756,9 @@ def _parse_splits(raw: Any, where: str, out: _Collector) -> Splits:
         links = []
     seed = raw.get("seed")
     if isinstance(seed, bool) or not isinstance(seed, int):
-        out.error("splits.seed", where, "missing integer 'seed' (random draws must be reproducible)")
+        out.error(
+            "splits.seed", where, "missing integer 'seed' (random draws must be reproducible)"
+        )
         seed = None
     counts = raw.get("counts")
     return Splits(
@@ -728,8 +777,9 @@ def _parse_splits(raw: Any, where: str, out: _Collector) -> Splits:
 # ---------------------------------------------------------------------------
 
 
-def _check_supersession(items: Iterable[tuple[str, str | None, str | None, str]],
-                        kind: str, out: _Collector) -> None:
+def _check_supersession(
+    items: Iterable[tuple[str, str | None, str | None, str]], kind: str, out: _Collector
+) -> None:
     """`items`: `(key, own id, superseded_by, where)`. A `superseded_by` must
     name another row of the same file, and each key has exactly one live row."""
     rows = list(items)
@@ -738,16 +788,22 @@ def _check_supersession(items: Iterable[tuple[str, str | None, str | None, str]]
     seen_keys = {key for key, _, _, _ in rows}
     for key, own, sup, where in rows:
         if sup is not None and sup not in known:
-            out.error(f"{kind}.superseded_by", where,
-                      f"superseded_by {sup!r} does not name a row of this file")
+            out.error(
+                f"{kind}.superseded_by",
+                where,
+                f"superseded_by {sup!r} does not name a row of this file",
+            )
         if sup is not None and own is not None and sup == own:
             out.error(f"{kind}.superseded_by", where, "an item cannot supersede itself")
     for key in sorted(seen_keys):
         if live[key] == 0:
             out.error(f"{kind}.no_live_item", key, "every click is superseded; no latest item")
         elif live[key] > 1:
-            out.error(f"{kind}.duplicate_live", key,
-                      f"{live[key]} live items; a later click must supersede the earlier one")
+            out.error(
+                f"{kind}.duplicate_live",
+                key,
+                f"{live[key]} live items; a later click must supersede the earlier one",
+            )
 
 
 def _mark_inconsistent(bands: list[BandItem]) -> list[BandItem]:
@@ -761,9 +817,13 @@ def _mark_inconsistent(bands: list[BandItem]) -> list[BandItem]:
             previous[band.superseded_by].append(band)
     out: list[BandItem] = []
     for band in bands:
-        if (band.live and not band.inconsistent and band.origin == "consistency_recheck"
-                and band.review_action_id
-                and any(p.tier != band.tier for p in previous.get(band.review_action_id, []))):
+        if (
+            band.live
+            and not band.inconsistent
+            and band.origin == "consistency_recheck"
+            and band.review_action_id
+            and any(p.tier != band.tier for p in previous.get(band.review_action_id, []))
+        ):
             band = replace(band, inconsistent=True)
         out.append(band)
     return out
@@ -776,41 +836,58 @@ def _validate_splits(ref: ReferenceSet, out: _Collector) -> None:
         if not group.members:
             out.warn("splits.empty_group", group.id, "group has no members")
         if len(group.members) > C.MAX_GROUP_SIZE_OUTSIDE_TRAIN and group.split != "train":
-            out.warn("splits.large_group", group.id,
-                     f"{len(group.members)} bands in split {group.split}; a group larger than "
-                     f"{C.MAX_GROUP_SIZE_OUTSIDE_TRAIN} belongs in train (groups never move)")
+            out.warn(
+                "splits.large_group",
+                group.id,
+                f"{len(group.members)} bands in split {group.split}; a group larger than "
+                f"{C.MAX_GROUP_SIZE_OUTSIDE_TRAIN} belongs in train (groups never move)",
+            )
         for member in group.members:
             if member in seen and seen[member] != group.id:
-                out.error("splits.multi_group", member,
-                          f"in groups {seen[member]} and {group.id}; one group per band")
+                out.error(
+                    "splits.multi_group",
+                    member,
+                    f"in groups {seen[member]} and {group.id}; one group per band",
+                )
             seen[member] = group.id
 
     for band in ref.bands_all:
         group = splits.groups.get(band.group)
         if group is None:
-            out.error("band.group_unknown", band.ref_id,
-                      f"group {band.group!r} is not in splits.json")
+            out.error(
+                "band.group_unknown", band.ref_id, f"group {band.group!r} is not in splits.json"
+            )
             continue
         if band.ref_id not in group.members:
-            out.error("band.group_member", band.ref_id,
-                      f"not listed among the members of {band.group}")
+            out.error(
+                "band.group_member", band.ref_id, f"not listed among the members of {band.group}"
+            )
         if band.split != group.split:
-            out.error("band.split_mismatch", band.ref_id,
-                      f"split {band.split!r} differs from its group's split {group.split!r}")
+            out.error(
+                "band.split_mismatch",
+                band.ref_id,
+                f"split {band.split!r} differs from its group's split {group.split!r}",
+            )
 
     for ref_id in splits.ci:
         gid = seen.get(ref_id)
         if gid is None:
             out.error("splits.ci_unknown", ref_id, "CI-subset band is in no group")
         elif splits.groups[gid].split != "val":
-            out.error("splits.ci_split", ref_id,
-                      f"CI-subset band is in split {splits.groups[gid].split!r}; "
-                      "the CI subset is drawn from validation")
+            out.error(
+                "splits.ci_split",
+                ref_id,
+                f"CI-subset band is in split {splits.groups[gid].split!r}; "
+                "the CI subset is drawn from validation",
+            )
     if len(set(splits.ci)) != len(splits.ci):
         out.error("splits.ci_duplicate", SPLITS_FILE, "the CI subset lists a band twice")
     if len(splits.ci) > C.CI_SUBSET_SIZE:
-        out.warn("splits.ci_size", SPLITS_FILE,
-                 f"CI subset has {len(splits.ci)} bands; the target is {C.CI_SUBSET_SIZE}")
+        out.warn(
+            "splits.ci_size",
+            SPLITS_FILE,
+            f"CI subset has {len(splits.ci)} bands; the target is {C.CI_SUBSET_SIZE}",
+        )
 
     # Leakage: links between groups that sit in different splits.
     crossing = 0
@@ -822,14 +899,20 @@ def _validate_splits(ref: ReferenceSet, out: _Collector) -> None:
             out.error("splits.link_unknown", f"{a} ↔ {b}", "cross-split link names an unknown band")
             continue
         if splits.groups[ga].split == splits.groups[gb].split:
-            out.warn("splits.link_same_split", f"{a} ↔ {b}",
-                     "listed as a cross-split link but both bands are in the same split")
+            out.warn(
+                "splits.link_same_split",
+                f"{a} ↔ {b}",
+                "listed as a cross-split link but both bands are in the same split",
+            )
         else:
             crossing += 1
     if crossing:
-        out.warn("leakage.cross_split_links", SPLITS_FILE,
-                 f"{crossing} link(s) join bands in different splits; test metrics are also "
-                 "printed without the linked bands")
+        out.warn(
+            "leakage.cross_split_links",
+            SPLITS_FILE,
+            f"{crossing} link(s) join bands in different splits; test metrics are also "
+            "printed without the linked bands",
+        )
 
     # Leakage: one evidence document about bands in two splits.
     live = ref.live_bands()
@@ -841,9 +924,12 @@ def _validate_splits(ref: ReferenceSet, out: _Collector) -> None:
     shared = sorted(h for h, s in doc_splits.items() if len(s) > 1)
     if shared:
         preview = ", ".join(h[:12] for h in shared[:5])
-        out.warn("leakage.shared_documents", CLAIMS_FILE,
-                 f"{len(shared)} evidence document(s) are about bands in two splits ({preview}"
-                 f"{', …' if len(shared) > 5 else ''})")
+        out.warn(
+            "leakage.shared_documents",
+            CLAIMS_FILE,
+            f"{len(shared)} evidence document(s) are about bands in two splits ({preview}"
+            f"{', …' if len(shared) > 5 else ''})",
+        )
 
 
 def _validate_manifest(ref: ReferenceSet, out: _Collector) -> None:
@@ -852,8 +938,9 @@ def _validate_manifest(ref: ReferenceSet, out: _Collector) -> None:
     if not isinstance(hashes, dict):
         hashes = manifest.get("files") if isinstance(manifest.get("files"), dict) else None
     if not isinstance(hashes, dict):
-        out.warn("manifest.sha256", MANIFEST_FILE,
-                 "no 'sha256' object; file integrity was not checked")
+        out.warn(
+            "manifest.sha256", MANIFEST_FILE, "no 'sha256' object; file integrity was not checked"
+        )
     else:
         for name in HASHED_FILES:
             expected = hashes.get(name)
@@ -861,19 +948,31 @@ def _validate_manifest(ref: ReferenceSet, out: _Collector) -> None:
             if not isinstance(expected, str):
                 out.warn("manifest.sha256", name, "no hash recorded for this file")
             elif path.exists() and sha256_file(path) != expected.lower():
-                out.error("manifest.sha256", name,
-                          "file content does not match the manifest (snapshots are immutable)")
+                out.error(
+                    "manifest.sha256",
+                    name,
+                    "file content does not match the manifest (snapshots are immutable)",
+                )
     declared = manifest.get("snapshot")
     if isinstance(declared, str) and declared != ref.snapshot:
-        out.warn("manifest.snapshot", MANIFEST_FILE,
-                 f"manifest says {declared!r}, directory is {ref.snapshot!r}")
+        out.warn(
+            "manifest.snapshot",
+            MANIFEST_FILE,
+            f"manifest says {declared!r}, directory is {ref.snapshot!r}",
+        )
     mode = manifest.get("gate_mode")
     if mode is not None and mode != ref.gate_mode():
-        out.warn("manifest.gate_mode", MANIFEST_FILE,
-                 f"manifest says {mode!r}; the test split's counts give {ref.gate_mode()!r}")
+        out.warn(
+            "manifest.gate_mode",
+            MANIFEST_FILE,
+            f"manifest says {mode!r}; the test split's counts give {ref.gate_mode()!r}",
+        )
     if ref.splits.snapshot and ref.splits.snapshot != ref.snapshot:
-        out.warn("splits.snapshot", SPLITS_FILE,
-                 f"splits.json says {ref.splits.snapshot!r}, directory is {ref.snapshot!r}")
+        out.warn(
+            "splits.snapshot",
+            SPLITS_FILE,
+            f"splits.json says {ref.splits.snapshot!r}, directory is {ref.snapshot!r}",
+        )
 
 
 def load_reference(path: Path | str, *, strict: bool = True) -> ReferenceSet:
@@ -940,12 +1039,23 @@ def load_reference(path: Path | str, *, strict: bool = True) -> ReferenceSet:
         out.error("file.missing", MANIFEST_FILE, "required file is missing")
 
     _check_supersession(
-        ((b.ref_id, b.review_action_id, b.superseded_by, b.ref_id) for b in bands), "band", out)
+        ((b.ref_id, b.review_action_id, b.superseded_by, b.ref_id) for b in bands), "band", out
+    )
     # A claim item is identified by its span; a later click on the same span
     # supersedes the earlier one.
     _check_supersession(
-        ((f"{c.ref_id}|{c.content_hash}|{c.quote_start}|{c.quote_end}", c.ref_claim_id,
-          c.superseded_by, c.ref_claim_id) for c in claims), "claim", out)
+        (
+            (
+                f"{c.ref_id}|{c.content_hash}|{c.quote_start}|{c.quote_end}",
+                c.ref_claim_id,
+                c.superseded_by,
+                c.ref_claim_id,
+            )
+            for c in claims
+        ),
+        "claim",
+        out,
+    )
     duplicate_ids = [k for k, n in Counter(c.ref_claim_id for c in claims).items() if n > 1]
     for dup in sorted(duplicate_ids):
         out.error("claim.duplicate_id", dup, "ref_claim_id is used twice")
@@ -957,17 +1067,30 @@ def load_reference(path: Path | str, *, strict: bool = True) -> ReferenceSet:
     known_bands = {b.ref_id for b in bands}
     for claim in claims:
         if claim.ref_id not in known_bands:
-            out.error("claim.band_unknown", claim.ref_claim_id,
-                      f"ref_id {claim.ref_id!r} has no band-level item")
+            out.error(
+                "claim.band_unknown",
+                claim.ref_claim_id,
+                f"ref_id {claim.ref_id!r} has no band-level item",
+            )
 
-    ref = ReferenceSet(path=root, snapshot=root.name, bands_all=bands, claims_all=claims,
-                       pairs=pairs, splits=splits, manifest=manifest)
+    ref = ReferenceSet(
+        path=root,
+        snapshot=root.name,
+        bands_all=bands,
+        claims_all=claims,
+        pairs=pairs,
+        splits=splits,
+        manifest=manifest,
+    )
     _validate_splits(ref, out)
     _validate_manifest(ref, out)
     for ref_id in sorted(ref.inconsistent_ref_ids()):
-        out.warn("band.inconsistent", ref_id,
-                 "reviewed tier changed between two clicks; excluded from the hard gates "
-                 "until settled (CHANGELOG.md)")
+        out.warn(
+            "band.inconsistent",
+            ref_id,
+            "reviewed tier changed between two clicks; excluded from the hard gates "
+            "until settled (CHANGELOG.md)",
+        )
     ref.issues = out.issues
     if strict and ref.errors:
         raise ReferenceError_(ref.issues)
@@ -985,27 +1108,63 @@ def check_frozen(previous: ReferenceSet, current: ReferenceSet) -> list[Issue]:
     for gid, old in previous.splits.groups.items():
         new = current.splits.groups.get(gid)
         if new is None:
-            issues.append(Issue("error", "frozen.group_removed", gid,
-                                f"group existed in {previous.snapshot} and is gone"))
+            issues.append(
+                Issue(
+                    "error",
+                    "frozen.group_removed",
+                    gid,
+                    f"group existed in {previous.snapshot} and is gone",
+                )
+            )
             continue
         if new.split != old.split:
-            issues.append(Issue("error", "frozen.split_changed", gid,
-                                f"split changed {old.split} → {new.split}; groups never move"))
+            issues.append(
+                Issue(
+                    "error",
+                    "frozen.split_changed",
+                    gid,
+                    f"split changed {old.split} → {new.split}; groups never move",
+                )
+            )
         for member in old.members:
             now = cur_index.get(member)
             if now is None:
-                issues.append(Issue("error", "frozen.member_removed", member,
-                                    f"was in {gid} in {previous.snapshot} and is in no group now"))
+                issues.append(
+                    Issue(
+                        "error",
+                        "frozen.member_removed",
+                        member,
+                        f"was in {gid} in {previous.snapshot} and is in no group now",
+                    )
+                )
             elif now != gid:
-                issues.append(Issue("error", "frozen.member_moved", member,
-                                    f"moved from {gid} to {now}; one group per band, for good"))
+                issues.append(
+                    Issue(
+                        "error",
+                        "frozen.member_moved",
+                        member,
+                        f"moved from {gid} to {now}; one group per band, for good",
+                    )
+                )
     if previous.splits.seed is not None and current.splits.seed != previous.splits.seed:
-        issues.append(Issue("warning", "frozen.seed_changed", SPLITS_FILE,
-                            f"seed changed {previous.splits.seed} → {current.splits.seed}"))
+        issues.append(
+            Issue(
+                "warning",
+                "frozen.seed_changed",
+                SPLITS_FILE,
+                f"seed changed {previous.splits.seed} → {current.splits.seed}",
+            )
+        )
     old_ci, new_ci = set(previous.splits.ci), set(current.splits.ci)
     if old_ci != new_ci and previous.splits.ci_version == current.splits.ci_version:
-        issues.append(Issue("error", "frozen.ci_changed", SPLITS_FILE,
-                            "the CI subset changed without a ci_version bump"))
+        issues.append(
+            Issue(
+                "error",
+                "frozen.ci_changed",
+                SPLITS_FILE,
+                "the CI subset changed without a ci_version bump",
+            )
+        )
     return issues
 
 
@@ -1043,30 +1202,54 @@ def coverage(ref: ReferenceSet) -> list[CoverageRow]:
     claims = ref.live_claims()
     rows: list[CoverageRow] = []
 
-    def add(target: str, current: int | float | None, goal: int | float, stream: str) -> None:
-        rows.append(CoverageRow(target, current, goal, stream,
-                                None if current is None else current >= goal))
+    def add(target: str, current: float | None, goal: float, stream: str) -> None:
+        rows.append(
+            CoverageRow(target, current, goal, stream, None if current is None else current >= goal)
+        )
 
     serious = [b for b in bands if b.serious]
     t1_t2 = [b for b in bands if b.tier in (1, 2)]
     add("Serious (T3, T4), all splits", len(serious), 150, "review of flagged results")
-    add("Past ties, disavowed (T1)", sum(1 for b in bands if b.tier == 1), 40,
-        "review of flagged results")
+    add(
+        "Past ties, disavowed (T1)",
+        sum(1 for b in bands if b.tier == 1),
+        40,
+        "review of flagged results",
+    )
     add("Associations (T2)", sum(1 for b in bands if b.tier == 2), 60, "spot check: random T2")
-    add("Plain negatives (T0, random spot checks)",
-        sum(1 for b in bands if b.tier == 0 and b.origin == "spot_random_t0"), 100,
-        "spot check: random T0")
-    add("Hard negatives (any hn_* category)",
-        sum(1 for b in bands if b.hard_negative is not None), 150, "spot check: hard negatives")
+    add(
+        "Plain negatives (T0, random spot checks)",
+        sum(1 for b in bands if b.tier == 0 and b.origin == "spot_random_t0"),
+        100,
+        "spot check: random T0",
+    )
+    add(
+        "Hard negatives (any hn_* category)",
+        sum(1 for b in bands if b.hard_negative is not None),
+        150,
+        "spot check: hard negatives",
+    )
     add("Non-serious, total", len(bands) - len(serious), 350, "spot checks and results map")
     test_serious, test_other = ref.test_counts()
-    add("Test split: serious (reviewed-mode minimum)", test_serious, C.MIN_REFERENCE_SERIOUS,
-        "review of flagged results")
-    add("Test split: non-serious (reviewed-mode minimum)", test_other, C.MIN_REFERENCE_OTHER,
-        "spot checks and results map")
+    add(
+        "Test split: serious (reviewed-mode minimum)",
+        test_serious,
+        C.MIN_REFERENCE_SERIOUS,
+        "review of flagged results",
+    )
+    add(
+        "Test split: non-serious (reviewed-mode minimum)",
+        test_other,
+        C.MIN_REFERENCE_OTHER,
+        "spot checks and results map",
+    )
     for code, goal in C.HN_CATEGORIES.items():
-        add(f"Hard negatives: {code}", sum(1 for b in bands if b.hard_negative == code), goal,
-            "spot check: hard negatives; teacher coverage stream")
+        add(
+            f"Hard negatives: {code}",
+            sum(1 for b in bands if b.hard_negative == code),
+            goal,
+            "spot check: hard negatives; teacher coverage stream",
+        )
 
     add("Countries", len({b.country for b in bands if b.country}), 12, "teacher coverage stream")
     # Main evidence language per band = the most frequent language of its
@@ -1079,24 +1262,42 @@ def coverage(ref: ReferenceSet) -> list[CoverageRow]:
     with_evidence = [b for b in (*serious, *t1_t2) if b.ref_id in main_lang]
     non_english = sum(1 for b in with_evidence if main_lang[b.ref_id] != "en")
     share = round(non_english / len(with_evidence), 4) if with_evidence else None
-    add("Share of serious and T1/T2 bands with main evidence not in English", share, 0.40,
-        "teacher coverage stream")
+    add(
+        "Share of serious and T1/T2 bands with main evidence not in English",
+        share,
+        0.40,
+        "teacher coverage stream",
+    )
     for lang in C.COVERAGE_LANGS:
-        add(f"Bands with main evidence in {lang}",
-            sum(1 for b in with_evidence if main_lang[b.ref_id] == lang), 1,
-            "teacher coverage stream")
-    add("Bands with a non-Latin-script name", sum(1 for b in bands if is_non_latin(b.name)), 30,
-        "teacher coverage stream")
+        add(
+            f"Bands with main evidence in {lang}",
+            sum(1 for b in with_evidence if main_lang[b.ref_id] == lang),
+            1,
+            "teacher coverage stream",
+        )
+    add(
+        "Bands with a non-Latin-script name",
+        sum(1 for b in bands if is_non_latin(b.name)),
+        30,
+        "teacher coverage stream",
+    )
     known_docs = [b for b in bands if b.n_docs is not None]
-    add("Thin-evidence bands (< 3 text documents)",
-        sum(1 for b in known_docs if (b.n_docs or 0) < 3) if known_docs else None, 20,
-        "spot check: random T0")
+    add(
+        "Thin-evidence bands (< 3 text documents)",
+        sum(1 for b in known_docs if (b.n_docs or 0) < 3) if known_docs else None,
+        20,
+        "spot check: random T0",
+    )
 
     decision_types = sorted({t for b in serious for t in b.basis})
     per_type = Counter(c.claim_type for c in claims if c.has_model_label)
     for claim_type in decision_types:
-        add(f"Claim items of type {claim_type}", per_type.get(claim_type, 0), 30,
-            "claim clicks; spot check: disagreements")
+        add(
+            f"Claim items of type {claim_type}",
+            per_type.get(claim_type, 0),
+            30,
+            "claim clicks; spot check: disagreements",
+        )
     per_lang = Counter(c.lang for c in claims if c.has_model_label)
     total = sum(per_lang.values())
     for lang, count in sorted(per_lang.items()):
@@ -1126,7 +1327,9 @@ def summary_counts(ref: ReferenceSet) -> dict[str, Any]:
         "per_split": per_split,
         "per_tier": {str(t): sum(1 for b in bands if b.tier == t) for t in C.TIERS},
         "per_origin": dict(sorted(Counter(b.origin for b in bands).items())),
-        "hard_negative": {c: sum(1 for b in bands if b.hard_negative == c) for c in C.HN_CATEGORIES},
+        "hard_negative": {
+            c: sum(1 for b in bands if b.hard_negative == c) for c in C.HN_CATEGORIES
+        },
         "claims": len(claims),
         "claims_per_lang": dict(sorted(Counter(c.lang for c in claims).items())),
         "traps": sum(1 for c in claims if c.is_trap),

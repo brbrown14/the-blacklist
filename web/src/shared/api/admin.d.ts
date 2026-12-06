@@ -741,13 +741,7 @@ export interface components {
       | "duplicate"
       | "stale"
       | "other";
-    AssessmentStatus:
-      | "draft"
-      | "in_review"
-      | "published"
-      | "superseded"
-      | "disputed"
-      | "withdrawn";
+    AssessmentStatus: "draft" | "in_review" | "published" | "superseded" | "disputed" | "withdrawn";
     Reputation: "primary" | "reference" | "journalism" | "research" | "crowd" | "unknown";
     /** `rule_trace.temporal.trajectory` (bb-analysis temporal.rs). */
     Trajectory: "contradicted_disavowal" | "disavowed" | "dormant" | "new" | "active" | "none";
@@ -765,21 +759,11 @@ export interface components {
     ModelStage: "s1" | "s2" | "s3" | "s4" | "s5" | "s6" | "scorer";
     ModelStatus: "candidate" | "awaiting_approval" | "active" | "retired" | "rejected";
     GateMode: "provisional" | "reviewed";
-    DisputeStatus:
-      | "open"
-      | "investigating"
-      | "upheld"
-      | "partially_upheld"
-      | "rejected"
-      | "closed";
+    DisputeStatus: "open" | "investigating" | "upheld" | "partially_upheld" | "rejected" | "closed";
     TipStatus: "new" | "triaged" | "ingested" | "discarded";
     MergeStatus: "pending" | "merged" | "distinct" | "deferred";
     SpotCheckStream:
-      | "random_t0"
-      | "random_t2"
-      | "hard_negative"
-      | "teacher_disagreement"
-      | "consistency_recheck";
+      "random_t0" | "random_t2" | "hard_negative" | "teacher_disagreement" | "consistency_recheck";
     AccessBasis: "robots" | "api_terms" | "dump_licence" | "manual_upload";
     JobState: "ready" | "running" | "done" | "failed" | "dead";
 
@@ -1702,9 +1686,7 @@ export interface components {
       etag: string;
     };
     TipPage: { items: components["schemas"]["Tip"][]; next_cursor: string | null };
-    TipTriageResult:
-      | { status: "triaged"; job_id: string | null }
-      | { status: "discarded" };
+    TipTriageResult: { status: "triaged"; job_id: string | null } | { status: "discarded" };
 
     // ── Lexicon and source domains ────────────────────────────────────────
     LexiconTermCreate: {

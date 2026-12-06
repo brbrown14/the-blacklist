@@ -11,8 +11,15 @@ use uuid::Uuid;
 use crate::{Conn, DbResultExt};
 
 /// Categories allowed by the `lexicon_term.category` check constraint.
-pub const CATEGORIES: &[&str] =
-    &["ideology", "symbol", "number_code", "org", "scene_label", "slur", "disavowal_marker"];
+pub const CATEGORIES: &[&str] = &[
+    "ideology",
+    "symbol",
+    "number_code",
+    "org",
+    "scene_label",
+    "slur",
+    "disavowal_marker",
+];
 
 /// One published, active term as the lexicon automaton needs it.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -48,7 +55,10 @@ pub async fn active_terms(conn: &mut Conn) -> Result<Vec<ActiveTerm>> {
 /// Matching forms of every term (active or not) changed after `since`;
 /// all terms when `since` is `None`. These are the terms whose chunks need a
 /// recount.
-pub async fn terms_changed_since(conn: &mut Conn, since: Option<OffsetDateTime>) -> Result<Vec<String>> {
+pub async fn terms_changed_since(
+    conn: &mut Conn,
+    since: Option<OffsetDateTime>,
+) -> Result<Vec<String>> {
     sqlx::query_scalar(
         "SELECT DISTINCT term_norm FROM lexicon_term
          WHERE $1::timestamptz IS NULL OR updated_at > $1

@@ -145,8 +145,7 @@ export function sha256SelfTest(): boolean {
   return (
     toHex(sha256(new Uint8Array(0))) === VECTOR_EMPTY &&
     toHex(sha256(latin1Bytes("abc"))) === VECTOR_ABC &&
-    toHex(
-      sha256(latin1Bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
-    ) === VECTOR_TWO_BLOCK
+    toHex(sha256(latin1Bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))) ===
+      VECTOR_TWO_BLOCK
   );
 }

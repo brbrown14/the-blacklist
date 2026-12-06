@@ -61,9 +61,7 @@ export function Field({
     <div className="mb-5">
       <label htmlFor={id} className="mb-1 block text-sm font-semibold text-ink">
         {label}
-        {optional ? (
-          <span className="font-normal text-muted"> {t("form.optional")}</span>
-        ) : null}
+        {optional ? <span className="font-normal text-muted"> {t("form.optional")}</span> : null}
       </label>
       {hint ? (
         <p id={fieldHintId(id)} className="mb-1 text-sm text-muted">

@@ -54,13 +54,13 @@ pub struct StaffUser {
     /// Creation time.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// Last change (ETag source).
+    /// Last change (`ETag` source).
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// Last successful login.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_login_at: Option<OffsetDateTime>,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
@@ -98,31 +98,40 @@ pub struct NewStaff {
 
 /// One staff user by ID.
 pub async fn get(conn: &mut Conn, id: StaffId) -> Result<Option<StaffUser>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {} FROM staff_user WHERE id = $1", cols())))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {} FROM staff_user WHERE id = $1",
+        cols()
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(StaffUser::try_from).transpose()
 }
 
 /// One staff user by ID, locked `FOR UPDATE`.
 pub async fn lock(conn: &mut Conn, id: StaffId) -> Result<Option<StaffUser>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {} FROM staff_user WHERE id = $1 FOR UPDATE", cols())))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {} FROM staff_user WHERE id = $1 FOR UPDATE",
+        cols()
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(StaffUser::try_from).transpose()
 }
 
 /// One staff user by OIDC subject.
 pub async fn get_by_sub(conn: &mut Conn, oidc_sub: &str) -> Result<Option<StaffUser>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {} FROM staff_user WHERE oidc_sub = $1", cols())))
-        .bind(oidc_sub)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {} FROM staff_user WHERE oidc_sub = $1",
+        cols()
+    )))
+    .bind(oidc_sub)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(StaffUser::try_from).transpose()
 }
 
@@ -162,7 +171,12 @@ pub async fn insert(conn: &mut Conn, s: &NewStaff) -> Result<StaffUser> {
 }
 
 /// Changes role and/or the active flag. `None` leaves a column as it is.
-pub async fn set_role_active(conn: &mut Conn, id: StaffId, role: Option<StaffRole>, active: Option<bool>) -> Result<StaffUser> {
+pub async fn set_role_active(
+    conn: &mut Conn,
+    id: StaffId,
+    role: Option<StaffRole>,
+    active: Option<bool>,
+) -> Result<StaffUser> {
     let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
         "UPDATE staff_user
          SET role = COALESCE($2::staff_role, role), active = COALESCE($3, active), updated_at = clock_timestamp()
@@ -182,7 +196,7 @@ pub async fn set_role_active(conn: &mut Conn, id: StaffId, role: Option<StaffRol
 }
 
 /// Records a successful login and refreshes the profile fields the provider
-/// sent. Does not touch `updated_at`, so open console tabs keep their ETag.
+/// sent. Does not touch `updated_at`, so open console tabs keep their `ETag`.
 pub async fn record_login(
     conn: &mut Conn,
     id: StaffId,
@@ -217,9 +231,11 @@ pub async fn count_active(conn: &mut Conn, roles: &[StaffRole]) -> Result<i64> {
 
 /// Number of active admins other than `except` (last-admin protection).
 pub async fn count_other_active_admins(conn: &mut Conn, except: StaffId) -> Result<i64> {
-    sqlx::query_scalar("SELECT count(*) FROM staff_user WHERE active AND role = 'admin' AND id <> $1")
-        .bind(except.0)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT count(*) FROM staff_user WHERE active AND role = 'admin' AND id <> $1",
+    )
+    .bind(except.0)
+    .fetch_one(conn)
+    .await
+    .db()
 }

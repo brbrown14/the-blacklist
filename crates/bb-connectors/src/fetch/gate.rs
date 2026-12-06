@@ -98,7 +98,12 @@ pub struct Permit {
 
 impl Permit {
     fn new(url: Url, basis: AccessBasis, robots_hash: Option<String>, lift_body_cap: bool) -> Self {
-        Self { url, basis, robots_hash, lift_body_cap }
+        Self {
+            url,
+            basis,
+            robots_hash,
+            lift_body_cap,
+        }
     }
 
     /// The URL the permit is for.
@@ -138,7 +143,10 @@ impl Gate {
     /// token.
     #[must_use]
     pub fn new(access: Vec<ConnectorAccess>, token: String) -> Self {
-        Self { access: access.into_iter().map(|a| (a.name.to_owned(), a)).collect(), token }
+        Self {
+            access: access.into_iter().map(|a| (a.name.to_owned(), a)).collect(),
+            token,
+        }
     }
 
     /// The robots.txt product token.
@@ -201,7 +209,12 @@ impl Gate {
     /// allow the path for our token.
     pub fn robots_permit(&self, url: &Url, robots: &RobotsState) -> Result<Permit, DenyReason> {
         if robots.allows(&self.token, url) {
-            Ok(Permit::new(url.clone(), AccessBasis::Robots, robots.hash.clone(), false))
+            Ok(Permit::new(
+                url.clone(),
+                AccessBasis::Robots,
+                robots.hash.clone(),
+                false,
+            ))
         } else {
             Err(DenyReason::Robots)
         }
@@ -237,7 +250,13 @@ mod tests {
 
     fn gate(enabled: bool, creds: bool) -> Gate {
         Gate::new(
-            vec![ConnectorAccess { name: "demo", surface: SURFACE, enabled, has_credentials: creds, daily_cap: None }],
+            vec![ConnectorAccess {
+                name: "demo",
+                surface: SURFACE,
+                enabled,
+                has_credentials: creds,
+                daily_cap: None,
+            }],
             "TheBlacklistBot".into(),
         )
     }
@@ -261,49 +280,106 @@ mod tests {
     #[test]
     fn api_surface_gives_api_and_dump_bases() {
         let g = gate(true, true);
-        let p = g.api_permit("demo", &url("https://api.example.org/v1/artists/1")).unwrap().unwrap();
+        let p = g
+            .api_permit("demo", &url("https://api.example.org/v1/artists/1"))
+            .unwrap()
+            .unwrap();
         assert_eq!(p.basis(), AccessBasis::ApiTerms);
         assert!(!p.lift_body_cap());
-        let p = g.api_permit("demo", &url("https://data.example.org/dumps/a.tar.xz")).unwrap().unwrap();
+        let p = g
+            .api_permit("demo", &url("https://data.example.org/dumps/a.tar.xz"))
+            .unwrap()
+            .unwrap();
         assert_eq!(p.basis(), AccessBasis::DumpLicence);
         assert!(p.lift_body_cap());
-        assert!(g.api_permit("demo", &url("https://api.example.org/other")).is_none());
-        assert!(g.api_permit("nope", &url("https://api.example.org/v1/x")).is_none());
+        assert!(g
+            .api_permit("demo", &url("https://api.example.org/other"))
+            .is_none());
+        assert!(g
+            .api_permit("nope", &url("https://api.example.org/v1/x"))
+            .is_none());
     }
 
     #[test]
     fn api_surface_needs_an_enabled_connector_with_credentials() {
         let u = url("https://api.example.org/v1/artists/1");
-        assert_eq!(gate(false, true).api_permit("demo", &u).unwrap().unwrap_err(), DenyReason::ConnectorDisabled);
-        assert_eq!(gate(true, false).api_permit("demo", &u).unwrap().unwrap_err(), DenyReason::NoCredentials);
+        assert_eq!(
+            gate(false, true)
+                .api_permit("demo", &u)
+                .unwrap()
+                .unwrap_err(),
+            DenyReason::ConnectorDisabled
+        );
+        assert_eq!(
+            gate(true, false)
+                .api_permit("demo", &u)
+                .unwrap()
+                .unwrap_err(),
+            DenyReason::NoCredentials
+        );
     }
 
     #[test]
     fn robots_basis_follows_the_file() {
         let g = gate(true, true);
         let r = robots(200, "User-agent: *\nDisallow: /private/\n");
-        assert_eq!(g.robots_permit(&url("https://example.org/a"), &r).unwrap().basis(), AccessBasis::Robots);
-        assert_eq!(g.robots_permit(&url("https://example.org/private/a"), &r).unwrap_err(), DenyReason::Robots);
+        assert_eq!(
+            g.robots_permit(&url("https://example.org/a"), &r)
+                .unwrap()
+                .basis(),
+            AccessBasis::Robots
+        );
+        assert_eq!(
+            g.robots_permit(&url("https://example.org/private/a"), &r)
+                .unwrap_err(),
+            DenyReason::Robots
+        );
         // Unreachable robots.txt: nothing is fetched.
         let down = robots(503, "");
-        assert_eq!(g.robots_permit(&url("https://example.org/a"), &down).unwrap_err(), DenyReason::Robots);
+        assert_eq!(
+            g.robots_permit(&url("https://example.org/a"), &down)
+                .unwrap_err(),
+            DenyReason::Robots
+        );
     }
 
     #[test]
     fn precheck_refuses_excluded_internal_and_disabled() {
         let g = gate(true, true);
-        assert_eq!(g.precheck("demo", &url("https://twitter.com/x")).unwrap_err(), DenyReason::Excluded);
-        assert_eq!(g.precheck("demo", &url("https://127.0.0.1/x")).unwrap_err(), DenyReason::Ssrf);
-        assert_eq!(g.precheck("other", &url("https://example.org/x")).unwrap_err(), DenyReason::ConnectorDisabled);
+        assert_eq!(
+            g.precheck("demo", &url("https://twitter.com/x"))
+                .unwrap_err(),
+            DenyReason::Excluded
+        );
+        assert_eq!(
+            g.precheck("demo", &url("https://127.0.0.1/x")).unwrap_err(),
+            DenyReason::Ssrf
+        );
+        assert_eq!(
+            g.precheck("other", &url("https://example.org/x"))
+                .unwrap_err(),
+            DenyReason::ConnectorDisabled
+        );
         assert!(g.precheck("demo", &url("https://example.org/x")).is_ok());
-        assert_eq!(gate(false, true).precheck("demo", &url("https://example.org/x")).unwrap_err(), DenyReason::ConnectorDisabled);
+        assert_eq!(
+            gate(false, true)
+                .precheck("demo", &url("https://example.org/x"))
+                .unwrap_err(),
+            DenyReason::ConnectorDisabled
+        );
     }
 
     #[test]
     fn robots_txt_permit_is_only_for_robots_txt() {
         let g = gate(true, true);
-        assert!(g.robots_txt_permit(&url("https://example.org/robots.txt")).is_ok());
-        assert!(g.robots_txt_permit(&url("https://example.org/secret")).is_err());
-        assert!(g.robots_txt_permit(&url("https://10.0.0.1/robots.txt")).is_err());
+        assert!(g
+            .robots_txt_permit(&url("https://example.org/robots.txt"))
+            .is_ok());
+        assert!(g
+            .robots_txt_permit(&url("https://example.org/secret"))
+            .is_err());
+        assert!(g
+            .robots_txt_permit(&url("https://10.0.0.1/robots.txt"))
+            .is_err());
     }
 }

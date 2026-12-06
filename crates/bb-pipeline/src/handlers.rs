@@ -92,10 +92,16 @@ impl JobHandler for ChunkEmbedHandler {
             return JobOutcome::Done;
         }
         if payload.chunk_ids.len() > ChunkEmbed::MAX_IDS {
-            return JobOutcome::dead(format!("chunk.embed with {} chunk IDs (max {})", payload.chunk_ids.len(), ChunkEmbed::MAX_IDS));
+            return JobOutcome::dead(format!(
+                "chunk.embed with {} chunk IDs (max {})",
+                payload.chunk_ids.len(),
+                ChunkEmbed::MAX_IDS
+            ));
         }
         match embed::run(&self.0, ctx, &payload).await {
-            Ok(stats) if stats.interrupted => JobOutcome::retry_after(Duration::from_secs(5), "worker shutting down"),
+            Ok(stats) if stats.interrupted => {
+                JobOutcome::retry_after(Duration::from_secs(5), "worker shutting down")
+            }
             other => outcome(ctx, other),
         }
     }

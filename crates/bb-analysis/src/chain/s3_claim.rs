@@ -34,7 +34,11 @@ pub async fn classify(model: &dyn SeqClassifier, inputs: &[SeqInput]) -> Result<
     }
     let out = model.classify(inputs).await?;
     if out.len() != inputs.len() {
-        return Err(Error::internal(format!("S3 returned {} outputs for {} inputs", out.len(), inputs.len())));
+        return Err(Error::internal(format!(
+            "S3 returned {} outputs for {} inputs",
+            out.len(),
+            inputs.len()
+        )));
     }
     Ok(out)
 }
@@ -66,7 +70,11 @@ pub struct S3Decision {
 }
 
 fn distribution(labels: &[String], probs: &[f32]) -> BTreeMap<String, f32> {
-    labels.iter().zip(probs.iter()).map(|(l, p)| (l.clone(), *p)).collect()
+    labels
+        .iter()
+        .zip(probs.iter())
+        .map(|(l, p)| (l.clone(), *p))
+        .collect()
 }
 
 /// Turns the two head distributions into a decision.
@@ -76,7 +84,10 @@ pub fn interpret(info: &ModelInfo, output: &SeqOutput, theta_type: f32) -> S3Dec
     let empty: Vec<f32> = Vec::new();
     let type_probs = output.heads.first().unwrap_or(&empty);
     let (idx, p_type) = output.argmax(0).unwrap_or((usize::MAX, 0.0));
-    let label = type_labels.get(idx).map_or(labels::S3_NONE, String::as_str).to_owned();
+    let label = type_labels
+        .get(idx)
+        .map_or(labels::S3_NONE, String::as_str)
+        .to_owned();
     let second = type_probs
         .iter()
         .enumerate()
@@ -88,10 +99,16 @@ pub fn interpret(info: &ModelInfo, output: &SeqOutput, theta_type: f32) -> S3Dec
     let pol_labels = info.head_labels(1);
     let pol_probs = output.heads.get(1).unwrap_or(&empty);
     let (pol_idx, p_polarity) = output.argmax(1).unwrap_or((usize::MAX, 0.0));
-    let raw_polarity: ClaimPolarity =
-        pol_labels.get(pol_idx).and_then(|l| l.parse().ok()).unwrap_or(ClaimPolarity::Neutral);
+    let raw_polarity: ClaimPolarity = pol_labels
+        .get(pol_idx)
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(ClaimPolarity::Neutral);
 
-    let parsed: Option<ClaimType> = if label == labels::S3_NONE { None } else { label.parse().ok() };
+    let parsed: Option<ClaimType> = if label == labels::S3_NONE {
+        None
+    } else {
+        label.parse().ok()
+    };
     let polarity = parsed.map_or(raw_polarity, |t| normalise_polarity(t, raw_polarity));
 
     let mut decision_margin = margin;
@@ -139,10 +156,11 @@ mod tests {
     #[tokio::test]
     async fn fake_types_and_polarity() {
         let model = FakeClaimClassifier::default();
+        // Segment order of `teacher::inputs::s3`: target card, then context.
         let inputs = vec![
-            SeqInput::pair("The singer was convicted over neo-nazi lyrics.", "ctx"),
-            SeqInput::pair("The band denied being a nazi band.", "ctx"),
-            SeqInput::pair("The album has nine tracks.", "ctx"),
+            SeqInput::pair("card", "The singer was convicted over neo-nazi lyrics."),
+            SeqInput::pair("card", "The band denied being a nazi band."),
+            SeqInput::pair("card", "The album has nine tracks."),
         ];
         let out = classify(&model, &inputs).await.unwrap();
         let a = interpret(model.info(), &out[0], 0.5);
@@ -164,8 +182,17 @@ mod tests {
 
     #[test]
     fn polarity_normalisation() {
-        assert_eq!(normalise_polarity(ClaimType::Disavowal, ClaimPolarity::Supports), ClaimPolarity::Refutes);
-        assert_eq!(normalise_polarity(ClaimType::AccusationOnly, ClaimPolarity::Neutral), ClaimPolarity::Supports);
-        assert_eq!(normalise_polarity(ClaimType::Statement, ClaimPolarity::Refutes), ClaimPolarity::Refutes);
+        assert_eq!(
+            normalise_polarity(ClaimType::Disavowal, ClaimPolarity::Supports),
+            ClaimPolarity::Refutes
+        );
+        assert_eq!(
+            normalise_polarity(ClaimType::AccusationOnly, ClaimPolarity::Neutral),
+            ClaimPolarity::Supports
+        );
+        assert_eq!(
+            normalise_polarity(ClaimType::Statement, ClaimPolarity::Refutes),
+            ClaimPolarity::Refutes
+        );
     }
 }

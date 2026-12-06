@@ -26,7 +26,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use url::Url;
 
-use super::ctx::{clean, invalid, parse_id, parse_time, read_json, record, required_text, Params, Rec};
+use super::ctx::{
+    clean, invalid, parse_id, parse_time, read_json, record, required_text, Params, Rec,
+};
 use super::AdminState;
 use crate::auth::{Actor, Permission};
 use crate::error::{ApiError, ApiResult};
@@ -46,11 +48,16 @@ const UPLOAD_CONNECTOR: &str = "generic_html";
 /// that are out of range, off a character boundary or overlap an earlier
 /// span are skipped, so the segments always concatenate to the chunk.
 #[must_use]
-pub fn cut_segments<'a>(text: &'a str, spans: &[(ClaimId, i32, i32)]) -> Vec<(&'a str, Option<ClaimId>)> {
+pub fn cut_segments<'a>(
+    text: &'a str,
+    spans: &[(ClaimId, i32, i32)],
+) -> Vec<(&'a str, Option<ClaimId>)> {
     let mut sorted: Vec<(usize, usize, ClaimId)> = spans
         .iter()
         .filter_map(|(id, s, e)| Some((usize::try_from(*s).ok()?, usize::try_from(*e).ok()?, *id)))
-        .filter(|(s, e, _)| s < e && *e <= text.len() && text.is_char_boundary(*s) && text.is_char_boundary(*e))
+        .filter(|(s, e, _)| {
+            s < e && *e <= text.len() && text.is_char_boundary(*s) && text.is_char_boundary(*e)
+        })
         .collect();
     sorted.sort_by_key(|(s, e, _)| (*s, std::cmp::Reverse(*e)));
     let mut out = Vec::new();
@@ -87,11 +94,15 @@ pub fn sanitise_html(html: &str) -> String {
         .url_schemes(HashSet::from(["http", "https"]))
         .link_rel(None)
         .strip_comments(true);
-    b.clean(html).to_string().replace("<a href=\"", "<a data-href=\"")
+    b.clean(html)
+        .to_string()
+        .replace("<a href=\"", "<a data-href=\"")
 }
 
 fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Decompresses a zstd snapshot, reading at most `cap` bytes. The flag says
@@ -101,7 +112,10 @@ fn decompress(compressed: &[u8], cap: u64) -> ApiResult<(Vec<u8>, bool)> {
     let decoder = zstd::stream::read::Decoder::new(compressed)
         .map_err(|e| ApiError::internal(format!("snapshot is not a zstd stream: {e}")))?;
     let mut out = Vec::new();
-    decoder.take(cap + 1).read_to_end(&mut out).map_err(|e| ApiError::internal(format!("snapshot decompression failed: {e}")))?;
+    decoder
+        .take(cap + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| ApiError::internal(format!("snapshot decompression failed: {e}")))?;
     let truncated = u64::try_from(out.len()).unwrap_or(u64::MAX) > cap;
     if truncated {
         out.truncate(usize::try_from(cap).unwrap_or(usize::MAX));
@@ -109,25 +123,45 @@ fn decompress(compressed: &[u8], cap: u64) -> ApiResult<(Vec<u8>, bool)> {
     Ok((out, truncated))
 }
 
-async fn load_snapshot(st: &AdminState, doc_id: DocId, cap: u64) -> ApiResult<(review::SnapshotInfo, Vec<u8>, bool)> {
+async fn load_snapshot(
+    st: &AdminState,
+    doc_id: DocId,
+    cap: u64,
+) -> ApiResult<(review::SnapshotInfo, Vec<u8>, bool)> {
     let info = {
         let mut conn = st.conn().await?;
-        review::snapshot_info(&mut conn, doc_id).await?.ok_or_else(|| ApiError::not_found("No document has this ID."))?
+        review::snapshot_info(&mut conn, doc_id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("No document has this ID."))?
     };
-    let compressed = st.app.buckets.snapshots.get(&info.snapshot_key).await.map_err(|e| match e {
-        bb_core::Error::NotFound(_) => ApiError::gone("The snapshot of this document is no longer stored."),
-        other => ApiError::from(other),
-    })?;
+    let compressed = st
+        .app
+        .buckets
+        .snapshots
+        .get(&info.snapshot_key)
+        .await
+        .map_err(|e| match e {
+            bb_core::Error::NotFound(_) => {
+                ApiError::gone("The snapshot of this document is no longer stored.")
+            }
+            other => ApiError::from(other),
+        })?;
     let (body, truncated) = decompress(&compressed, cap)?;
     Ok((info, body, truncated))
 }
 
 /// `GET /documents/{doc_id}`
-pub async fn detail(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(doc_id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn detail(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(doc_id): Path<String>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::View)?;
     let id: DocId = parse_id(&doc_id, "document")?;
     let mut conn = st.conn().await?;
-    let body = review::document_json(&mut conn, id).await?.ok_or_else(|| ApiError::not_found("No document has this ID."))?;
+    let body = review::document_json(&mut conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No document has this ID."))?;
     Ok(Json(body))
 }
 
@@ -167,21 +201,37 @@ pub async fn chunk(
 
 fn with_headers(mut resp: Response, pairs: &[(header::HeaderName, &'static str)]) -> Response {
     for (name, value) in pairs {
-        resp.headers_mut().insert(name.clone(), HeaderValue::from_static(value));
+        resp.headers_mut()
+            .insert(name.clone(), HeaderValue::from_static(value));
     }
     resp
 }
 
 /// `GET /documents/{doc_id}/snapshot/rendered`
-pub async fn snapshot_rendered(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(doc_id): Path<String>) -> ApiResult<Response> {
+pub async fn snapshot_rendered(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(doc_id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::View)?;
     let id: DocId = parse_id(&doc_id, "document")?;
     let (info, body, truncated) = load_snapshot(&st, id, MAX_VIEW_BYTES).await?;
     let text = String::from_utf8_lossy(&body);
-    let is_html = info.content_type.as_deref().is_some_and(|c| c.to_ascii_lowercase().contains("html"))
+    let is_html = info
+        .content_type
+        .as_deref()
+        .is_some_and(|c| c.to_ascii_lowercase().contains("html"))
         || text.trim_start().starts_with('<');
-    let inner = if is_html { sanitise_html(&text) } else { format!("<pre>{}</pre>", escape_html(&text)) };
-    let notice = if truncated { "<p><em>This preview is cut off; the snapshot is larger.</em></p>" } else { "" };
+    let inner = if is_html {
+        sanitise_html(&text)
+    } else {
+        format!("<pre>{}</pre>", escape_html(&text))
+    };
+    let notice = if truncated {
+        "<p><em>This preview is cut off; the snapshot is larger.</em></p>"
+    } else {
+        ""
+    };
     let page = format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Snapshot</title></head><body>{notice}{inner}</body></html>"
     );
@@ -197,14 +247,21 @@ pub async fn snapshot_rendered(State(st): State<AdminState>, Extension(actor): E
 }
 
 /// `GET /documents/{doc_id}/snapshot/raw`
-pub async fn snapshot_raw(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(doc_id): Path<String>) -> ApiResult<Response> {
+pub async fn snapshot_raw(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(doc_id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::View)?;
     let id: DocId = parse_id(&doc_id, "document")?;
     let (_, body, _) = load_snapshot(&st, id, MAX_VIEW_BYTES).await?;
     let text = String::from_utf8_lossy(&body).into_owned();
     let mut resp = with_headers(
         text.into_response(),
-        &[(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
+        &[
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
     );
     if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{id}.txt\"")) {
         resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
@@ -213,13 +270,19 @@ pub async fn snapshot_raw(State(st): State<AdminState>, Extension(actor): Extens
 }
 
 /// `GET /documents/{doc_id}/snapshot/verify`
-pub async fn snapshot_verify(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(doc_id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn snapshot_verify(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(doc_id): Path<String>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::View)?;
     let id: DocId = parse_id(&doc_id, "document")?;
     let (info, body, truncated) = load_snapshot(&st, id, MAX_VERIFY_BYTES).await?;
     let stored = hex::encode(&info.content_hash);
     let computed = sha256_hex(&body);
-    Ok(Json(json!({ "stored_hash": stored, "computed_hash": computed, "match": !truncated && stored == computed })))
+    Ok(Json(
+        json!({ "stored_hash": stored, "computed_hash": computed, "match": !truncated && stored == computed }),
+    ))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -253,7 +316,11 @@ pub fn canonical_url(url: &Url) -> String {
 /// `POST /documents`: manual upload of a source document
 /// (`access_basis = 'manual_upload'`). JSON body with the file in
 /// `content_base64`.
-pub async fn upload(State(st): State<AdminState>, Extension(actor): Extension<Actor>, body: Bytes) -> ApiResult<Response> {
+pub async fn upload(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    body: Bytes,
+) -> ApiResult<Response> {
     actor.require(Permission::ReviewClaim)?;
     let input: UploadBody = read_json(&body)?;
     drop(body);
@@ -261,22 +328,53 @@ pub async fn upload(State(st): State<AdminState>, Extension(actor): Extension<Ac
     let url = clean(input.url.as_deref())
         .and_then(|u| Url::parse(&u).ok())
         .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
-        .ok_or_else(|| invalid("url", "invalid", "Give the http(s) URL the document came from."))?;
-    let domain = url.host_str().unwrap_or_default().trim_start_matches("www.").to_ascii_lowercase();
-    let raw = input.content_base64.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let content = raw
-        .and_then(|b| STANDARD.decode(b).ok())
-        .ok_or_else(|| invalid("content_base64", "invalid", "Send the file as standard base64."))?;
+        .ok_or_else(|| {
+            invalid(
+                "url",
+                "invalid",
+                "Give the http(s) URL the document came from.",
+            )
+        })?;
+    let domain = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_start_matches("www.")
+        .to_ascii_lowercase();
+    let raw = input
+        .content_base64
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let content = raw.and_then(|b| STANDARD.decode(b).ok()).ok_or_else(|| {
+        invalid(
+            "content_base64",
+            "invalid",
+            "Send the file as standard base64.",
+        )
+    })?;
     if content.is_empty() || content.len() > MAX_UPLOAD_BYTES {
-        return Err(invalid("content_base64", "size", "The file must be between 1 byte and 25 MiB."));
+        return Err(invalid(
+            "content_base64",
+            "size",
+            "The file must be between 1 byte and 25 MiB.",
+        ));
     }
     let entity_id: Option<EntityId> = match clean(input.entity_id.as_deref()) {
         None => None,
-        Some(e) => Some(e.parse().map_err(|_| invalid("entity_id", "invalid", "This is not an entity ID."))?),
+        Some(e) => Some(
+            e.parse()
+                .map_err(|_| invalid("entity_id", "invalid", "This is not an entity ID."))?,
+        ),
     };
     let published_at = match clean(input.published_at.as_deref()) {
         None => None,
-        Some(p) => Some(parse_time(&p).ok_or_else(|| invalid("published_at", "invalid", "Use an RFC 3339 time or YYYY-MM-DD."))?),
+        Some(p) => Some(parse_time(&p).ok_or_else(|| {
+            invalid(
+                "published_at",
+                "invalid",
+                "Use an RFC 3339 time or YYYY-MM-DD.",
+            )
+        })?),
     };
     let language = clean(input.language.as_deref());
     if language.as_deref().is_some_and(|l| l.len() > 16) {
@@ -287,11 +385,16 @@ pub async fn upload(State(st): State<AdminState>, Extension(actor): Extension<Ac
     let content_hash = hex::decode(&sha).map_err(ApiError::internal)?;
     let key = snapshot_key(&sha);
     // UNVERIFIED: `zstd::encode_all(impl Read, level)` (zstd 0.13).
-    let compressed = zstd::encode_all(content.as_slice(), 9).map_err(|e| ApiError::internal(format!("zstd encode: {e}")))?;
+    let compressed = zstd::encode_all(content.as_slice(), 9)
+        .map_err(|e| ApiError::internal(format!("zstd encode: {e}")))?;
     let snapshot_bytes = i64::try_from(compressed.len()).unwrap_or(i64::MAX);
     // Content-addressed and idempotent; if the transaction below fails, the
     // unreferenced object is collected by `maint.snapshot_gc`.
-    st.app.buckets.snapshots.put_if_absent(&key, Bytes::from(compressed)).await?;
+    st.app
+        .buckets
+        .snapshots
+        .put_if_absent(&key, Bytes::from(compressed))
+        .await?;
 
     let now = st.now();
     let id = DocId::new();
@@ -319,7 +422,12 @@ pub async fn upload(State(st): State<AdminState>, Extension(actor): Extension<Ac
         }
     }
     review::insert_manual_doc(&mut tx, &doc).await?;
-    let job = queue::enqueue(&mut tx, &DocParse { v: 1, doc_id: id }, EnqueueOpts::priority(priority::STAFF)).await?;
+    let job = queue::enqueue(
+        &mut tx,
+        &DocParse { v: 1, doc_id: id },
+        EnqueueOpts::priority(priority::STAFF),
+    )
+    .await?;
     let mut rec = Rec::new("source_doc.manual_upload", "source_doc")
         .id(id.0)
         .reason(Some(note))
@@ -329,7 +437,11 @@ pub async fn upload(State(st): State<AdminState>, Extension(actor): Extension<Ac
     }
     record(&mut tx, &actor, now, rec).await?;
     bb_db::commit(tx).await?;
-    Ok((StatusCode::CREATED, Json(json!({ "doc_id": id, "content_hash": sha, "job_id": job }))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "doc_id": id, "content_hash": sha, "job_id": job })),
+    )
+        .into_response())
 }
 
 #[cfg(test)]
@@ -341,7 +453,13 @@ mod tests {
         let text = "aé the quote, and another one.";
         let (a, b) = (ClaimId::new(), ClaimId::new());
         // "the quote" = bytes 4..13, "another" = bytes 19..26; one span sits inside "é".
-        let spans = vec![(b, 19, 26), (a, 4, 13), (ClaimId::new(), 2, 5), (ClaimId::new(), 6, 9), (ClaimId::new(), 5, 500)];
+        let spans = vec![
+            (b, 19, 26),
+            (a, 4, 13),
+            (ClaimId::new(), 2, 5),
+            (ClaimId::new(), 6, 9),
+            (ClaimId::new(), 5, 500),
+        ];
         let segs = cut_segments(text, &spans);
         let joined: String = segs.iter().map(|(t, _)| *t).collect();
         assert_eq!(joined, text);
@@ -369,6 +487,9 @@ mod tests {
         let u = |s: &str| Url::parse(s).map(|u| canonical_url(&u)).unwrap_or_default();
         assert_eq!(u("https://Example.org/a/b/#top"), "https://example.org/a/b");
         assert_eq!(u("https://example.org/"), "https://example.org/");
-        assert_eq!(u("https://example.org/a?x=1#y"), "https://example.org/a?x=1");
+        assert_eq!(
+            u("https://example.org/a?x=1#y"),
+            "https://example.org/a?x=1"
+        );
     }
 }

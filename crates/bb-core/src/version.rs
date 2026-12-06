@@ -47,14 +47,25 @@ pub fn model_version_stamp(role: StageRole, combined_sha256_hex: &str) -> String
 /// `bge-m3@<sha256[:12]>#i<n>`.
 #[must_use]
 pub fn embed_model_stamp(model_name: &str, sha256_hex: &str) -> String {
-    format!("{model_name}@{}#{EMBED_INPUT_FORMAT}", short_hash(sha256_hex))
+    format!(
+        "{model_name}@{}#{EMBED_INPUT_FORMAT}",
+        short_hash(sha256_hex)
+    )
 }
 
 /// `<teacher model>@<sha256[:12]>/<family>@<n>`, e.g.
 /// `qwen3-8b-q5_k_m@abcdef012345/extract@3`.
 #[must_use]
-pub fn teacher_version_stamp(model_name: &str, sha256_hex: &str, family: &str, prompt_version: u32) -> String {
-    format!("{model_name}@{}/{family}@{prompt_version}", short_hash(sha256_hex))
+pub fn teacher_version_stamp(
+    model_name: &str,
+    sha256_hex: &str,
+    family: &str,
+    prompt_version: u32,
+) -> String {
+    format!(
+        "{model_name}@{}/{family}@{prompt_version}",
+        short_hash(sha256_hex)
+    )
 }
 
 /// `template@<n>`.
@@ -118,7 +129,10 @@ impl ModelVersions {
     /// it (G-17).
     #[must_use]
     pub fn first_changed_stage(&self, other: &Self) -> Option<StageRole> {
-        StageRole::CHAIN.iter().copied().find(|r| self.get(*r) != other.get(*r))
+        StageRole::CHAIN
+            .iter()
+            .copied()
+            .find(|r| self.get(*r) != other.get(*r))
     }
 
     /// As a JSON value for binding.
@@ -150,7 +164,10 @@ mod tests {
     fn stamps() {
         let h = sha256_hex(b"x");
         assert_eq!(h.len(), 64);
-        assert_eq!(model_version_stamp(StageRole::S3, &h).len(), "s3@".len() + 12);
+        assert_eq!(
+            model_version_stamp(StageRole::S3, &h).len(),
+            "s3@".len() + 12
+        );
         assert!(embed_model_stamp("bge-m3", &h).ends_with("#i1"));
         assert_eq!(summary_template_stamp(2), "template@2");
     }

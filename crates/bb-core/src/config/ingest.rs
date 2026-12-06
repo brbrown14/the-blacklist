@@ -84,14 +84,30 @@ impl FetchConfig {
     }
 
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.global_concurrency > 0, "fetch.global_concurrency must be > 0");
-        check(problems, self.default_delay_ms >= 1000, "fetch.default_delay_ms must be >= 1000");
-        check(problems, self.max_body_bytes > 0, "fetch.max_body_bytes must be > 0");
+        check(
+            problems,
+            self.global_concurrency > 0,
+            "fetch.global_concurrency must be > 0",
+        );
+        check(
+            problems,
+            self.default_delay_ms >= 1000,
+            "fetch.default_delay_ms must be >= 1000",
+        );
+        check(
+            problems,
+            self.max_body_bytes > 0,
+            "fetch.max_body_bytes must be > 0",
+        );
         if cfg.profile == Profile::Prod {
             check(problems, !self.replay, "fetch.replay is refused in prod");
         }
         if cfg.profile == Profile::Eval {
-            check(problems, self.replay, "fetch.replay must be true in eval (no outbound fetch)");
+            check(
+                problems,
+                self.replay,
+                "fetch.replay must be true in eval (no outbound fetch)",
+            );
         }
         if cfg.profile.is_live() && !self.replay {
             check(
@@ -132,7 +148,10 @@ impl ConnectorConfig {
     /// A boolean option (default `false`).
     #[must_use]
     pub fn bool_opt(&self, key: &str) -> bool {
-        self.options.get(key).and_then(serde_json::Value::as_bool).unwrap_or(false)
+        self.options
+            .get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
     }
 
     /// A list-of-strings option.
@@ -141,7 +160,11 @@ impl ConnectorConfig {
         self.options
             .get(key)
             .and_then(serde_json::Value::as_array)
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
@@ -150,13 +173,13 @@ impl ConnectorConfig {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConnectorsConfig {
-    /// MusicBrainz (dump + API).
+    /// `MusicBrainz` (dump + API).
     pub musicbrainz: ConnectorConfig,
     /// Wikidata (SPARQL + entity API).
     pub wikidata: ConnectorConfig,
     /// Discogs (dump + API; needs `secrets.discogs_token`).
     pub discogs: ConnectorConfig,
-    /// Wikipedia (MediaWiki API, all languages).
+    /// Wikipedia (`MediaWiki` API, all languages).
     pub wikipedia: ConnectorConfig,
     /// Metal Archives (slow page crawl; off until its preconditions are
     /// recorded).
@@ -200,7 +223,10 @@ impl ConnectorsConfig {
     /// Settings by connector name.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&ConnectorConfig> {
-        self.all().into_iter().find(|(n, _)| *n == name).map(|(_, c)| c)
+        self.all()
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, c)| c)
     }
 
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
@@ -220,7 +246,9 @@ impl ConnectorsConfig {
         );
         check(
             problems,
-            !self.reddit.enabled || !(s.reddit_client_id.is_placeholder() || s.reddit_client_secret.is_placeholder()),
+            !self.reddit.enabled
+                || !(s.reddit_client_id.is_placeholder()
+                    || s.reddit_client_secret.is_placeholder()),
             "connectors.reddit is enabled but the Reddit secrets are unset",
         );
     }

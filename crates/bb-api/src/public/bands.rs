@@ -19,7 +19,9 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use super::cache::{respond, Cached};
-use super::http::{date_opt, field_error, parse_id, permanent_redirect, ts, ts_opt, with_query, QueryParams};
+use super::http::{
+    date_opt, field_error, parse_id, permanent_redirect, ts, ts_opt, with_query, QueryParams,
+};
 use super::identity::ClientInfo;
 use super::PublicState;
 use crate::error::{ApiError, ApiResult};
@@ -56,7 +58,11 @@ pub async fn lookup_band(conn: &mut Conn, id: Uuid) -> ApiResult<BandLookup> {
         EntityStatus::Merged => {
             let survivor = entity::resolve(conn, EntityId(id)).await?;
             match entity::get(conn, survivor).await? {
-                Some(s) if s.status == EntityStatus::Active && s.kind == EntityKind::Band && s.id.0 != id => {
+                Some(s)
+                    if s.status == EntityStatus::Active
+                        && s.kind == EntityKind::Band
+                        && s.id.0 != id =>
+                {
                     Ok(BandLookup::Moved(s.id.0))
                 }
                 _ => Err(not_found()),
@@ -75,11 +81,18 @@ pub enum BandOutcome {
 }
 
 fn external_url(link: &repo::ExternalLink) -> Option<String> {
-    if let Some(u) = link.url.as_deref().filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
+    if let Some(u) = link
+        .url
+        .as_deref()
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+    {
         return Some(u.to_owned());
     }
     let id = &link.external_id;
-    let safe = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let safe = !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     if !safe {
         return None;
     }
@@ -99,7 +112,11 @@ fn default_temporal() -> Value {
     json!({"latest_support_year": null, "latest_refute_year": null, "dormant": false, "members_departed": false})
 }
 
-async fn assessment_json(s: &PublicState, conn: &mut Conn, a: &repo::PublicAssessment) -> ApiResult<Value> {
+async fn assessment_json(
+    s: &PublicState,
+    conn: &mut Conn,
+    a: &repo::PublicAssessment,
+) -> ApiResult<Value> {
     let tier = Tier::new(a.tier)?;
     let wording = s.app.wording.for_tier(tier)?;
     let mut counts = Map::new();
@@ -115,10 +132,9 @@ async fn assessment_json(s: &PublicState, conn: &mut Conn, a: &repo::PublicAsses
         Some(Value::Object(o)) => Value::Object(o.clone()),
         _ => default_temporal(),
     };
-    let ruleset = a
-        .ruleset_version
-        .as_deref()
-        .map_or(Value::Null, |v| v.parse::<i64>().map_or_else(|_| json!(v), |n| json!(n)));
+    let ruleset = a.ruleset_version.as_deref().map_or(Value::Null, |v| {
+        v.parse::<i64>().map_or_else(|_| json!(v), |n| json!(n))
+    });
     Ok(json!({
         "id": a.id,
         "tier": a.tier,
@@ -171,16 +187,30 @@ async fn band_json(s: &PublicState, conn: &mut Conn, e: &Entity) -> ApiResult<Va
         .collect();
     let assessment = repo::assessment(conn, e.id).await?;
     let states = &s.app.wording.states;
-    let (state, state_label, state_meaning, assessment_value) = match &assessment {
-        Some(a) => ("published", Value::Null, Value::Null, assessment_json(s, conn, a).await?),
-        None => {
-            // "published" without a row can only be a race with a withdrawal.
-            let st = repo::analysis_state(conn, e.id).await?;
-            if st == "none" {
-                ("none", json!(states.none_label), json!(states.none_meaning), Value::Null)
-            } else {
-                ("pending", json!(states.pending_label), json!(states.pending_meaning), Value::Null)
-            }
+    let (state, state_label, state_meaning, assessment_value) = if let Some(a) = &assessment {
+        (
+            "published",
+            Value::Null,
+            Value::Null,
+            assessment_json(s, conn, a).await?,
+        )
+    } else {
+        // "published" without a row can only be a race with a withdrawal.
+        let st = repo::analysis_state(conn, e.id).await?;
+        if st == "none" {
+            (
+                "none",
+                json!(states.none_label),
+                json!(states.none_meaning),
+                Value::Null,
+            )
+        } else {
+            (
+                "pending",
+                json!(states.pending_label),
+                json!(states.pending_meaning),
+                Value::Null,
+            )
         }
     };
     Ok(json!({
@@ -302,8 +332,9 @@ pub async fn evidence(
     let limit = q.limit(25, 50)?;
     let mut types: Vec<String> = Vec::new();
     for t in q.all("type") {
-        let parsed: ClaimType =
-            t.parse().map_err(|_| field_error("type", "unknown_value", "Unknown claim type."))?;
+        let parsed: ClaimType = t
+            .parse()
+            .map_err(|_| field_error("type", "unknown_value", "Unknown claim type."))?;
         types.push(parsed.as_str().to_owned());
     }
     types.sort();
@@ -324,10 +355,17 @@ pub async fn evidence(
         None => None,
     };
     if cursor.as_ref().is_some_and(|c| c.f != filter) {
-        return Err(ApiError::bad_request("The cursor does not belong to these filters."));
+        return Err(ApiError::bad_request(
+            "The cursor does not belong to these filters.",
+        ));
     }
-    let position = cursor.as_ref().map(|c| format!("{}.{}.{}", c.r, c.d, c.i)).unwrap_or_default();
-    let key = s.cache.entity_key("evidence", id, &format!("{limit}:{filter}:{position}"));
+    let position = cursor
+        .as_ref()
+        .map(|c| format!("{}.{}.{}", c.r, c.d, c.i))
+        .unwrap_or_default();
+    let key = s
+        .cache
+        .entity_key("evidence", id, &format!("{limit}:{filter}:{position}"));
     if let Some(hit) = s.cache.get(&key).await {
         return Ok(respond(&headers, &hit, BAND_CACHE_CONTROL));
     }
@@ -335,7 +373,10 @@ pub async fn evidence(
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let band = match lookup_band(&mut conn, id).await? {
         BandLookup::Moved(to) => {
-            return Ok(permanent_redirect(&with_query(&format!("/api/v1/bands/{to}/evidence"), raw.as_deref())));
+            return Ok(permanent_redirect(&with_query(
+                &format!("/api/v1/bands/{to}/evidence"),
+                raw.as_deref(),
+            )));
         }
         BandLookup::Found(e) => e,
     };
@@ -345,12 +386,30 @@ pub async fn evidence(
         return Ok(respond(&headers, &empty, BAND_CACHE_CONTROL));
     };
     if cursor.as_ref().is_some_and(|c| c.a != assessment.id) {
-        return Err(ApiError::bad_request("The rating changed since this cursor was issued. Start again from the first page."));
+        return Err(ApiError::bad_request(
+            "The rating changed since this cursor was issued. Start again from the first page.",
+        ));
     }
-    let after = cursor.as_ref().map(|c| repo::EvidenceKey { role_rank: c.r, date_rank: c.d, claim_id: c.i });
-    let type_filter = if types.is_empty() { None } else { Some(types.as_slice()) };
+    let after = cursor.as_ref().map(|c| repo::EvidenceKey {
+        role_rank: c.r,
+        date_rank: c.d,
+        claim_id: c.i,
+    });
+    let type_filter = if types.is_empty() {
+        None
+    } else {
+        Some(types.as_slice())
+    };
     let fetch = i64::try_from(limit).unwrap_or(50) + 1;
-    let mut rows = repo::evidence_page(&mut conn, assessment.id, type_filter, polarity, after, fetch).await?;
+    let mut rows = repo::evidence_page(
+        &mut conn,
+        assessment.id,
+        type_filter,
+        polarity,
+        after,
+        fetch,
+    )
+    .await?;
     let has_more = rows.len() > limit;
     rows.truncate(limit);
 
@@ -360,18 +419,31 @@ pub async fn evidence(
     let related: HashMap<Uuid, Value> = repo::entity_names(&mut conn, &related_ids)
         .await?
         .into_iter()
-        .map(|n| (n.id, json!({"id": n.id, "kind": n.kind, "name": n.canonical_name})))
+        .map(|n| {
+            (
+                n.id,
+                json!({"id": n.id, "kind": n.kind, "name": n.canonical_name}),
+            )
+        })
         .collect();
 
     let next_cursor = match rows.last() {
         Some(last) if has_more => {
-            let c = EvidenceCursor { a: assessment.id, f: filter.clone(), r: last.role_rank, d: last.date_rank, i: last.id };
+            let c = EvidenceCursor {
+                a: assessment.id,
+                f: filter.clone(),
+                r: last.role_rank,
+                d: last.date_rank,
+                i: last.id,
+            };
             Value::String(s.cursors.encode("evidence", &c, now)?)
         }
         _ => Value::Null,
     };
     let items: Vec<Value> = rows.iter().map(|r| evidence_item(r, &related)).collect();
-    let cached = Cached::json(&json!({"assessment_id": assessment.id, "items": items, "next_cursor": next_cursor}));
+    let cached = Cached::json(
+        &json!({"assessment_id": assessment.id, "items": items, "next_cursor": next_cursor}),
+    );
     s.cache.put(key, cached.clone()).await;
     Ok(respond(&headers, &cached, BAND_CACHE_CONTROL))
 }
@@ -407,7 +479,9 @@ pub async fn history(
     }
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let band = match lookup_band(&mut conn, id).await? {
-        BandLookup::Moved(to) => return Ok(permanent_redirect(&format!("/api/v1/bands/{to}/history"))),
+        BandLookup::Moved(to) => {
+            return Ok(permanent_redirect(&format!("/api/v1/bands/{to}/history")))
+        }
         BandLookup::Found(e) => e,
     };
     let rows = repo::history(&mut conn, band.id).await?;
@@ -421,7 +495,13 @@ mod tests {
     use super::*;
     use time::macros::datetime;
 
-    fn row(tier: i16, cause: Option<&str>, note: Option<&str>, status: &str, to: bool) -> repo::HistoryRow {
+    fn row(
+        tier: i16,
+        cause: Option<&str>,
+        note: Option<&str>,
+        status: &str,
+        to: bool,
+    ) -> repo::HistoryRow {
         repo::HistoryRow {
             tier,
             change_cause: cause.map(str::to_owned),
@@ -435,9 +515,27 @@ mod tests {
     #[test]
     fn history_shapes() {
         let items = history_items(&[
-            row(2, Some("new_evidence"), Some("internal"), "superseded", true),
-            row(3, Some("new_evidence"), Some("not shown"), "superseded", true),
-            row(3, Some("method_change"), Some("Claim classifier updated"), "published", false),
+            row(
+                2,
+                Some("new_evidence"),
+                Some("internal"),
+                "superseded",
+                true,
+            ),
+            row(
+                3,
+                Some("new_evidence"),
+                Some("not shown"),
+                "superseded",
+                true,
+            ),
+            row(
+                3,
+                Some("method_change"),
+                Some("Claim classifier updated"),
+                "published",
+                false,
+            ),
         ]);
         assert_eq!(items[0]["change_cause"], Value::Null);
         assert_eq!(items[0]["to"], "2027-03-02T10:15:00Z");
@@ -454,11 +552,22 @@ mod tests {
             external_id: id.into(),
             url: url.map(str::to_owned),
         };
-        assert_eq!(external_url(&link("ma", "1", Some("https://www.metal-archives.com/bands/x/1"))).unwrap(),
-                   "https://www.metal-archives.com/bands/x/1");
-        assert_eq!(external_url(&link("mb", "abc-123", None)).unwrap(), "https://musicbrainz.org/artist/abc-123");
+        assert_eq!(
+            external_url(&link(
+                "ma",
+                "1",
+                Some("https://www.metal-archives.com/bands/x/1")
+            ))
+            .unwrap(),
+            "https://www.metal-archives.com/bands/x/1"
+        );
+        assert_eq!(
+            external_url(&link("mb", "abc-123", None)).unwrap(),
+            "https://musicbrainz.org/artist/abc-123"
+        );
         assert!(external_url(&link("ma", "1", None)).is_none());
         assert!(external_url(&link("mb", "a/../b", None)).is_none());
-        assert!(external_url(&link("mb", "x", Some("javascript:alert(1)"))).is_some_and(|u| u.starts_with("https://musicbrainz")));
+        assert!(external_url(&link("mb", "x", Some("javascript:alert(1)")))
+            .is_some_and(|u| u.starts_with("https://musicbrainz")));
     }
 }

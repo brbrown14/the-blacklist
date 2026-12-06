@@ -68,7 +68,10 @@ function BulkRejectDialog({
         </>
       }
     >
-      <Field label="Reason code" hint="One reason for all of them. Each rejection is also a label, depending on the code.">
+      <Field
+        label="Reason code"
+        hint="One reason for all of them. Each rejection is also a label, depending on the code."
+      >
         {({ id, describedBy }) => (
           <Select
             id={id}
@@ -136,7 +139,8 @@ export function DocumentScreen({
   }
   const d = doc.data;
   const chunkId = search.chunk ?? d.chunks[0]?.id ?? null;
-  const entityForClaim = search.entity ?? (d.entities.length === 1 ? (d.entities[0]?.id ?? null) : null);
+  const entityForClaim =
+    search.entity ?? (d.entities.length === 1 ? (d.entities[0]?.id ?? null) : null);
 
   return (
     <div className="flex h-[calc(100vh-5.5rem)] flex-col">
@@ -200,7 +204,9 @@ export function DocumentScreen({
               {d.versions.map((version) => (
                 <li key={version.id}>
                   {version.id === d.id ? (
-                    <span className="font-semibold">{formatDateTime(version.fetched_at)} (this one)</span>
+                    <span className="font-semibold">
+                      {formatDateTime(version.fetched_at)} (this one)
+                    </span>
                   ) : (
                     <Link
                       to="/documents/$id"

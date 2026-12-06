@@ -35,7 +35,11 @@ pub fn hypotheses_stamp() -> String {
 #[must_use]
 pub fn hypothesis_id(claim_type: ClaimType, polarity: ClaimPolarity) -> String {
     let p = inputs::normalise_polarity(claim_type.as_str(), polarity.as_str());
-    let form = if p == "refutes" { "refutes" } else { "supports" };
+    let form = if p == "refutes" {
+        "refutes"
+    } else {
+        "supports"
+    };
     format!("{}_{form}@{}", claim_type.as_str(), inputs::INPUT_FORMAT)
 }
 
@@ -49,17 +53,31 @@ pub fn s5_input(
     polarity: ClaimPolarity,
     target_name: &str,
 ) -> (String, String) {
-    inputs::s5(&chunk.text, start, end, claim_type.as_str(), polarity.as_str(), target_name)
+    inputs::s5(
+        &chunk.text,
+        start,
+        end,
+        claim_type.as_str(),
+        polarity.as_str(),
+        target_name,
+    )
 }
 
 /// Runs S5 over `(premise, hypothesis)` pairs.
-pub async fn classify(model: &dyn PairClassifier, pairs: &[(String, String)]) -> Result<Vec<Probs>> {
+pub async fn classify(
+    model: &dyn PairClassifier,
+    pairs: &[(String, String)],
+) -> Result<Vec<Probs>> {
     if pairs.is_empty() {
         return Ok(Vec::new());
     }
     let out = model.classify_pairs(pairs).await?;
     if out.len() != pairs.len() {
-        return Err(Error::internal(format!("S5 returned {} outputs for {} inputs", out.len(), pairs.len())));
+        return Err(Error::internal(format!(
+            "S5 returned {} outputs for {} inputs",
+            out.len(),
+            pairs.len()
+        )));
     }
     Ok(out)
 }
@@ -72,7 +90,11 @@ pub fn probabilities(info: &ModelInfo, probs: &[f32]) -> (f32, f32, f32) {
         let idx = info.calibration.label_index(0, label).unwrap_or(fallback);
         probs.get(idx).copied().unwrap_or(0.0)
     };
-    (at("entailment", 0), at("neutral", 1), at("contradiction", 2))
+    (
+        at("entailment", 0),
+        at("neutral", 1),
+        at("contradiction", 2),
+    )
 }
 
 /// Verdict mapping, first match wins: S4 `no` → `wrong_subject`; S4
@@ -120,16 +142,22 @@ mod tests {
     #[test]
     fn stamps_and_ids() {
         assert_eq!(hypotheses_stamp(), format!("hyp.{}", inputs::INPUT_FORMAT));
-        assert!(hypothesis_id(ClaimType::Statement, ClaimPolarity::Refutes).starts_with("statement_refutes@"));
-        assert!(hypothesis_id(ClaimType::Statement, ClaimPolarity::Neutral).starts_with("statement_supports@"));
-        assert!(hypothesis_id(ClaimType::Denial, ClaimPolarity::Supports).starts_with("denial_refutes@"));
+        assert!(hypothesis_id(ClaimType::Statement, ClaimPolarity::Refutes)
+            .starts_with("statement_refutes@"));
+        assert!(hypothesis_id(ClaimType::Statement, ClaimPolarity::Neutral)
+            .starts_with("statement_supports@"));
+        assert!(hypothesis_id(ClaimType::Denial, ClaimPolarity::Supports)
+            .starts_with("denial_refutes@"));
     }
 
     #[test]
     fn verdict_mapping() {
         let t = Thresholds::default();
         assert_eq!(verdict(Subject::No, 0.99, 0.0, &t).0, Verdict::WrongSubject);
-        assert_eq!(verdict(Subject::CannotTell, 0.99, 0.0, &t).0, Verdict::Unclear);
+        assert_eq!(
+            verdict(Subject::CannotTell, 0.99, 0.0, &t).0,
+            Verdict::Unclear
+        );
         assert_eq!(verdict(Subject::Yes, 0.95, 0.01, &t).0, Verdict::Supported);
         assert_eq!(verdict(Subject::Yes, 0.1, 0.1, &t).0, Verdict::Unsupported);
         assert_eq!(verdict(Subject::Yes, 0.5, 0.75, &t).0, Verdict::Unsupported);
@@ -140,10 +168,23 @@ mod tests {
 
     #[test]
     fn verify_scores_contract() {
-        let s5 = S5Out { entail: 0.9, neutral: 0.07, contra: 0.03, hypothesis: "lyrics_supports@in1".into(), verdict: "supported".into() };
-        let s4 = S4Out { yes: 0.8, no: 0.1, cannot_tell: 0.1, alias_in_sentence: true };
+        let s5 = S5Out {
+            entail: 0.9,
+            neutral: 0.07,
+            contra: 0.03,
+            hypothesis: "lyrics_supports@in1".into(),
+            verdict: "supported".into(),
+        };
+        let s4 = S4Out {
+            yes: 0.8,
+            no: 0.1,
+            cannot_tell: 0.1,
+            alias_in_sentence: true,
+        };
         let v = verify_scores(&s5, &s4);
-        assert!(v["p_entail"].is_number() && v["p_neutral"].is_number() && v["p_contra"].is_number());
+        assert!(
+            v["p_entail"].is_number() && v["p_neutral"].is_number() && v["p_contra"].is_number()
+        );
         assert!(v["s4"]["yes"].is_number() && v["s4"]["cannot_tell"].is_number());
         assert_eq!(v["hypothesis"], "lyrics_supports@in1");
     }

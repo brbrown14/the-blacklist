@@ -82,7 +82,10 @@ fn word_boundary_match(haystack: &str, needle: &str) -> bool {
         if !short {
             return true;
         }
-        let before_ok = haystack[..idx].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+        let before_ok = haystack[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
         let after = &haystack[idx + needle.len()..];
         let after_ok = after.chars().next().is_none_or(|c| !c.is_alphanumeric());
         if before_ok && after_ok {
@@ -100,7 +103,9 @@ impl TermSet {
             terms: BUILTIN.iter().map(|t| match_form(t)).collect(),
             disavowal: BUILTIN_DISAVOWAL.iter().map(|t| match_form(t)).collect(),
         };
-        Self { inner: Arc::new(RwLock::new(inner)) }
+        Self {
+            inner: Arc::new(RwLock::new(inner)),
+        }
     }
 
     /// Replaces the lexicon part: `terms` are matching-form lexicon terms,
@@ -142,7 +147,9 @@ impl TermSet {
     /// Number of terms held (both lists).
     #[must_use]
     pub fn len(&self) -> usize {
-        self.inner.read().map_or(0, |g| g.terms.len() + g.disavowal.len())
+        self.inner
+            .read()
+            .map_or(0, |g| g.terms.len() + g.disavowal.len())
     }
 
     /// Whether the set is empty (it never is: the built-in list is kept).
@@ -170,7 +177,10 @@ mod tests {
     #[test]
     fn refresh_keeps_builtins() {
         let t = TermSet::builtin();
-        t.refresh(vec!["hatecore".into(), "ab".into()], vec!["we were young and stupid".into()]);
+        t.refresh(
+            vec!["hatecore".into(), "ab".into()],
+            vec!["we were young and stupid".into()],
+        );
         assert!(t.hits("a hatecore compilation"));
         assert!(t.hits("nsbm"));
         assert!(t.disavowal("Honestly, we were young and stupid."));

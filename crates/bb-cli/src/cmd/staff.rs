@@ -35,12 +35,26 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
     let env = ctx.env().await?;
     let mut conn = bb_db::acquire(&env.pool).await?;
     match cmd {
-        Cmd::Add { oidc_sub, email, name, role } => {
+        Cmd::Add {
+            oidc_sub,
+            email,
+            name,
+            role,
+        } => {
             let role: StaffRole = role.parse()?;
             // `bb_worker` may not write `staff_user`; the owner role may.
             let owner = ctx.owner_pool().await?;
             let mut owner_conn = bb_db::acquire(&owner).await?;
-            let user = staff::insert(&mut owner_conn, &staff::NewStaff { oidc_sub, email, display_name: name, role }).await?;
+            let user = staff::insert(
+                &mut owner_conn,
+                &staff::NewStaff {
+                    oidc_sub,
+                    email,
+                    display_name: name,
+                    role,
+                },
+            )
+            .await?;
             audit::append(
                 &mut conn,
                 &audit::AuditEntry::new(audit::actor::system("cli"), "staff.create")

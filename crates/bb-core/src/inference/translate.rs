@@ -19,10 +19,10 @@
 //! `{"model": "opus-mt-pl-en", "dir": "pl", "decoder_start_token_id": 63429,
 //!   "eos_token_id": 0, "pad_token_id": 63429}`.
 //!
-//! *Unverified until Phase 3*: Marian ships SentencePiece files, not a
+//! *Unverified until Phase 3*: Marian ships `SentencePiece` files, not a
 //! `tokenizer.json`; the export step must produce one (see
 //! `train/blacklist_train/export_mt.py`). If that proves impractical, replace
-//! [`TextEncoder`] here with a SentencePiece binding — the trait does not
+//! [`TextEncoder`] here with a `SentencePiece` binding — the trait does not
 //! change.
 
 use std::collections::BTreeMap;
@@ -78,7 +78,8 @@ impl OnnxTranslator {
     /// files are missing is skipped with a warning rather than failing the
     /// whole bundle.
     pub fn load(dir: &Path, version: &str, provider: Provider, cpu_threads: usize) -> Result<Self> {
-        let calibration = Calibration::from_json(&std::fs::read(dir.join(super::onnx::files::CALIBRATION))?)?;
+        let calibration =
+            Calibration::from_json(&std::fs::read(dir.join(super::onnx::files::CALIBRATION))?)?;
         let specs: BTreeMap<String, LangSpec> = calibration
             .extra
             .get("languages")
@@ -91,8 +92,16 @@ impl OnnxTranslator {
         for (lang, spec) in specs {
             let sub = dir.join(spec.dir.clone().unwrap_or_else(|| lang.clone()));
             let loaded = (|| -> Result<LangModel> {
-                let encoder = OnnxSession::load(&sub.join(graph_name("encoder_model", provider)), provider, cpu_threads)?;
-                let decoder = OnnxSession::load(&sub.join(graph_name("decoder_model", provider)), provider, cpu_threads)?;
+                let encoder = OnnxSession::load(
+                    &sub.join(graph_name("encoder_model", provider)),
+                    provider,
+                    cpu_threads,
+                )?;
+                let decoder = OnnxSession::load(
+                    &sub.join(graph_name("decoder_model", provider)),
+                    provider,
+                    cpu_threads,
+                )?;
                 let pad = spec.pad_token_id.unwrap_or(spec.decoder_start_token_id);
                 let tokenizer = TextEncoder::load(
                     &sub.join(super::onnx::files::TOKENIZER),
@@ -101,7 +110,12 @@ impl OnnxTranslator {
                     Truncate::LongestFirst,
                     pad,
                 )?;
-                Ok(LangModel { spec: spec.clone(), encoder, decoder, tokenizer })
+                Ok(LangModel {
+                    spec: spec.clone(),
+                    encoder,
+                    decoder,
+                    tokenizer,
+                })
             })();
             match loaded {
                 Ok(m) => {
@@ -110,7 +124,12 @@ impl OnnxTranslator {
                 Err(e) => tracing::warn!(lang = %lang, error = %e, "S6: language model not loaded"),
             }
         }
-        Ok(Self { version: version.to_owned(), provider, calibration, langs })
+        Ok(Self {
+            version: version.to_owned(),
+            provider,
+            calibration,
+            langs,
+        })
     }
 
     /// The bundle's calibration (holds `theta_tr`).
@@ -141,10 +160,9 @@ impl Translator for OnnxTranslator {
     }
 
     async fn translate(&self, text: &str, src_lang: &str, max_tokens: usize) -> Result<String> {
-        let m = self
-            .langs
-            .get(src_lang)
-            .ok_or_else(|| Error::NotFound(format!("no translation model for language {src_lang}")))?;
+        let m = self.langs.get(src_lang).ok_or_else(|| {
+            Error::NotFound(format!("no translation model for language {src_lang}"))
+        })?;
         let src: Encoded = m
             .tokenizer
             .encode_windows(text, None)?
@@ -180,7 +198,11 @@ impl Translator for OnnxTranslator {
                     vec![
                         Feed::i64("input_ids", vec![1, len], out_ids.clone()),
                         Feed::i64("encoder_attention_mask", vec![1, src_len], src.mask.clone()),
-                        Feed::f32("encoder_hidden_states", hidden.shape.clone(), hidden.data.clone()),
+                        Feed::f32(
+                            "encoder_hidden_states",
+                            hidden.shape.clone(),
+                            hidden.data.clone(),
+                        ),
                     ],
                     vec!["logits".to_owned()],
                 )
@@ -188,14 +210,20 @@ impl Translator for OnnxTranslator {
             let logits = logits
                 .first()
                 .ok_or_else(|| Error::Internal("S6 decoder returned nothing".into()))?;
-            let Some((next, _)) = argmax(logits.row2(0, len - 1)) else { break };
+            let Some((next, _)) = argmax(logits.row2(0, len - 1)) else {
+                break;
+            };
             let next = i64::try_from(next).unwrap_or(m.spec.eos_token_id);
             if next == m.spec.eos_token_id {
                 break;
             }
             out_ids.push(next);
         }
-        let ids: Vec<u32> = out_ids.iter().skip(1).filter_map(|v| u32::try_from(*v).ok()).collect();
+        let ids: Vec<u32> = out_ids
+            .iter()
+            .skip(1)
+            .filter_map(|v| u32::try_from(*v).ok())
+            .collect();
         Ok(m.tokenizer.decode(&ids)?.trim().to_owned())
     }
 }

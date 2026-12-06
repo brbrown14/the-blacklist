@@ -28,7 +28,9 @@ const FUZZY_THRESHOLD: f32 = 0.35;
 const FUZZY_MIN_CHARS: usize = 4;
 const STATEMENT_TIMEOUT_MS: u64 = 2000;
 
-const LEADING_ARTICLES: &[&str] = &["the", "die", "der", "das", "les", "le", "la", "los", "las", "el", "il"];
+const LEADING_ARTICLES: &[&str] = &[
+    "the", "die", "der", "das", "les", "le", "la", "los", "las", "el", "il",
+];
 
 /// The matching form of a typed query: the same function that produced
 /// `alias_norm`, with whitespace collapsed.
@@ -83,7 +85,11 @@ struct SearchCursor {
     o: usize,
 }
 
-async fn load_hits(s: &PublicState, q_norm: &str, country: Option<&str>) -> ApiResult<Arc<Vec<SearchHit>>> {
+async fn load_hits(
+    s: &PublicState,
+    q_norm: &str,
+    country: Option<&str>,
+) -> ApiResult<Arc<Vec<SearchHit>>> {
     let key = format!("{q_norm}\u{1f}{}", country.unwrap_or_default());
     if let Some(hit) = s.search_hits.get(&key).await {
         return Ok(hit);
@@ -94,7 +100,9 @@ async fn load_hits(s: &PublicState, q_norm: &str, country: Option<&str>) -> ApiR
     for variant in query_variants(q_norm) {
         let fuzzy = variant.chars().count() >= FUZZY_MIN_CHARS;
         let limit = i64::try_from(MAX_RESULTS).unwrap_or(200);
-        lists.push(repo::search_bands(&mut tx, &variant, fuzzy, FUZZY_THRESHOLD, country, limit).await?);
+        lists.push(
+            repo::search_bands(&mut tx, &variant, fuzzy, FUZZY_THRESHOLD, country, limit).await?,
+        );
     }
     bb_db::commit(tx).await?;
     let hits = Arc::new(merge_hits(lists));
@@ -103,22 +111,44 @@ async fn load_hits(s: &PublicState, q_norm: &str, country: Option<&str>) -> ApiR
 }
 
 /// `GET /api/v1/bands?q=`
-pub async fn search(State(s): State<PublicState>, RawQuery(raw): RawQuery, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn search(
+    State(s): State<PublicState>,
+    RawQuery(raw): RawQuery,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let params = QueryParams::parse(raw.as_deref(), &["q", "limit", "cursor", "country"])?;
-    let q = params.one("q")?.ok_or_else(|| field_error("q", "required", "Enter a band name to search for."))?;
+    let q = params
+        .one("q")?
+        .ok_or_else(|| field_error("q", "required", "Enter a band name to search for."))?;
     let q_norm = normalise_query(q);
     let len = q_norm.chars().count();
     if len < 2 {
-        return Err(field_error("q", "too_short", "Enter at least 2 characters."));
+        return Err(field_error(
+            "q",
+            "too_short",
+            "Enter at least 2 characters.",
+        ));
     }
     if len > 100 || q.chars().count() > 200 {
-        return Err(field_error("q", "too_long", "Search for at most 100 characters."));
+        return Err(field_error(
+            "q",
+            "too_long",
+            "Search for at most 100 characters.",
+        ));
     }
     let limit = params.limit(20, 50)?;
     let country = match params.one("country")? {
         None => None,
-        Some(c) if c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()) => Some(c.to_ascii_uppercase()),
-        Some(_) => return Err(field_error("country", "invalid", "country must be an ISO 3166-1 alpha-2 code.")),
+        Some(c) if c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()) => {
+            Some(c.to_ascii_uppercase())
+        }
+        Some(_) => {
+            return Err(field_error(
+                "country",
+                "invalid",
+                "country must be an ISO 3166-1 alpha-2 code.",
+            ))
+        }
     };
     let now = s.app.clock.now();
     let offset = match params.one("cursor")? {
@@ -126,13 +156,18 @@ pub async fn search(State(s): State<PublicState>, RawQuery(raw): RawQuery, heade
         Some(c) => {
             let cur: SearchCursor = s.cursors.decode("search", c, now)?;
             if cur.q != q_norm || cur.c != country {
-                return Err(ApiError::bad_request("The cursor does not belong to this search."));
+                return Err(ApiError::bad_request(
+                    "The cursor does not belong to this search.",
+                ));
             }
             cur.o.min(MAX_RESULTS)
         }
     };
 
-    let page_key = format!("{q_norm}\u{1f}{}\u{1f}{limit}\u{1f}{offset}", country.as_deref().unwrap_or_default());
+    let page_key = format!(
+        "{q_norm}\u{1f}{}\u{1f}{limit}\u{1f}{offset}",
+        country.as_deref().unwrap_or_default()
+    );
     if let Some(hit) = s.cache.get_search(&page_key).await {
         return Ok(respond(&headers, &hit, CACHE_CONTROL));
     }
@@ -146,25 +181,40 @@ pub async fn search(State(s): State<PublicState>, RawQuery(raw): RawQuery, heade
     names.sort();
     names.dedup();
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
-    let states: HashMap<Uuid, repo::EntityState> =
-        repo::entity_states(&mut conn, &ids).await?.into_iter().map(|st| (st.id, st)).collect();
-    let same: HashMap<String, i64> = repo::same_name_counts(&mut conn, &names).await?.into_iter().collect();
+    let states: HashMap<Uuid, repo::EntityState> = repo::entity_states(&mut conn, &ids)
+        .await?
+        .into_iter()
+        .map(|st| (st.id, st))
+        .collect();
+    let same: HashMap<String, i64> = repo::same_name_counts(&mut conn, &names)
+        .await?
+        .into_iter()
+        .collect();
     drop(conn);
 
     let wording = &s.app.wording;
     let mut items = Vec::with_capacity(page.len());
     for h in page {
         let st = states.get(&h.id);
-        let published_tier = st.filter(|st| st.state == "published").and_then(|st| st.tier);
-        let (state, tier, tier_label, reviewed) = match published_tier {
-            Some(t) => {
-                let label = wording.for_tier(Tier::new(t)?)?.label.clone();
-                ("published", json!(t), json!(label), st.and_then(|st| st.reviewed).unwrap_or(false))
-            }
-            None => {
-                let pending = st.is_some_and(|st| st.state != "none");
-                (if pending { "pending" } else { "none" }, Value::Null, Value::Null, false)
-            }
+        let published_tier = st
+            .filter(|st| st.state == "published")
+            .and_then(|st| st.tier);
+        let (state, tier, tier_label, reviewed) = if let Some(t) = published_tier {
+            let label = wording.for_tier(Tier::new(t)?)?.label.clone();
+            (
+                "published",
+                json!(t),
+                json!(label),
+                st.and_then(|st| st.reviewed).unwrap_or(false),
+            )
+        } else {
+            let pending = st.is_some_and(|st| st.state != "none");
+            (
+                if pending { "pending" } else { "none" },
+                Value::Null,
+                Value::Null,
+                false,
+            )
         };
         let state_label = match state {
             "pending" => json!(wording.states.pending_label),
@@ -194,7 +244,11 @@ pub async fn search(State(s): State<PublicState>, RawQuery(raw): RawQuery, heade
         }));
     }
     let next_cursor = if end < hits.len() {
-        let c = SearchCursor { q: q_norm.clone(), c: country.clone(), o: end };
+        let c = SearchCursor {
+            q: q_norm.clone(),
+            c: country.clone(),
+            o: end,
+        };
         Value::String(s.cursors.encode("search", &c, now)?)
     } else {
         Value::Null
@@ -233,7 +287,10 @@ mod tests {
 
     #[test]
     fn leading_articles_give_a_second_variant() {
-        assert_eq!(query_variants("the ruins of beverast"), vec!["ruins of beverast", "the ruins of beverast"]);
+        assert_eq!(
+            query_variants("the ruins of beverast"),
+            vec!["ruins of beverast", "the ruins of beverast"]
+        );
         assert_eq!(query_variants("die"), vec!["die"]);
         assert_eq!(query_variants("the x"), vec!["the x"]);
         assert_eq!(query_variants("burzum"), vec!["burzum"]);

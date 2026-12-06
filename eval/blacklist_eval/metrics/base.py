@@ -20,10 +20,10 @@ from blacklist_eval import constants as C
 from blacklist_eval.stats import bootstrap_interval, clopper_pearson_upper, rate_interval
 
 #: What a metric was measured against.
-BASIS_CLICKS = "clicks"      # the owner's review clicks (the reference set)
-BASIS_TEACHER = "teacher"    # teacher labels (provisional mode; loop metrics)
-BASIS_WEAK = "weak"          # strong weak signals (provisional band-level metric)
-BASIS_SYSTEM = "system"      # invariants, cost: no label involved
+BASIS_CLICKS = "clicks"  # the owner's review clicks (the reference set)
+BASIS_TEACHER = "teacher"  # teacher labels (provisional mode; loop metrics)
+BASIS_WEAK = "weak"  # strong weak signals (provisional band-level metric)
+BASIS_SYSTEM = "system"  # invariants, cost: no label involved
 
 
 @dataclass(frozen=True)
@@ -62,8 +62,11 @@ class Metric:
         if self.value is None:
             text = f"– (n = {self.n})" if self.n is not None else "–"
         elif self.unit == "rate":
-            text = f"{self.x} / {self.n} = {self.value:.3f}" if self.n is not None \
+            text = (
+                f"{self.x} / {self.n} = {self.value:.3f}"
+                if self.n is not None
                 else f"{self.value:.3f}"
+            )
             if self.ci_low is not None and self.ci_high is not None:
                 text += f" (95% CI {self.ci_low:.3f}–{self.ci_high:.3f})"
         elif self.unit == "count":
@@ -100,45 +103,106 @@ class MetricContext:
     def _thin(self, n: int | None, basis: str) -> bool:
         return basis == BASIS_CLICKS and n is not None and 0 < n < self.thin_n
 
-    def rate(self, key: str, label: str, x: int, n: int, *, basis: str = BASIS_CLICKS,
-             target: str | None = None, note: str | None = None) -> Metric:
+    def rate(
+        self,
+        key: str,
+        label: str,
+        x: int,
+        n: int,
+        *,
+        basis: str = BASIS_CLICKS,
+        target: str | None = None,
+        note: str | None = None,
+    ) -> Metric:
         """A proportion `x / n` with its interval."""
         if n == 0:
-            return Metric(key, label, None, x=0, n=0, mode=self.mode, basis=basis,
-                          target=target, note=note)
+            return Metric(
+                key, label, None, x=0, n=0, mode=self.mode, basis=basis, target=target, note=note
+            )
         low, high, method = rate_interval(x, n)
-        return Metric(key, label, x / n, x=x, n=n, ci_low=low, ci_high=high, ci_method=method,
-                      mode=self.mode, basis=basis, thin=self._thin(n, basis), target=target,
-                      note=note)
+        return Metric(
+            key,
+            label,
+            x / n,
+            x=x,
+            n=n,
+            ci_low=low,
+            ci_high=high,
+            ci_method=method,
+            mode=self.mode,
+            basis=basis,
+            thin=self._thin(n, basis),
+            target=target,
+            note=note,
+        )
 
-    def count(self, key: str, label: str, x: int, *, n: int | None = None,
-              basis: str = BASIS_CLICKS, target: str | None = None,
-              note: str | None = None) -> Metric:
+    def count(
+        self,
+        key: str,
+        label: str,
+        x: int,
+        *,
+        n: int | None = None,
+        basis: str = BASIS_CLICKS,
+        target: str | None = None,
+        note: str | None = None,
+    ) -> Metric:
         """A count of events. With `n` trials it also carries the exact
         one-sided 95% upper bound on the underlying rate (E-04: the bound is
         printed, never the point estimate alone)."""
         bound = clopper_pearson_upper(x, n) if n else None
-        return Metric(key, label, float(x), x=x, n=n, ci_low=0.0 if bound is not None else None,
-                      ci_high=bound,
-                      ci_method="clopper_pearson_one_sided" if bound is not None else None,
-                      mode=self.mode, basis=basis, unit="count", thin=self._thin(n, basis),
-                      target=target, note=note)
+        return Metric(
+            key,
+            label,
+            float(x),
+            x=x,
+            n=n,
+            ci_low=0.0 if bound is not None else None,
+            ci_high=bound,
+            ci_method="clopper_pearson_one_sided" if bound is not None else None,
+            mode=self.mode,
+            basis=basis,
+            unit="count",
+            thin=self._thin(n, basis),
+            target=target,
+            note=note,
+        )
 
-    def value(self, key: str, label: str, value: float | None, *, n: int | None = None,
-              ci: tuple[float, float] | None = None, basis: str = BASIS_CLICKS,
-              unit: str = "value", target: str | None = None, note: str | None = None) -> Metric:
+    def value(
+        self,
+        key: str,
+        label: str,
+        value: float | None,
+        *,
+        n: int | None = None,
+        ci: tuple[float, float] | None = None,
+        basis: str = BASIS_CLICKS,
+        unit: str = "value",
+        target: str | None = None,
+        note: str | None = None,
+    ) -> Metric:
         """A number that is not a simple proportion (F1, ECE, a median)."""
         if value is not None and math.isnan(value):
             value = None
-        return Metric(key, label, value, n=n,
-                      ci_low=ci[0] if ci and value is not None else None,
-                      ci_high=ci[1] if ci and value is not None else None,
-                      ci_method="bootstrap_percentile" if ci and value is not None else None,
-                      mode=self.mode, basis=basis, unit=unit, thin=self._thin(n, basis),
-                      target=target, note=note)
+        return Metric(
+            key,
+            label,
+            value,
+            n=n,
+            ci_low=ci[0] if ci and value is not None else None,
+            ci_high=ci[1] if ci and value is not None else None,
+            ci_method="bootstrap_percentile" if ci and value is not None else None,
+            mode=self.mode,
+            basis=basis,
+            unit=unit,
+            thin=self._thin(n, basis),
+            target=target,
+            note=note,
+        )
 
-    def bootstrap(self, stat: Callable[[np.ndarray], float], n: int,
-                  groups: Sequence[Hashable] | None = None) -> tuple[float, float] | None:
+    def bootstrap(
+        self, stat: Callable[[np.ndarray], float], n: int, groups: Sequence[Hashable] | None = None
+    ) -> tuple[float, float] | None:
         """Percentile bootstrap with this report's seed and number of draws."""
         return bootstrap_interval(stat, n, seed=self.seed, draws=self.draws, groups=groups)
 

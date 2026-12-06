@@ -92,7 +92,10 @@ impl EnqueueOpts {
     /// Options with a priority.
     #[must_use]
     pub fn priority(priority: i16) -> Self {
-        Self { priority: Some(priority), ..Self::default() }
+        Self {
+            priority: Some(priority),
+            ..Self::default()
+        }
     }
 
     /// Sets the earliest run time.
@@ -143,7 +146,11 @@ pub struct NewJob {
 /// identical job (same dedup key) is already **running** and the duplicate
 /// was dropped; a duplicate of a `ready` job raises its priority and returns
 /// that job's ID.
-pub async fn enqueue<P: JobPayload>(conn: &mut Conn, payload: &P, opts: EnqueueOpts) -> Result<Option<JobId>> {
+pub async fn enqueue<P: JobPayload>(
+    conn: &mut Conn,
+    payload: &P,
+    opts: EnqueueOpts,
+) -> Result<Option<JobId>> {
     let job = NewJob {
         queue: P::QUEUE.to_owned(),
         kind: P::KIND.to_owned(),
@@ -188,7 +195,13 @@ pub async fn enqueue_raw(conn: &mut Conn, job: NewJob) -> Result<Option<JobId>> 
 
 /// Enqueues a `maint.*` (or any untyped) job with a dedup key equal to its
 /// kind, so that at most one instance is live.
-pub async fn enqueue_singleton(conn: &mut Conn, queue: &str, kind: &str, payload: Value, priority: i16) -> Result<Option<JobId>> {
+pub async fn enqueue_singleton(
+    conn: &mut Conn,
+    queue: &str,
+    kind: &str,
+    payload: Value,
+    priority: i16,
+) -> Result<Option<JobId>> {
     enqueue_raw(
         conn,
         NewJob {
@@ -250,7 +263,12 @@ pub async fn lease(
 /// Extends a lease. Returns `false` when the job is no longer ours (the
 /// sweeper took it back, or an operator cancelled it): the handler should
 /// stop.
-pub async fn heartbeat(conn: &mut Conn, id: JobId, worker: &str, lease_for: Duration) -> Result<bool> {
+pub async fn heartbeat(
+    conn: &mut Conn,
+    id: JobId,
+    worker: &str,
+    lease_for: Duration,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE job SET lease_until = now() + make_interval(secs => $3)
          WHERE id = $1 AND locked_by = $2 AND status = 'running'",
@@ -385,7 +403,11 @@ pub async fn sweep(conn: &mut Conn, done_retention_days: u32) -> Result<SweepRep
     if dead > 0 {
         metrics::counter!("bb_job_dead_total", "kind" => "lease_expired").increment(dead);
     }
-    Ok(SweepReport { requeued, dead, vacuumed })
+    Ok(SweepReport {
+        requeued,
+        dead,
+        vacuumed,
+    })
 }
 
 /// Age promotion: `ready` jobs that have waited longer than
@@ -453,24 +475,33 @@ pub async fn count_ready(conn: &mut Conn, kind: &str) -> Result<i64> {
 
 /// Whether a live (`ready` or `running`) job with this dedup key exists.
 pub async fn is_live(conn: &mut Conn, dedup_key: &str) -> Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM job WHERE dedup_key = $1 AND status IN ('ready', 'running'))")
-        .bind(dedup_key)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM job WHERE dedup_key = $1 AND status IN ('ready', 'running'))",
+    )
+    .bind(dedup_key)
+    .fetch_one(conn)
+    .await
+    .db()
 }
 
 /// One job by ID.
 pub async fn get(conn: &mut Conn, id: JobId) -> Result<Option<Job>> {
-    sqlx::query_as(crate::dynsql(&format!("SELECT {JOB_COLS} FROM job WHERE id = $1")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {JOB_COLS} FROM job WHERE id = $1"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// Jobs in a status, newest first (`bb-cli jobs dead`, the console's jobs page).
-pub async fn list_by_status(conn: &mut Conn, status: JobStatus, kind: Option<&str>, limit: i64) -> Result<Vec<Job>> {
+pub async fn list_by_status(
+    conn: &mut Conn,
+    status: JobStatus,
+    kind: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Job>> {
     sqlx::query_as(crate::dynsql(&format!(
         "SELECT {JOB_COLS} FROM job
          WHERE status = $1::job_status AND ($2::text IS NULL OR kind = $2)
@@ -559,7 +590,10 @@ impl Listener {
     /// Waits for the next notification.
     pub async fn recv(&mut self) -> Result<Notification> {
         let n = self.0.recv().await.db()?;
-        Ok(Notification { channel: n.channel().to_owned(), payload: n.payload().to_owned() })
+        Ok(Notification {
+            channel: n.channel().to_owned(),
+            payload: n.payload().to_owned(),
+        })
     }
 }
 
@@ -611,7 +645,11 @@ impl JobCtx {
     /// Enqueue options that continue this job's trace at the same priority.
     #[must_use]
     pub fn follow_up(&self) -> EnqueueOpts {
-        EnqueueOpts { priority: Some(self.priority), trace_parent: self.trace_parent.clone(), ..EnqueueOpts::default() }
+        EnqueueOpts {
+            priority: Some(self.priority),
+            trace_parent: self.trace_parent.clone(),
+            ..EnqueueOpts::default()
+        }
     }
 
     /// A context for tests and one-off CLI runs of a handler.
@@ -670,7 +708,9 @@ pub struct HandlerRegistry {
 
 impl std::fmt::Debug for HandlerRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HandlerRegistry").field("kinds", &self.kinds()).finish()
+        f.debug_struct("HandlerRegistry")
+            .field("kinds", &self.kinds())
+            .finish()
     }
 }
 
@@ -684,7 +724,11 @@ impl HandlerRegistry {
     /// Registers a handler for a kind. A second registration for the same
     /// kind replaces the first and is logged.
     pub fn register<H: JobHandler>(&mut self, kind: &str, handler: H) {
-        if self.handlers.insert(kind.to_owned(), Arc::new(handler)).is_some() {
+        if self
+            .handlers
+            .insert(kind.to_owned(), Arc::new(handler))
+            .is_some()
+        {
             tracing::warn!(kind, "job handler registered twice; the later one wins");
         }
     }
@@ -734,7 +778,12 @@ pub async fn gpu_mode(conn: &mut Conn) -> Result<GpuModeRow> {
             .fetch_one(conn)
             .await
             .db()?;
-    Ok(GpuModeRow { desired: desired.parse()?, actual: actual.parse()?, changed_at, note })
+    Ok(GpuModeRow {
+        desired: desired.parse()?,
+        actual: actual.parse()?,
+        changed_at,
+        note,
+    })
 }
 
 /// Asks for a mode (`NOTIFY bb_gpu_mode, 'desired'`). The host agent
@@ -780,16 +829,21 @@ impl GpuLock {
     /// Tries to take the lock; `None` when someone else holds it.
     pub async fn try_acquire(pool: &PgPool) -> Result<Option<Self>> {
         let mut conn = pool.acquire().await.db()?;
-        let got: bool = sqlx::query_scalar(crate::dynsql(&format!("SELECT pg_try_advisory_lock({GPU_LOCK_SQL_KEY})")))
-            .fetch_one(&mut *conn)
-            .await
-            .db()?;
+        let got: bool = sqlx::query_scalar(crate::dynsql(&format!(
+            "SELECT pg_try_advisory_lock({GPU_LOCK_SQL_KEY})"
+        )))
+        .fetch_one(&mut *conn)
+        .await
+        .db()?;
         Ok(got.then_some(Self { conn }))
     }
 
     /// Whether the connection (and so the lock) is still alive.
     pub async fn is_alive(&mut self) -> bool {
-        sqlx::query("SELECT 1").execute(&mut *self.conn).await.is_ok()
+        sqlx::query("SELECT 1")
+            .execute(&mut *self.conn)
+            .await
+            .is_ok()
     }
 
     /// The connection holding the lock, for `gpu_mode` writes.
@@ -799,10 +853,12 @@ impl GpuLock {
 
     /// Releases the lock and returns the connection to the pool.
     pub async fn release(mut self) -> Result<()> {
-        sqlx::query(crate::dynsql(&format!("SELECT pg_advisory_unlock({GPU_LOCK_SQL_KEY})")))
-            .execute(&mut *self.conn)
-            .await
-            .db()?;
+        sqlx::query(crate::dynsql(&format!(
+            "SELECT pg_advisory_unlock({GPU_LOCK_SQL_KEY})"
+        )))
+        .execute(&mut *self.conn)
+        .await
+        .db()?;
         Ok(())
     }
 }
@@ -925,11 +981,13 @@ pub async fn count_running(conn: &mut Conn, queue: &str) -> Result<i64> {
 
 /// Number of due `ready` jobs of one kind.
 pub async fn count_due(conn: &mut Conn, kind: &str) -> Result<i64> {
-    sqlx::query_scalar("SELECT count(*) FROM job WHERE kind = $1 AND status = 'ready' AND run_at <= now()")
-        .bind(kind)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT count(*) FROM job WHERE kind = $1 AND status = 'ready' AND run_at <= now()",
+    )
+    .bind(kind)
+    .fetch_one(conn)
+    .await
+    .db()
 }
 
 /// Why a queue is paused, if it is.
@@ -958,13 +1016,15 @@ pub async fn pause(conn: &mut Conn, queue: &str, reason: &str) -> Result<()> {
 /// Resumes a queue. With `only_reason`, the pause is lifted only when it was
 /// set with that reason (so the disk guard does not lift an operator's pause).
 pub async fn resume(conn: &mut Conn, queue: &str, only_reason: Option<&str>) -> Result<bool> {
-    let n = sqlx::query("DELETE FROM queue_pause WHERE queue = $1 AND ($2::text IS NULL OR reason = $2)")
-        .bind(queue)
-        .bind(only_reason)
-        .execute(&mut *conn)
-        .await
-        .db()?
-        .rows_affected();
+    let n = sqlx::query(
+        "DELETE FROM queue_pause WHERE queue = $1 AND ($2::text IS NULL OR reason = $2)",
+    )
+    .bind(queue)
+    .bind(only_reason)
+    .execute(&mut *conn)
+    .await
+    .db()?
+    .rows_affected();
     if n > 0 {
         crate::notify(conn, channels::JOB, queue).await?;
     }

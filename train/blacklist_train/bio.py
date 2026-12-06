@@ -52,7 +52,9 @@ def tag_tokens(
     return out
 
 
-def decode_bio(tags: Sequence[int], offsets: Sequence[tuple[int, int]], text: str | None = None) -> list[Span]:
+def decode_bio(
+    tags: Sequence[int], offsets: Sequence[tuple[int, int]], text: str | None = None
+) -> list[Span]:
     """Spans from per-token tag ids: the lenient decoding of `bb_core::inference::tag::decode_bio`.
 
     An `I-X` without an open span of kind `X` opens one. With `text`, span edges

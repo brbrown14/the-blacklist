@@ -142,8 +142,7 @@ function AcceptDialog({
       </Field>
       <p className="text-xs text-slate-700">
         The page is fetched with the manual-URL connector; robots rules apply. A tip is a lead: its
-        text is never published and never becomes a claim. Only the fetched page can produce
-        claims.
+        text is never published and never becomes a claim. Only the fetched page can produce claims.
       </p>
       {accept.isError ? (
         <div className="mt-3">
@@ -251,79 +250,85 @@ export function TipsScreen(): ReactElement {
             {list.items.map((tip) => {
               const blocker = acceptBlocker(tip);
               return (
-              <tr key={tip.id}>
-                {canTriage ? (
-                  <td>
-                    <Checkbox
-                      label={<span className="sr-only">Select tip {tip.url ?? tip.id}</span>}
-                      checked={picked.has(tip.id)}
-                      onChange={(event) => {
-                        toggle(tip.id, event.target.checked);
-                      }}
-                    />
-                  </td>
-                ) : null}
-                <td className="max-w-xl">
-                  <div className="font-mono text-xs break-all">{tip.url ?? "no address given"}</div>
-                  {tip.note ? (
-                    <p className="bb-evidence mt-1 whitespace-pre-wrap break-words text-slate-800">{tip.note}</p>
-                  ) : null}
-                </td>
-                <td>
-                  {tip.domain ?? "—"}
-                  {tip.domain !== null ? (
-                    <div className="text-xs text-slate-600">
-                      {tip.domain_reputation !== null
-                        ? REPUTATION_LABELS[tip.domain_reputation]
-                        : "not a known source domain"}
-                    </div>
-                  ) : null}
-                  {isBlockedDomain(tip.domain) ? <Badge tone="danger">excluded platform</Badge> : null}
-                </td>
-                <td>
-                  {tip.entity ? (
-                    <EntityCell entity={tip.entity} to="entity" />
-                  ) : (
-                    <span className="text-slate-600">
-                      {tip.entity_name_text ? `not linked (“${tip.entity_name_text}”)` : "none"}
-                    </span>
-                  )}
-                </td>
-                <td>{formatAge(tip.created_at, now)}</td>
-                {canTriage ? (
-                  <td>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={blocker !== null}
-                        title={blocker ?? undefined}
-                        onClick={() => {
-                          setDone(null);
-                          setAccepting(tip);
+                <tr key={tip.id}>
+                  {canTriage ? (
+                    <td>
+                      <Checkbox
+                        label={<span className="sr-only">Select tip {tip.url ?? tip.id}</span>}
+                        checked={picked.has(tip.id)}
+                        onChange={(event) => {
+                          toggle(tip.id, event.target.checked);
                         }}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          discard.reset();
-                          setDone(null);
-                          setDiscarding(tip);
-                        }}
-                      >
-                        Discard
-                      </Button>
+                      />
+                    </td>
+                  ) : null}
+                  <td className="max-w-xl">
+                    <div className="font-mono text-xs break-all">
+                      {tip.url ?? "no address given"}
                     </div>
-                    {blocker !== null ? (
-                      <p className="mt-1 text-xs text-slate-700">
-                        {blocker}. A saved copy can be added by manual upload.
+                    {tip.note ? (
+                      <p className="bb-evidence mt-1 whitespace-pre-wrap break-words text-slate-800">
+                        {tip.note}
                       </p>
                     ) : null}
                   </td>
-                ) : null}
-              </tr>
+                  <td>
+                    {tip.domain ?? "—"}
+                    {tip.domain !== null ? (
+                      <div className="text-xs text-slate-600">
+                        {tip.domain_reputation !== null
+                          ? REPUTATION_LABELS[tip.domain_reputation]
+                          : "not a known source domain"}
+                      </div>
+                    ) : null}
+                    {isBlockedDomain(tip.domain) ? (
+                      <Badge tone="danger">excluded platform</Badge>
+                    ) : null}
+                  </td>
+                  <td>
+                    {tip.entity ? (
+                      <EntityCell entity={tip.entity} to="entity" />
+                    ) : (
+                      <span className="text-slate-600">
+                        {tip.entity_name_text ? `not linked (“${tip.entity_name_text}”)` : "none"}
+                      </span>
+                    )}
+                  </td>
+                  <td>{formatAge(tip.created_at, now)}</td>
+                  {canTriage ? (
+                    <td>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={blocker !== null}
+                          title={blocker ?? undefined}
+                          onClick={() => {
+                            setDone(null);
+                            setAccepting(tip);
+                          }}
+                        >
+                          Accept
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            discard.reset();
+                            setDone(null);
+                            setDiscarding(tip);
+                          }}
+                        >
+                          Discard
+                        </Button>
+                      </div>
+                      {blocker !== null ? (
+                        <p className="mt-1 text-xs text-slate-700">
+                          {blocker}. A saved copy can be added by manual upload.
+                        </p>
+                      ) : null}
+                    </td>
+                  ) : null}
+                </tr>
               );
             })}
           </tbody>

@@ -8,7 +8,13 @@
 import { tierWording, wording } from "@/shared/wording/generated";
 
 import type { Coverage, Temporal, Tier } from "../api/types";
-import { fillTemplate, formatDate, publicConfidenceBand, yearOf, type ConfidenceBand } from "./format";
+import {
+  fillTemplate,
+  formatDate,
+  publicConfidenceBand,
+  yearOf,
+  type ConfidenceBand,
+} from "./format";
 
 export interface PreviewInput {
   /** What the public would see: a published tier, or one of the two empty states. */

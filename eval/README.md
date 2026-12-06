@@ -9,7 +9,7 @@ never loads a model: the pipeline runs inside `bb-cli eval …` (Rust), which
 writes a run directory; this package measures it.
 
 ```bash
-uv sync --extra dev
+uv sync --group dev
 uv run pytest
 uv run python -m blacklist_eval --help      # or: uv run blacklist-eval --help
 ```

@@ -65,16 +65,19 @@ pub fn map_sqlx_error(e: sqlx::Error) -> Error {
                 "42501" => Error::Forbidden(msg),
                 // serialization_failure, deadlock_detected, lock_not_available, query_canceled,
                 // admin shutdown, too many connections
-                "40001" | "40P01" | "55P03" | "57014" | "57P01" | "53300" => Error::upstream(SERVICE, msg),
+                "40001" | "40P01" | "55P03" | "57014" | "57P01" | "53300" => {
+                    Error::upstream(SERVICE, msg)
+                }
                 _ => Error::Internal(format!("database error {code}: {msg}")),
             }
         }
-        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) | sqlx::Error::Tls(_) => {
-            Error::upstream(SERVICE, e)
-        }
-        sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) | sqlx::Error::ColumnNotFound(_) => {
-            Error::Internal(format!("row decode: {e}"))
-        }
+        sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_) => Error::upstream(SERVICE, e),
+        sqlx::Error::ColumnDecode { .. }
+        | sqlx::Error::Decode(_)
+        | sqlx::Error::ColumnNotFound(_) => Error::Internal(format!("row decode: {e}")),
         _ => Error::Internal(format!("database: {e}")),
     }
 }

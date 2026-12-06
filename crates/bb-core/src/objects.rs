@@ -63,7 +63,12 @@ pub trait BlobStore: Send + Sync + Debug {
 
     /// Lists up to `limit` objects under `prefix` whose key sorts after
     /// `after`, in key order where the backend provides one.
-    async fn list_after(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<BlobMeta>>;
+    async fn list_after(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<BlobMeta>>;
 
     /// Streams an object to a local file (model artefacts are too large to
     /// buffer). Returns the number of bytes written.
@@ -73,7 +78,9 @@ pub trait BlobStore: Send + Sync + Debug {
 fn map_err(e: object_store::Error) -> Error {
     match e {
         object_store::Error::NotFound { path, .. } => Error::NotFound(format!("object {path}")),
-        object_store::Error::AlreadyExists { path, .. } => Error::Conflict(format!("object exists: {path}")),
+        object_store::Error::AlreadyExists { path, .. } => {
+            Error::Conflict(format!("object exists: {path}"))
+        }
         other => Error::upstream(SERVICE, other),
     }
 }
@@ -96,7 +103,10 @@ impl ObjectStoreBlob {
     /// Wraps a backend.
     #[must_use]
     pub fn new(inner: Arc<dyn ObjectStore>, conditional_create: bool) -> Self {
-        Self { inner, conditional_create }
+        Self {
+            inner,
+            conditional_create,
+        }
     }
 
     /// An in-memory bucket for tests and the `eval` profile.
@@ -108,7 +118,7 @@ impl ObjectStoreBlob {
     fn meta(m: &object_store::ObjectMeta) -> BlobMeta {
         BlobMeta {
             key: m.location.to_string(),
-            size: u64::try_from(m.size).unwrap_or(0),
+            size: m.size,
             last_modified: to_time(m.last_modified),
         }
     }
@@ -127,8 +137,15 @@ impl BlobStore for ObjectStoreBlob {
     async fn put_if_absent(&self, key: &str, bytes: Bytes) -> Result<bool> {
         let path = Path::from(key);
         if self.conditional_create {
-            let opts = PutOptions { mode: PutMode::Create, ..PutOptions::default() };
-            return match self.inner.put_opts(&path, PutPayload::from(bytes), opts).await {
+            let opts = PutOptions {
+                mode: PutMode::Create,
+                ..PutOptions::default()
+            };
+            return match self
+                .inner
+                .put_opts(&path, PutPayload::from(bytes), opts)
+                .await
+            {
                 Ok(_) => Ok(true),
                 Err(object_store::Error::AlreadyExists { .. }) => Ok(false),
                 Err(e) => Err(map_err(e)),
@@ -160,10 +177,17 @@ impl BlobStore for ObjectStoreBlob {
         }
     }
 
-    async fn list_after(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<BlobMeta>> {
+    async fn list_after(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<BlobMeta>> {
         let prefix_path = (!prefix.is_empty()).then(|| Path::from(prefix));
         let mut stream = match after {
-            Some(a) => self.inner.list_with_offset(prefix_path.as_ref(), &Path::from(a)),
+            Some(a) => self
+                .inner
+                .list_with_offset(prefix_path.as_ref(), &Path::from(a)),
             None => self.inner.list(prefix_path.as_ref()),
         };
         let mut out = Vec::new();
@@ -231,7 +255,8 @@ impl Buckets {
     /// backend: `s3://` (Garage; needs `endpoint` and the S3 keys),
     /// `file:///dir` (one sub-directory per bucket) or `memory://`.
     pub fn from_config(cfg: &ObjectStoreConfig, secrets: &Secrets) -> Result<Self> {
-        let open = |bucket: &str| -> Result<Arc<dyn BlobStore>> { open_bucket(cfg, secrets, bucket) };
+        let open =
+            |bucket: &str| -> Result<Arc<dyn BlobStore>> { open_bucket(cfg, secrets, bucket) };
         Ok(Self {
             snapshots: open(&cfg.buckets.snapshots)?,
             derived: open(&cfg.buckets.derived)?,
@@ -249,7 +274,11 @@ impl Buckets {
     }
 }
 
-fn open_bucket(cfg: &ObjectStoreConfig, secrets: &Secrets, bucket: &str) -> Result<Arc<dyn BlobStore>> {
+fn open_bucket(
+    cfg: &ObjectStoreConfig,
+    secrets: &Secrets,
+    bucket: &str,
+) -> Result<Arc<dyn BlobStore>> {
     let url = cfg.url.trim();
     if url.starts_with("memory://") {
         return Ok(Arc::new(ObjectStoreBlob::memory()));
@@ -306,8 +335,14 @@ mod tests {
     async fn memory_round_trip() {
         let b = ObjectStoreBlob::memory();
         assert!(b.head("a/b").await.unwrap().is_none());
-        assert!(b.put_if_absent("a/b", Bytes::from_static(b"x")).await.unwrap());
-        assert!(!b.put_if_absent("a/b", Bytes::from_static(b"y")).await.unwrap());
+        assert!(b
+            .put_if_absent("a/b", Bytes::from_static(b"x"))
+            .await
+            .unwrap());
+        assert!(!b
+            .put_if_absent("a/b", Bytes::from_static(b"y"))
+            .await
+            .unwrap());
         assert_eq!(b.get("a/b").await.unwrap(), Bytes::from_static(b"x"));
         assert_eq!(b.list_after("a", None, 10).await.unwrap().len(), 1);
         b.delete("a/b").await.unwrap();

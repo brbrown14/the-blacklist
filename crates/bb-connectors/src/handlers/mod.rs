@@ -7,7 +7,9 @@ pub mod maint;
 pub mod parse;
 
 use bb_core::ids::EntityId;
-use bb_core::jobs::{kind, queue, CrawlDiscover, CrawlFetch, FetchRef, JobOutcome, JobPayload, Seed};
+use bb_core::jobs::{
+    kind, queue, CrawlDiscover, CrawlFetch, FetchRef, JobOutcome, JobPayload, Seed,
+};
 use bb_core::{Error, Result};
 use bb_db::queue::{JobCtx, NewJob};
 use bb_db::repo;
@@ -29,8 +31,15 @@ pub const PRIORITY_STUB: i16 = 10;
 /// "re-crawl this entity with this connector") is keyed by the entity, since
 /// the payload key would be the same for every entity of a kind.
 #[must_use]
-pub fn fetch_dedup_key(connector: &str, fetch_ref: &FetchRef, entity_id: Option<EntityId>) -> String {
-    match (fetch_ref.external_id.is_none() && fetch_ref.url.is_none(), entity_id) {
+pub fn fetch_dedup_key(
+    connector: &str,
+    fetch_ref: &FetchRef,
+    entity_id: Option<EntityId>,
+) -> String {
+    match (
+        fetch_ref.external_id.is_none() && fetch_ref.url.is_none(),
+        entity_id,
+    ) {
         (true, Some(id)) => format!("{}:{connector}:{id}", kind::CRAWL_FETCH),
         _ => format!("{}:{connector}:{}", kind::CRAWL_FETCH, fetch_ref.key()),
     }
@@ -44,7 +53,11 @@ pub fn discover_dedup_key(connector: &str, seed: &Seed) -> String {
         other => {
             let json = serde_json::to_vec(other).unwrap_or_default();
             let digest = Sha256::digest(&json);
-            format!("{}:{connector}:{}", kind::CRAWL_DISCOVER, hex::encode(&digest[..12]))
+            format!(
+                "{}:{connector}:{}",
+                kind::CRAWL_DISCOVER,
+                hex::encode(&digest[..12])
+            )
         }
     }
 }
@@ -59,7 +72,12 @@ pub async fn enqueue_fetch(
     priority: i16,
     run_at: Option<OffsetDateTime>,
 ) -> Result<bool> {
-    let payload = CrawlFetch { v: 1, connector: connector.to_owned(), fetch_ref: fetch_ref.clone(), entity_id };
+    let payload = CrawlFetch {
+        v: 1,
+        connector: connector.to_owned(),
+        fetch_ref: fetch_ref.clone(),
+        entity_id,
+    };
     let job = NewJob {
         queue: queue::FETCH.to_owned(),
         kind: kind::CRAWL_FETCH.to_owned(),
@@ -75,8 +93,17 @@ pub async fn enqueue_fetch(
 
 /// Enqueues a `crawl.discover` job. Returns `false` when a live job with the
 /// same key exists.
-pub async fn enqueue_discover(conn: &mut Conn, connector: &str, seed: &Seed, priority: i16) -> Result<bool> {
-    let payload = CrawlDiscover { v: 1, connector: connector.to_owned(), seed: seed.clone() };
+pub async fn enqueue_discover(
+    conn: &mut Conn,
+    connector: &str,
+    seed: &Seed,
+    priority: i16,
+) -> Result<bool> {
+    let payload = CrawlDiscover {
+        v: 1,
+        connector: connector.to_owned(),
+        seed: seed.clone(),
+    };
     let job = NewJob {
         queue: queue::FETCH.to_owned(),
         kind: kind::CRAWL_DISCOVER.to_owned(),
@@ -95,18 +122,25 @@ pub async fn enqueue_discover(conn: &mut Conn, connector: &str, seed: &Seed, pri
 /// attempt, and the handler reports `Done` (the queue's `finish` then finds
 /// nothing to update, because the row is no longer held).
 pub async fn outcome_of(ctx: &JobCtx, err: &Error) -> JobOutcome {
-    if let Error::RateLimited { retry_after_secs, .. } = err {
+    if let Error::RateLimited {
+        retry_after_secs, ..
+    } = err
+    {
         let secs = retry_after_secs.unwrap_or(300).clamp(5, 86_400);
         // A little spread so that deferred jobs do not all wake together.
         let spread = fastrand::u64(0..=secs / 10 + 5);
-        let run_at = ctx.clock.now() + time::Duration::seconds(i64::try_from(secs + spread).unwrap_or(86_400));
+        let run_at = ctx.clock.now()
+            + time::Duration::seconds(i64::try_from(secs + spread).unwrap_or(86_400));
         let deferred = match bb_db::acquire(&ctx.pool).await {
-            Ok(mut conn) => repo::crawl::defer_job(&mut conn, ctx.job_id, &ctx.worker, run_at).await,
+            Ok(mut conn) => {
+                repo::crawl::defer_job(&mut conn, ctx.job_id, &ctx.worker, run_at).await
+            }
             Err(e) => Err(e),
         };
         match deferred {
             Ok(true) => {
-                metrics::counter!("bb_fetch_deferred_total", "kind" => ctx.kind.clone()).increment(1);
+                metrics::counter!("bb_fetch_deferred_total", "kind" => ctx.kind.clone())
+                    .increment(1);
                 return JobOutcome::Done;
             }
             Ok(false) => {}
@@ -124,14 +158,46 @@ mod tests {
     #[test]
     fn dedup_keys() {
         let id = EntityId::new();
-        let bare = FetchRef { kind: EntityKind::Band, external_id: None, url: None, hint: None };
-        assert_eq!(fetch_dedup_key("lastfm", &bare, Some(id)), format!("crawl.fetch:lastfm:{id}"));
-        let with_id = FetchRef { kind: EntityKind::Band, external_id: Some("x".into()), url: None, hint: None };
-        assert_eq!(fetch_dedup_key("musicbrainz", &with_id, Some(id)), "crawl.fetch:musicbrainz:band:x:");
-        let a = discover_dedup_key("news", &Seed::Feed { url: "https://a.example/feed".into() });
-        let b = discover_dedup_key("news", &Seed::Feed { url: "https://b.example/feed".into() });
+        let bare = FetchRef {
+            kind: EntityKind::Band,
+            external_id: None,
+            url: None,
+            hint: None,
+        };
+        assert_eq!(
+            fetch_dedup_key("lastfm", &bare, Some(id)),
+            format!("crawl.fetch:lastfm:{id}")
+        );
+        let with_id = FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some("x".into()),
+            url: None,
+            hint: None,
+        };
+        assert_eq!(
+            fetch_dedup_key("musicbrainz", &with_id, Some(id)),
+            "crawl.fetch:musicbrainz:band:x:"
+        );
+        let a = discover_dedup_key(
+            "news",
+            &Seed::Feed {
+                url: "https://a.example/feed".into(),
+            },
+        );
+        let b = discover_dedup_key(
+            "news",
+            &Seed::Feed {
+                url: "https://b.example/feed".into(),
+            },
+        );
         assert_ne!(a, b);
-        let d = discover_dedup_key("discogs", &Seed::Dump { file: "artists.xml.gz".into(), checkpoint: Some(serde_json::json!({"n": 1})) });
+        let d = discover_dedup_key(
+            "discogs",
+            &Seed::Dump {
+                file: "artists.xml.gz".into(),
+                checkpoint: Some(serde_json::json!({"n": 1})),
+            },
+        );
         assert_eq!(d, "crawl.discover:dump:discogs:artists.xml.gz");
     }
 }

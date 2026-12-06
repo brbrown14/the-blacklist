@@ -25,7 +25,12 @@ export function parseTierChanges(raw: readonly unknown[]): TierChange[] {
     const row = item as Record<string, unknown>;
     const { entity_id: entityId, name, from, to } = row;
     if (typeof entityId !== "string" || !isTier(from) || !isTier(to)) continue;
-    changes.push({ entity_id: entityId, name: typeof name === "string" ? name : entityId, from, to });
+    changes.push({
+      entity_id: entityId,
+      name: typeof name === "string" ? name : entityId,
+      from,
+      to,
+    });
   }
   return changes;
 }
@@ -71,6 +76,8 @@ export function rejectionRate(approved: number, rejected: number): number | null
 export function highRejection(approved: number, rejected: number): boolean {
   const rate = rejectionRate(approved, rejected);
   return (
-    rate !== null && approved + rejected >= REJECTION_FLAG_MIN_DECISIONS && rate >= REJECTION_FLAG_RATE
+    rate !== null &&
+    approved + rejected >= REJECTION_FLAG_MIN_DECISIONS &&
+    rate >= REJECTION_FLAG_RATE
   );
 }

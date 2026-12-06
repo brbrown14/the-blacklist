@@ -3,7 +3,7 @@
 //! One process, two routers, two database roles (`state.rs`). Unless
 //! `api.single_host` is set, each router answers on its own hostname only.
 //!
-//! `bb-api --openapi` prints the public OpenAPI document and exits without
+//! `bb-api --openapi` prints the public `OpenAPI` document and exits without
 //! reading the configuration or connecting to anything.
 
 #![forbid(unsafe_code)]
@@ -58,9 +58,11 @@ async fn readyz(State(state): State<AppState>) -> Response {
     };
     let resp = match failing {
         None => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
-        Some(check) => {
-            (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"status": "unavailable", "check": check}))).into_response()
-        }
+        Some(check) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status": "unavailable", "check": check})),
+        )
+            .into_response(),
     };
     no_store(resp)
 }
@@ -69,20 +71,25 @@ async fn readyz(State(state): State<AppState>) -> Response {
 /// the public and admin hostnames.
 async fn metrics_text(State(state): State<AppState>) -> Response {
     let mut resp = state.telemetry.render_metrics().into_response();
-    resp.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+    );
     no_store(resp)
 }
 
 fn no_store(mut resp: Response) -> Response {
-    resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }
 
 /// The whole application: both routers, the operational endpoints and the
 /// global middleware.
 fn app(state: &AppState, public_state: public::PublicState) -> Router {
-    let ctx = GlobalCtx { cfg: state.cfg.clone() };
+    let ctx = GlobalCtx {
+        cfg: state.cfg.clone(),
+    };
     let ops = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -138,7 +145,8 @@ async fn shutdown_signal() {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     if std::env::args().skip(1).any(|a| a == "--openapi") {
-        let doc = serde_json::to_string_pretty(&openapi::document("")).context("serialising the OpenAPI document")?;
+        let doc = serde_json::to_string_pretty(&openapi::document(""))
+            .context("serialising the OpenAPI document")?;
         println!("{doc}");
         return Ok(());
     }
@@ -146,17 +154,23 @@ async fn main() -> anyhow::Result<()> {
     let cfg = bb_core::Config::load().context("loading configuration")?;
     // `Config::load` leaves `[api]`, `[oidc]` and `[admin]` unchecked so that
     // the worker and the CLI do not need those secrets; the API does.
-    cfg.validate_api().context("validating the API configuration")?;
-    let telemetry = bb_core::telemetry::init("bb-api", &cfg.telemetry).context("initialising telemetry")?;
+    cfg.validate_api()
+        .context("validating the API configuration")?;
+    let telemetry =
+        bb_core::telemetry::init("bb-api", &cfg.telemetry).context("initialising telemetry")?;
     let bind = cfg.api.bind.clone();
-    let state = AppState::connect(cfg, telemetry).await.context("connecting to the database and object store")?;
+    let state = AppState::connect(cfg, telemetry)
+        .await
+        .context("connecting to the database and object store")?;
     state.telemetry.spawn_upkeep();
 
     let public_state = public::PublicState::new(state.clone());
     public::spawn_background(&public_state);
     let router = app(&state, public_state);
 
-    let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("binding {bind}"))?;
+    let listener = tokio::net::TcpListener::bind(&bind)
+        .await
+        .with_context(|| format!("binding {bind}"))?;
     tracing::info!(
         bind = %bind,
         public_host = %state.cfg.api.public_host,
@@ -165,10 +179,13 @@ async fn main() -> anyhow::Result<()> {
         trusted_proxies = state.cfg.api.trusted_proxies,
         "bb-api listening"
     );
-    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("serving HTTP")?;
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .context("serving HTTP")?;
     tracing::info!("bb-api stopped");
     Ok(())
 }

@@ -40,8 +40,9 @@ check "a memory limit is required" \
     '.services | to_entries[] | select(.key != "migrate" and .key != "db-roles" and .key != "cli") | select(.value.deploy.resources.limits.memory == null) | .key'
 check "env_file is not allowed (bb-core rejects unknown BB_ variables; secrets are files)" \
     '.services | to_entries[] | select(.value.env_file != null) | .key'
+# shellcheck disable=SC2016 # $s is a jq variable
 check "secrets must be files, not environment values" \
-    '.services | to_entries[] | .key as $s | (.value.environment // {}) | to_entries[] | select((.key | test("PASSWORD|SECRET|TOKEN|_KEY$"; "i")) and (.key | test("_FILE$|__FILE$") | not)) | "\($s): \(.key)"'
+    '.services | to_entries[] | .key as $s | (.value.environment // {}) | to_entries[] | select((.key | test("PASSWORD|SECRET|TOKEN|_KEY$"; "i")) and (.key | test("_FILE$|_DIR$") | not)) | "\($s): \(.key)"'
 check "app, data, model and obs must be internal networks" \
     '.networks | to_entries[] | select(.key == "app" or .key == "data" or .key == "model" or .key == "obs") | select(.value.internal != true) | .key'
 check "only root-needing services may run as root" \

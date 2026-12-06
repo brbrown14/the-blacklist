@@ -79,12 +79,21 @@ pub struct SeriousCounts {
 /// serious share is furthest below its target is chosen instead, so that the
 /// rare class does not end up missing from `val` or `test`.
 #[must_use]
-pub fn choose_split(group_id: &str, seed: u64, serious: bool, counts: SeriousCounts) -> &'static str {
+pub fn choose_split(
+    group_id: &str,
+    seed: u64,
+    serious: bool,
+    counts: SeriousCounts,
+) -> &'static str {
     let total = counts.train + counts.val + counts.test;
     if serious && total >= MIN_SERIOUS_FOR_BALANCE {
         #[allow(clippy::cast_precision_loss)]
         let deficit = |have: i64, target: f64| target - (have as f64) / (total as f64);
-        let options = [("train", deficit(counts.train, 0.6)), ("val", deficit(counts.val, 0.2)), ("test", deficit(counts.test, 0.2))];
+        let options = [
+            ("train", deficit(counts.train, 0.6)),
+            ("val", deficit(counts.val, 0.2)),
+            ("test", deficit(counts.test, 0.2)),
+        ];
         let mut best = options[0];
         for o in options {
             if o.1 > best.1 + 1e-9 {
@@ -112,7 +121,13 @@ pub fn choose_split(group_id: &str, seed: u64, serious: bool, counts: SeriousCou
 /// new group was created. An entity linked to an existing group (shared
 /// member, split, namesake, small label roster) joins it, so that related
 /// bands never sit on both sides of a split. A split never changes afterwards.
-pub async fn ensure_group(conn: &mut Conn, env: &Env, entity_id: EntityId, serious: bool, now: OffsetDateTime) -> Result<bool> {
+pub async fn ensure_group(
+    conn: &mut Conn,
+    env: &Env,
+    entity_id: EntityId,
+    serious: bool,
+    now: OffsetDateTime,
+) -> Result<bool> {
     if repo::ref_group_of(conn, entity_id).await?.is_some() {
         return Ok(false);
     }
@@ -139,7 +154,14 @@ pub async fn ensure_group(conn: &mut Conn, env: &Env, entity_id: EntityId, serio
     let group_id = format!("g-{}", entity_id.0);
     let seed = env.cfg.train.seed;
     let split = choose_split(&group_id, seed, serious, counts);
-    repo::insert_ref_group(conn, &group_id, split, i64::from_ne_bytes(seed.to_ne_bytes()), now).await?;
+    repo::insert_ref_group(
+        conn,
+        &group_id,
+        split,
+        i64::from_ne_bytes(seed.to_ne_bytes()),
+        now,
+    )
+    .await?;
     repo::add_ref_group_member(conn, &group_id, entity_id).await?;
     Ok(true)
 }
@@ -175,21 +197,37 @@ pub fn claim_labels(rc: &ReviewedClaim) -> Option<(&'static str, Option<String>,
         .and_then(Value::as_str)
         .filter(|t| *t != rc.claim_type);
     // (s2 span is evidence, s3 type, s3 use, s4 label, s5 label)
-    let positive = (true, rc.claim_type.as_str(), true, Some("yes"), Some("entailment"));
-    let (decision, (s2, s3_type, s3_use, s4, s5)): (&'static str, _) = if rc.manual && rc.review_status != "rejected" {
-        ("manual", positive)
-    } else {
-        match rc.review_status.as_str() {
-            "approved" => ("approved", positive),
-            "rejected" => match reason.as_deref() {
-                Some("wrong_subject") => ("rejected", (true, rc.claim_type.as_str(), true, Some("no"), None)),
-                Some("not_supported" | "quote_out_of_context") => ("rejected", (false, rc.claim_type.as_str(), false, None, Some("neutral"))),
-                Some("satire_or_fiction") => ("rejected", (false, bb_core::inference::labels::S3_NONE, true, None, None)),
+    let positive = (
+        true,
+        rc.claim_type.as_str(),
+        true,
+        Some("yes"),
+        Some("entailment"),
+    );
+    let (decision, (s2, s3_type, s3_use, s4, s5)): (&'static str, _) =
+        if rc.manual && rc.review_status != "rejected" {
+            ("manual", positive)
+        } else {
+            match rc.review_status.as_str() {
+                "approved" => ("approved", positive),
+                "rejected" => match reason.as_deref() {
+                    Some("wrong_subject") => (
+                        "rejected",
+                        (true, rc.claim_type.as_str(), true, Some("no"), None),
+                    ),
+                    Some("not_supported" | "quote_out_of_context") => (
+                        "rejected",
+                        (false, rc.claim_type.as_str(), false, None, Some("neutral")),
+                    ),
+                    Some("satire_or_fiction") => (
+                        "rejected",
+                        (false, bb_core::inference::labels::S3_NONE, true, None, None),
+                    ),
+                    _ => return None,
+                },
                 _ => return None,
-            },
-            _ => return None,
-        }
-    };
+            }
+        };
     let labels = json!({
         "s1": {"label": if s4 == Some("yes") { "relevant" } else { "not_relevant" }, "use": s4 == Some("yes")},
         "s2": {"span": span, "label": "EVIDENCE", "use": s2},
@@ -218,26 +256,47 @@ pub fn teacher_agreement(labels: &Value, located: &Value) -> Vec<(&'static str, 
     let Some(span) = labels.pointer("/s2/span").and_then(span_of) else {
         return out;
     };
-    let claims = located.get("claims").and_then(Value::as_array).cloned().unwrap_or_default();
-    let hit = claims
-        .iter()
-        .find(|c| c.get("quote").and_then(span_of).is_some_and(|q| overlaps(q, span)));
-    let click_uses = |stage: &str| labels.pointer(&format!("/{stage}/use")).and_then(Value::as_bool).unwrap_or(false);
+    let claims = located
+        .get("claims")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let hit = claims.iter().find(|c| {
+        c.get("quote")
+            .and_then(span_of)
+            .is_some_and(|q| overlaps(q, span))
+    });
+    let click_uses = |stage: &str| {
+        labels
+            .pointer(&format!("/{stage}/use"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     match hit {
         None => {
             // The teacher saw the chunk and did not mark this span.
-            let complete = located.pointer("/s2/complete").and_then(Value::as_bool).unwrap_or(false);
+            let complete = located
+                .pointer("/s2/complete")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if click_uses("s2") && complete {
                 out.push(("s2", false));
             }
         }
         Some(c) => {
-            let teacher_uses = |stage: &str| c.pointer(&format!("/use/{stage}")).and_then(Value::as_bool).unwrap_or(false);
+            let teacher_uses = |stage: &str| {
+                c.pointer(&format!("/use/{stage}"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            };
             if teacher_uses("s2") || click_uses("s2") {
                 out.push(("s2", teacher_uses("s2") == click_uses("s2")));
             }
             if teacher_uses("s3") && click_uses("s3") {
-                out.push(("s3", c.pointer("/s3/claim_type") == labels.pointer("/s3/claim_type")));
+                out.push((
+                    "s3",
+                    c.pointer("/s3/claim_type") == labels.pointer("/s3/claim_type"),
+                ));
             }
             if teacher_uses("s4") && click_uses("s4") {
                 out.push(("s4", c.pointer("/s4/label") == labels.pointer("/s4/label")));
@@ -250,7 +309,14 @@ pub fn teacher_agreement(labels: &Value, located: &Value) -> Vec<(&'static str, 
     out
 }
 
-fn example_from(rc: &ReviewedClaim, card_text: &str, name: &str, decision: &str, reason: Option<String>, labels: Value) -> RefExample {
+fn example_from(
+    rc: &ReviewedClaim,
+    card_text: &str,
+    name: &str,
+    decision: &str,
+    reason: Option<String>,
+    labels: Value,
+) -> RefExample {
     let start = usize::try_from(rc.quote_start).unwrap_or(0);
     let end = usize::try_from(rc.quote_end).unwrap_or(0);
     let polarity = inputs::normalise_polarity(&rc.claim_type, &rc.polarity);
@@ -305,21 +371,34 @@ pub async fn refresh(env: &Env, now: OffsetDateTime) -> Result<RefreshReport> {
         let Some(last) = page.last() else { break };
         let (last_time, last_id) = (last.as_of, last.claim_id.0);
         for rc in &page {
-            let Some((decision, reason, labels)) = claim_labels(rc) else { continue };
-            if !cards.contains_key(&rc.entity_id) {
+            let Some((decision, reason, labels)) = claim_labels(rc) else {
+                continue;
+            };
+            if let std::collections::hash_map::Entry::Vacant(e) = cards.entry(rc.entity_id) {
                 let c = card::load_card(conn, rc.entity_id).await?;
-                cards.insert(rc.entity_id, (c.text, c.name));
+                e.insert((c.text, c.name));
             }
-            let Some((card_text, name)) = cards.get(&rc.entity_id) else { continue };
+            let Some((card_text, name)) = cards.get(&rc.entity_id) else {
+                continue;
+            };
             if ensure_group(conn, env, rc.entity_id, false, now).await? {
                 report.groups += 1;
             }
-            repo::upsert_ref_example(conn, &example_from(rc, card_text, name, decision, reason, labels)).await?;
+            repo::upsert_ref_example(
+                conn,
+                &example_from(rc, card_text, name, decision, reason, labels),
+            )
+            .await?;
             report.examples += 1;
         }
         after_time = last_time;
         after_id = last_id;
-        settings::set_state(conn, KEY_CLAIMS, &json!({"t": bb_core::time::rfc3339(after_time), "id": after_id.to_string()})).await?;
+        settings::set_state(
+            conn,
+            KEY_CLAIMS,
+            &json!({"t": bb_core::time::rfc3339(after_time), "id": after_id.to_string()}),
+        )
+        .await?;
         if i64::try_from(page.len()).unwrap_or(0) < PAGE {
             break;
         }
@@ -328,7 +407,9 @@ pub async fn refresh(env: &Env, now: OffsetDateTime) -> Result<RefreshReport> {
     // 2. Band-level labels: reviewed assessments, then confirming spot checks.
     for (key, from_spot_checks) in [(KEY_BANDS, false), (KEY_SPOT, true)] {
         loop {
-            let since = get_time(conn, key).await?.unwrap_or(OffsetDateTime::UNIX_EPOCH);
+            let since = get_time(conn, key)
+                .await?
+                .unwrap_or(OffsetDateTime::UNIX_EPOCH);
             let bands = if from_spot_checks {
                 repo::spot_check_bands_since(conn, since, PAGE).await?
             } else {
@@ -346,7 +427,11 @@ pub async fn refresh(env: &Env, now: OffsetDateTime) -> Result<RefreshReport> {
             // Rows that share the last timestamp of a full page are read again
             // next time (the upsert makes that harmless); a page of identical
             // timestamps must still advance.
-            let next = if newest > since { newest } else { newest + time::Duration::microseconds(1) };
+            let next = if newest > since {
+                newest
+            } else {
+                newest + time::Duration::microseconds(1)
+            };
             set_time(conn, key, next).await?;
             if i64::try_from(bands.len()).unwrap_or(0) < PAGE {
                 break;
@@ -355,7 +440,9 @@ pub async fn refresh(env: &Env, now: OffsetDateTime) -> Result<RefreshReport> {
     }
 
     // 3. Supersession and the teacher-precision tally.
-    let since = get_time(conn, KEY_SUPERSEDE).await?.unwrap_or(OffsetDateTime::UNIX_EPOCH);
+    let since = get_time(conn, KEY_SUPERSEDE)
+        .await?
+        .unwrap_or(OffsetDateTime::UNIX_EPOCH);
     let changed = repo::ref_examples_changed_since(conn, since, 5000).await?;
     let mut tally: HashMap<&'static str, (u64, u64)> = HashMap::new();
     for e in &changed {
@@ -368,16 +455,26 @@ pub async fn refresh(env: &Env, now: OffsetDateTime) -> Result<RefreshReport> {
                     t.0 += 1;
                 }
             }
-            if verdicts.iter().any(|(_, agrees)| !agrees) && repo::supersede(conn, id, e.review_action_id).await? {
+            if verdicts.iter().any(|(_, agrees)| !agrees)
+                && repo::supersede(conn, id, e.review_action_id).await?
+            {
                 report.superseded += 1;
             }
         }
     }
     if !changed.is_empty() {
-        let mut stored = settings::get_state(conn, KEY_TEACHER_PRECISION).await?.unwrap_or_else(|| json!({}));
+        let mut stored = settings::get_state(conn, KEY_TEACHER_PRECISION)
+            .await?
+            .unwrap_or_else(|| json!({}));
         for (stage, (agree, total)) in tally {
-            let prev_agree = stored.pointer(&format!("/{stage}/agree")).and_then(Value::as_u64).unwrap_or(0);
-            let prev_total = stored.pointer(&format!("/{stage}/total")).and_then(Value::as_u64).unwrap_or(0);
+            let prev_agree = stored
+                .pointer(&format!("/{stage}/agree"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let prev_total = stored
+                .pointer(&format!("/{stage}/total"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             stored[stage] = json!({"agree": prev_agree + agree, "total": prev_total + total});
         }
         settings::set_state(conn, KEY_TEACHER_PRECISION, &stored).await?;
@@ -431,12 +528,16 @@ mod tests {
         assert_eq!(l["s5"]["label"], "neutral");
         assert_eq!(l["s4"]["use"], false);
 
-        let (_, _, l) = claim_labels(&reviewed("rejected", Some("satire_or_fiction"), false)).unwrap();
+        let (_, _, l) =
+            claim_labels(&reviewed("rejected", Some("satire_or_fiction"), false)).unwrap();
         assert_eq!(l["s3"]["claim_type"], "none");
 
         assert!(claim_labels(&reviewed("rejected", Some("duplicate"), false)).is_none());
         assert!(claim_labels(&reviewed("pending", None, false)).is_none());
-        assert_eq!(claim_labels(&reviewed("pending", None, true)).unwrap().0, "manual");
+        assert_eq!(
+            claim_labels(&reviewed("pending", None, true)).unwrap().0,
+            "manual"
+        );
     }
 
     #[test]
@@ -450,13 +551,18 @@ mod tests {
         }
         assert_eq!(seen.len(), 3);
         // Ten serious bands, none in test: the next serious band goes to test.
-        let counts = SeriousCounts { train: 8, val: 2, test: 0 };
+        let counts = SeriousCounts {
+            train: 8,
+            val: 2,
+            test: 0,
+        };
         assert_eq!(choose_split("g-1", 7, true, counts), "test");
     }
 
     #[test]
     fn agreement_with_teacher() {
-        let (_, _, labels) = claim_labels(&reviewed("rejected", Some("wrong_subject"), false)).unwrap();
+        let (_, _, labels) =
+            claim_labels(&reviewed("rejected", Some("wrong_subject"), false)).unwrap();
         let located = json!({
             "s2": {"complete": true},
             "claims": [{

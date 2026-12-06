@@ -29,7 +29,9 @@ pub struct ClientInfo {
 
 impl std::fmt::Debug for ClientInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClientInfo").field("is_bot", &self.is_bot).finish_non_exhaustive()
+        f.debug_struct("ClientInfo")
+            .field("is_bot", &self.is_bot)
+            .finish_non_exhaustive()
     }
 }
 
@@ -55,20 +57,32 @@ impl DailySalt {
     #[must_use]
     pub fn from_secret(secret: &Secret) -> Self {
         if secret.is_empty() {
-            Self { seed: random_bytes::<32>().to_vec() }
+            Self {
+                seed: random_bytes::<32>().to_vec(),
+            }
         } else {
-            Self { seed: secret.expose().as_bytes().to_vec() }
+            Self {
+                seed: secret.expose().as_bytes().to_vec(),
+            }
         }
     }
 
     /// From explicit seed bytes (tests).
     #[must_use]
+    #[allow(dead_code)]
     pub fn from_seed(seed: &[u8]) -> Self {
-        Self { seed: seed.to_vec() }
+        Self {
+            seed: seed.to_vec(),
+        }
     }
 
     fn salt_for(&self, day: Date) -> [u8; 32] {
-        let label = format!("bb-client-salt:{:04}-{:02}-{:02}", day.year(), u8::from(day.month()), day.day());
+        let label = format!(
+            "bb-client-salt:{:04}-{:02}-{:02}",
+            day.year(),
+            u8::from(day.month()),
+            day.day()
+        );
         hmac_sha256(&self.seed, label.as_bytes())
     }
 
@@ -84,14 +98,29 @@ impl DailySalt {
 }
 
 const BOT_MARKERS: &[&str] = &[
-    "bot", "crawl", "spider", "slurp", "curl/", "wget/", "python-requests", "httpclient", "scrapy", "headless",
-    "facebookexternalhit", "preview", "monitor", "feedfetcher",
+    "bot",
+    "crawl",
+    "spider",
+    "slurp",
+    "curl/",
+    "wget/",
+    "python-requests",
+    "httpclient",
+    "scrapy",
+    "headless",
+    "facebookexternalhit",
+    "preview",
+    "monitor",
+    "feedfetcher",
 ];
 
 /// Whether a user agent belongs to the crawler class (or is missing).
 #[must_use]
 pub fn looks_like_bot(headers: &HeaderMap) -> bool {
-    let Some(ua) = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()) else {
+    let Some(ua) = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+    else {
         return true;
     };
     let ua = ua.to_ascii_lowercase();
@@ -106,7 +135,8 @@ pub async fn identify(State(s): State<PublicState>, mut req: Request, next: Next
     let key = clientip::address_key(ip);
     let hash = s.salt.client_hash(s.app.clock.today(), &key);
     let is_bot = looks_like_bot(req.headers());
-    req.extensions_mut().insert(ClientInfo { key, hash, is_bot });
+    req.extensions_mut()
+        .insert(ClientInfo { key, hash, is_bot });
     next.run(req).await
 }
 
@@ -125,16 +155,25 @@ mod tests {
         assert_ne!(a1, a2);
         assert_ne!(a1, b1);
         assert_eq!(a1, salt.client_hash(date!(2026 - 12 - 01), "4:192.0.2.1"));
-        assert_ne!(a1, DailySalt::from_seed(b"other").client_hash(date!(2026 - 12 - 01), "4:192.0.2.1"));
+        assert_ne!(
+            a1,
+            DailySalt::from_seed(b"other").client_hash(date!(2026 - 12 - 01), "4:192.0.2.1")
+        );
     }
 
     #[test]
     fn bots_by_user_agent() {
         let mut h = HeaderMap::new();
         assert!(looks_like_bot(&h));
-        h.insert(header::USER_AGENT, HeaderValue::from_static("Mozilla/5.0 (compatible; Googlebot/2.1)"));
+        h.insert(
+            header::USER_AGENT,
+            HeaderValue::from_static("Mozilla/5.0 (compatible; Googlebot/2.1)"),
+        );
         assert!(looks_like_bot(&h));
-        h.insert(header::USER_AGENT, HeaderValue::from_static("Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"));
+        h.insert(
+            header::USER_AGENT,
+            HeaderValue::from_static("Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"),
+        );
         assert!(!looks_like_bot(&h));
     }
 }

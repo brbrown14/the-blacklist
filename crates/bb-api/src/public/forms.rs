@@ -19,9 +19,14 @@ use uuid::Uuid;
 
 use super::bands::{lookup_band, BandLookup};
 use super::challenge::{ChallengeVerifier, Purpose, CHALLENGE_HEADER, MIN_FILL_SECS};
-use super::http::{no_store_json, parse_id, parse_json, permanent_redirect, printable, read_json, ts, ts_opt, QueryParams};
+use super::http::{
+    no_store_json, parse_id, parse_json, permanent_redirect, printable, read_json, ts, ts_opt,
+    QueryParams,
+};
 use super::identity::ClientInfo;
-use super::validate::{clean_line, normalise_public_ref, plain_text, public_ref_from, public_url, valid_email};
+use super::validate::{
+    clean_line, normalise_public_ref, plain_text, public_ref_from, public_url, valid_email,
+};
 use super::PublicState;
 use crate::entropy::random_bytes;
 use crate::error::{ApiError, ApiResult, FieldError};
@@ -48,7 +53,9 @@ fn secs_to_midnight(now: OffsetDateTime) -> u64 {
 }
 
 fn disabled(what: &str) -> ApiError {
-    ApiError::unavailable(format!("{what} are switched off for the moment. Reading the site is not affected."))
+    ApiError::unavailable(format!(
+        "{what} are switched off for the moment. Reading the site is not affected."
+    ))
 }
 
 fn check_challenge(
@@ -61,7 +68,9 @@ fn check_challenge(
 ) -> ApiResult<()> {
     let bits = s.challenge.required_bits(Some(purpose), flooded, now);
     let header = headers.get(CHALLENGE_HEADER).and_then(|v| v.to_str().ok());
-    s.challenge.verify(header, bits, min_age_secs, now).map_err(|e| e.into_api_error(bits))
+    s.challenge
+        .verify(header, bits, min_age_secs, now)
+        .map_err(|e| e.into_api_error(bits))
 }
 
 /// Whether an entity's forms are being flooded (more than 20 tips or 10
@@ -78,8 +87,14 @@ async fn submission_counts(
     entity_id: Option<Uuid>,
     now: OffsetDateTime,
 ) -> ApiResult<repo::SubmissionCounts> {
-    let counts =
-        repo::submission_counts(conn, &client.hash, entity_id, start_of_day(now), now - time::Duration::hours(24)).await?;
+    let counts = repo::submission_counts(
+        conn,
+        &client.hash,
+        entity_id,
+        start_of_day(now),
+        now - time::Duration::hours(24),
+    )
+    .await?;
     if is_flooded(&counts) {
         metrics::counter!("bb_public_entity_flood_total").increment(1);
     }
@@ -98,7 +113,11 @@ struct EmptyBody {}
 /// Priority of a public request: 80 while the client is within its fair
 /// share and the site within its daily budget, 40 (backfill order) beyond.
 #[must_use]
-pub fn request_priority(counts: &repo::RequestCounts, fair_per_client: i64, daily_budget: i64) -> i16 {
+pub fn request_priority(
+    counts: &repo::RequestCounts,
+    fair_per_client: i64,
+    daily_budget: i64,
+) -> i16 {
     let within_client = counts.by_client < fair_per_client;
     // An entity already asked for today is part of `distinct_entities`.
     let within_budget = if counts.by_entity > 0 {
@@ -128,9 +147,16 @@ pub async fn request_analysis(
         return Err(disabled("Analysis requests"));
     }
     let id = parse_id(&id)?;
-    let bytes = axum::body::to_bytes(body, cfg.max_body_bytes).await.map_err(|_| {
-        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "validation", "Payload too large", "The request body is too large.")
-    })?;
+    let bytes = axum::body::to_bytes(body, cfg.max_body_bytes)
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "validation",
+                "Payload too large",
+                "The request body is too large.",
+            )
+        })?;
     if !bytes.iter().all(u8::is_ascii_whitespace) {
         let _: EmptyBody = parse_json(&bytes)?;
     }
@@ -139,14 +165,21 @@ pub async fn request_analysis(
 
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let band = match lookup_band(&mut conn, id).await? {
-        BandLookup::Moved(to) => return Ok(permanent_redirect(&format!("/api/v1/bands/{to}/request-analysis"))),
+        BandLookup::Moved(to) => {
+            return Ok(permanent_redirect(&format!(
+                "/api/v1/bands/{to}/request-analysis"
+            )))
+        }
         BandLookup::Found(e) => e,
     };
     if !band.in_scope {
         return Err(ApiError::not_found("No such band."));
     }
     if let Some(a) = repo::assessment(&mut conn, band.id).await? {
-        if let Some(published) = a.published_at.filter(|p| now - *p < time::Duration::days(FRESH_DAYS)) {
+        if let Some(published) = a
+            .published_at
+            .filter(|p| now - *p < time::Duration::days(FRESH_DAYS))
+        {
             metrics::counter!("bb_analysis_requests_total", "outcome" => "fresh").increment(1);
             return Err(ApiError::conflict(format!(
                 "This band was last analysed on {}. A new analysis can be requested {FRESH_DAYS} days after that.",
@@ -176,22 +209,35 @@ pub async fn request_analysis(
     if let Err(e) = written {
         tracing::warn!(error = %e, "analysis request could not be recorded");
         metrics::counter!("bb_analysis_requests_total", "outcome" => "error").increment(1);
-        return Err(ApiError::unavailable("The request could not be recorded. Try again shortly."));
+        return Err(ApiError::unavailable(
+            "The request could not be recorded. Try again shortly.",
+        ));
     }
 
     // Demand counts distinct clients, at most five per entity per day.
-    if counts.by_client_entity == 0 && counts.distinct_clients < DEMAND_CLIENTS_PER_ENTITY && !client.is_bot {
+    if counts.by_client_entity == 0
+        && counts.distinct_clients < DEMAND_CLIENTS_PER_ENTITY
+        && !client.is_bot
+    {
         s.demand.request(band.id.0);
     }
     s.cache.invalidate_entity(band.id.0);
     s.challenge.record_post(now);
-    let outcome = if prio == priority::PUBLIC_REQUEST { "priority" } else { "backfill" };
+    let outcome = if prio == priority::PUBLIC_REQUEST {
+        "priority"
+    } else {
+        "backfill"
+    };
     metrics::counter!("bb_analysis_requests_total", "outcome" => outcome).increment(1);
-    metrics::counter!("bb_public_posts_total", "route" => Purpose::RequestAnalysis.label()).increment(1);
+    metrics::counter!("bb_public_posts_total", "route" => Purpose::RequestAnalysis.label())
+        .increment(1);
     let used = counts.distinct_entities + i64::from(counts.by_entity == 0);
     let remaining = u32::try_from((caps.requests_budget - used).max(0)).unwrap_or(0);
     metrics::gauge!("bb_analysis_public_budget_remaining").set(f64::from(remaining));
-    Ok(no_store_json(StatusCode::ACCEPTED, &json!({"analysis_state": "pending", "message": REQUEST_MESSAGE})))
+    Ok(no_store_json(
+        StatusCode::ACCEPTED,
+        &json!({"analysis_state": "pending", "message": REQUEST_MESSAGE}),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -233,35 +279,63 @@ fn validate_dispute(b: &DisputeBody) -> Result<ValidDispute, Vec<FieldError>> {
     let mut errors = Vec::new();
     let entity_id = Uuid::parse_str(b.entity_id.trim()).ok();
     if entity_id.is_none() {
-        errors.push(FieldError::new("entity_id", "invalid", "Must be a band ID."));
+        errors.push(FieldError::new(
+            "entity_id",
+            "invalid",
+            "Must be a band ID.",
+        ));
     }
     let assessment_id = Uuid::parse_str(b.assessment_id.trim()).ok();
     if assessment_id.is_none() {
-        errors.push(FieldError::new("assessment_id", "invalid", "Must be an assessment ID."));
+        errors.push(FieldError::new(
+            "assessment_id",
+            "invalid",
+            "Must be an assessment ID.",
+        ));
     }
     let mut claim_ids = Vec::new();
     if b.claim_ids.len() > 20 {
-        errors.push(FieldError::new("claim_ids", "too_many", "At most 20 claims can be named."));
+        errors.push(FieldError::new(
+            "claim_ids",
+            "too_many",
+            "At most 20 claims can be named.",
+        ));
     } else {
         for (i, c) in b.claim_ids.iter().enumerate() {
             match Uuid::parse_str(c.trim()) {
                 Ok(id) => claim_ids.push(id),
-                Err(_) => errors.push(FieldError::new(format!("claim_ids[{i}]"), "invalid", "Must be a claim ID.")),
+                Err(_) => errors.push(FieldError::new(
+                    format!("claim_ids[{i}]"),
+                    "invalid",
+                    "Must be a claim ID.",
+                )),
             }
         }
         claim_ids.sort_unstable();
         claim_ids.dedup();
     }
-    if !matches!(b.claimant_role.as_str(), "band_member" | "representative" | "third_party") {
+    if !matches!(
+        b.claimant_role.as_str(),
+        "band_member" | "representative" | "third_party"
+    ) {
         errors.push(FieldError::new(
             "claimant_role",
             "unknown_value",
             "Must be band_member, representative or third_party.",
         ));
     }
-    let contact_email = b.contact_email.as_deref().map(str::trim).filter(|e| !e.is_empty()).map(str::to_owned);
+    let contact_email = b
+        .contact_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(str::to_owned);
     if contact_email.as_deref().is_some_and(|e| !valid_email(e)) {
-        errors.push(FieldError::new("contact_email", "invalid_email", "Must be a valid e-mail address."));
+        errors.push(FieldError::new(
+            "contact_email",
+            "invalid_email",
+            "Must be a valid e-mail address.",
+        ));
     }
     let body = match plain_text("body", &b.body, 50, 5000) {
         Ok(t) => t,
@@ -272,7 +346,11 @@ fn validate_dispute(b: &DisputeBody) -> Result<ValidDispute, Vec<FieldError>> {
     };
     let mut evidence_urls = Vec::new();
     if b.evidence_urls.len() > 10 {
-        errors.push(FieldError::new("evidence_urls", "too_many", "At most 10 URLs can be given."));
+        errors.push(FieldError::new(
+            "evidence_urls",
+            "too_many",
+            "At most 10 URLs can be given.",
+        ));
     } else {
         for (i, u) in b.evidence_urls.iter().enumerate() {
             match public_url(u, false) {
@@ -282,7 +360,11 @@ fn validate_dispute(b: &DisputeBody) -> Result<ValidDispute, Vec<FieldError>> {
         }
     }
     if !b.consent {
-        errors.push(FieldError::new("consent", "required", "The privacy notice must be acknowledged."));
+        errors.push(FieldError::new(
+            "consent",
+            "required",
+            "The privacy notice must be acknowledged.",
+        ));
     }
     match (entity_id, assessment_id) {
         (Some(entity_id), Some(assessment_id)) if errors.is_empty() => Ok(ValidDispute {
@@ -326,16 +408,29 @@ pub async fn create_dispute(
     let input: DisputeBody = read_json(&headers, body, cfg.max_body_bytes).await?;
     let now = s.app.clock.now();
     let sla_due_at = now + time::Duration::days(i64::from(cfg.dispute_sla_days));
-    let honeypot = input.website.as_deref().is_some_and(|w| !w.trim().is_empty());
+    let honeypot = input
+        .website
+        .as_deref()
+        .is_some_and(|w| !w.trim().is_empty());
     let valid = validate_dispute(&input).map_err(ApiError::validation)?;
 
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let counts = submission_counts(&s, &mut conn, &client, Some(valid.entity_id), now).await?;
-    check_challenge(&s, &headers, Purpose::Disputes, is_flooded(&counts), MIN_FILL_SECS, now)?;
+    check_challenge(
+        &s,
+        &headers,
+        Purpose::Disputes,
+        is_flooded(&counts),
+        MIN_FILL_SECS,
+        now,
+    )?;
     if honeypot {
         // Accepted and dropped: a script learns nothing from the response.
         metrics::counter!("bb_public_posts_total", "route" => "honeypot").increment(1);
-        return Ok(dispute_created(&public_ref_from(random_bytes::<8>()), sla_due_at));
+        return Ok(dispute_created(
+            &public_ref_from(random_bytes::<8>()),
+            sla_due_at,
+        ));
     }
 
     let unknown = || {
@@ -348,14 +443,21 @@ pub async fn create_dispute(
     match lookup_band(&mut conn, valid.entity_id).await {
         Ok(BandLookup::Found(_)) => {}
         Ok(BandLookup::Moved(_)) | Err(_) => {
-            return Err(ApiError::validation(vec![FieldError::new("entity_id", "unknown", "No such band.")]));
+            return Err(ApiError::validation(vec![FieldError::new(
+                "entity_id",
+                "unknown",
+                "No such band.",
+            )]));
         }
     }
-    let assessment = repo::assessment(&mut conn, EntityId(valid.entity_id)).await?.ok_or_else(unknown)?;
+    let assessment = repo::assessment(&mut conn, EntityId(valid.entity_id))
+        .await?
+        .ok_or_else(unknown)?;
     if assessment.id != valid.assessment_id {
         return Err(unknown());
     }
-    let known = repo::count_claims_in_assessment(&mut conn, assessment.id, &valid.claim_ids).await?;
+    let known =
+        repo::count_claims_in_assessment(&mut conn, assessment.id, &valid.claim_ids).await?;
     if usize::try_from(known).unwrap_or(0) != valid.claim_ids.len() {
         return Err(ApiError::validation(vec![FieldError::new(
             "claim_ids",
@@ -364,7 +466,9 @@ pub async fn create_dispute(
         )]));
     }
     let caps = s.limits.daily;
-    if counts.disputes_by_client >= caps.disputes || counts.open_disputes_by_client_entity >= caps.open_disputes_per_entity {
+    if counts.disputes_by_client >= caps.disputes
+        || counts.open_disputes_by_client_entity >= caps.open_disputes_per_entity
+    {
         return Err(ApiError::rate_limited(secs_to_midnight(now)));
     }
 
@@ -471,22 +575,47 @@ struct ValidTip {
 
 fn validate_tip(b: &TipBody) -> Result<ValidTip, Vec<FieldError>> {
     let mut errors = Vec::new();
-    let entity_id = match b.entity_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+    let entity_id = match b
+        .entity_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
         None => None,
-        Some(text) => match Uuid::parse_str(text) {
-            Ok(id) => Some(id),
-            Err(_) => {
-                errors.push(FieldError::new("entity_id", "invalid", "Must be a band ID."));
+        Some(text) => {
+            if let Ok(id) = Uuid::parse_str(text) {
+                Some(id)
+            } else {
+                errors.push(FieldError::new(
+                    "entity_id",
+                    "invalid",
+                    "Must be a band ID.",
+                ));
                 None
             }
-        },
+        }
     };
-    let entity_name = b.entity_name.as_deref().map(clean_line).filter(|n| !n.is_empty());
-    if entity_name.as_deref().is_some_and(|n| n.chars().count() > 200) {
-        errors.push(FieldError::new("entity_name", "too_long", "Must be at most 200 characters."));
+    let entity_name = b
+        .entity_name
+        .as_deref()
+        .map(clean_line)
+        .filter(|n| !n.is_empty());
+    if entity_name
+        .as_deref()
+        .is_some_and(|n| n.chars().count() > 200)
+    {
+        errors.push(FieldError::new(
+            "entity_name",
+            "too_long",
+            "Must be at most 200 characters.",
+        ));
     }
-    if b.entity_id.as_deref().map_or(true, |v| v.trim().is_empty()) && entity_name.is_none() {
-        errors.push(FieldError::new("entity_id", "required", "Give the band's ID or its name."));
+    if b.entity_id.as_deref().is_none_or(|v| v.trim().is_empty()) && entity_name.is_none() {
+        errors.push(FieldError::new(
+            "entity_id",
+            "required",
+            "Give the band's ID or its name.",
+        ));
     }
     let url = match public_url(&b.url, true) {
         Ok(u) => u,
@@ -506,7 +635,12 @@ fn validate_tip(b: &TipBody) -> Result<ValidTip, Vec<FieldError>> {
         },
     };
     if errors.is_empty() {
-        Ok(ValidTip { entity_id, entity_name, url, note })
+        Ok(ValidTip {
+            entity_id,
+            entity_name,
+            url,
+            note,
+        })
     } else {
         Err(errors)
     }
@@ -527,13 +661,23 @@ pub async fn create_tip(
     }
     let input: TipBody = read_json(&headers, body, cfg.max_body_bytes).await?;
     let now = s.app.clock.now();
-    let honeypot = input.website.as_deref().is_some_and(|w| !w.trim().is_empty());
+    let honeypot = input
+        .website
+        .as_deref()
+        .is_some_and(|w| !w.trim().is_empty());
     let valid = validate_tip(&input).map_err(ApiError::validation)?;
     let received = || no_store_json(StatusCode::ACCEPTED, &json!({"received": true}));
 
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let counts = submission_counts(&s, &mut conn, &client, valid.entity_id, now).await?;
-    check_challenge(&s, &headers, Purpose::Tips, is_flooded(&counts), MIN_FILL_SECS, now)?;
+    check_challenge(
+        &s,
+        &headers,
+        Purpose::Tips,
+        is_flooded(&counts),
+        MIN_FILL_SECS,
+        now,
+    )?;
     if honeypot {
         metrics::counter!("bb_public_posts_total", "route" => "honeypot").increment(1);
         return Ok(received());
@@ -589,7 +733,10 @@ mod tests {
     }
 
     fn codes(errors: &[FieldError]) -> Vec<(&str, &str)> {
-        errors.iter().map(|e| (e.field.as_str(), e.code.as_str())).collect()
+        errors
+            .iter()
+            .map(|e| (e.field.as_str(), e.code.as_str()))
+            .collect()
     }
 
     #[test]
@@ -629,7 +776,10 @@ mod tests {
         d.evidence_urls = vec!["https://example.org/a".into(); 11];
         d.contact_email = Some("  ".into());
         let got = validate_dispute(&d).unwrap_err();
-        assert_eq!(codes(&got), vec![("claim_ids", "too_many"), ("evidence_urls", "too_many")]);
+        assert_eq!(
+            codes(&got),
+            vec![("claim_ids", "too_many"), ("evidence_urls", "too_many")]
+        );
         d.claim_ids.clear();
         d.evidence_urls.clear();
         assert_eq!(validate_dispute(&d).unwrap().contact_email, None);
@@ -637,7 +787,10 @@ mod tests {
 
     #[test]
     fn unknown_fields_are_rejected() {
-        let err = parse_json::<TipBody>(br#"{"url": "https://example.org/x", "entity_name": "X", "admin": true}"#).unwrap_err();
+        let err = parse_json::<TipBody>(
+            br#"{"url": "https://example.org/x", "entity_name": "X", "admin": true}"#,
+        )
+        .unwrap_err();
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(parse_json::<EmptyBody>(b"{}").is_ok());
         assert!(parse_json::<EmptyBody>(br#"{"x": 1}"#).is_err());
@@ -645,21 +798,37 @@ mod tests {
 
     #[test]
     fn tips() {
-        let tip = |entity_id: Option<&str>, name: Option<&str>, url: &str, note: Option<&str>| TipBody {
-            entity_id: entity_id.map(str::to_owned),
-            entity_name: name.map(str::to_owned),
-            url: url.to_owned(),
-            note: note.map(str::to_owned),
-            website: None,
-        };
-        let ok = validate_tip(&tip(None, Some("  Example   Band "), "https://example.org/interview", Some("note"))).unwrap();
+        let tip =
+            |entity_id: Option<&str>, name: Option<&str>, url: &str, note: Option<&str>| TipBody {
+                entity_id: entity_id.map(str::to_owned),
+                entity_name: name.map(str::to_owned),
+                url: url.to_owned(),
+                note: note.map(str::to_owned),
+                website: None,
+            };
+        let ok = validate_tip(&tip(
+            None,
+            Some("  Example   Band "),
+            "https://example.org/interview",
+            Some("note"),
+        ))
+        .unwrap();
         assert_eq!(ok.entity_name.as_deref(), Some("Example Band"));
         let e = validate_tip(&tip(None, None, "https://example.org/x", None)).unwrap_err();
         assert_eq!(codes(&e), vec![("entity_id", "required")]);
         let e = validate_tip(&tip(None, Some("X"), "https://x.com/a/status/1", None)).unwrap_err();
         assert_eq!(codes(&e), vec![("url", "excluded_source")]);
-        let e = validate_tip(&tip(None, Some("X"), "http://localhost/a", Some(&"n".repeat(1001)))).unwrap_err();
-        assert_eq!(codes(&e), vec![("url", "invalid_url"), ("note", "too_long")]);
+        let e = validate_tip(&tip(
+            None,
+            Some("X"),
+            "http://localhost/a",
+            Some(&"n".repeat(1001)),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            codes(&e),
+            vec![("url", "invalid_url"), ("note", "too_long")]
+        );
         let e = validate_tip(&tip(Some("nope"), None, "https://example.org/x", None)).unwrap_err();
         assert_eq!(codes(&e)[0], ("entity_id", "invalid"));
     }

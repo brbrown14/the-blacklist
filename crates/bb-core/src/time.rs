@@ -43,7 +43,9 @@ impl FixedClock {
     /// A clock frozen at `at`.
     #[must_use]
     pub fn new(at: OffsetDateTime) -> Self {
-        Self { now: Mutex::new(at) }
+        Self {
+            now: Mutex::new(at),
+        }
     }
 
     /// Moves the clock forward.
@@ -83,7 +85,10 @@ impl PartialDate {
     /// A date known to the day.
     #[must_use]
     pub const fn day(date: Date) -> Self {
-        Self { date, precision: DatePrecision::Day }
+        Self {
+            date,
+            precision: DatePrecision::Day,
+        }
     }
 
     /// A date known to the year. Returns `None` for an impossible year.
@@ -91,16 +96,20 @@ impl PartialDate {
     pub fn year(year: i32) -> Option<Self> {
         Date::from_calendar_date(year, Month::January, 1)
             .ok()
-            .map(|date| Self { date, precision: DatePrecision::Year })
+            .map(|date| Self {
+                date,
+                precision: DatePrecision::Year,
+            })
     }
 
     /// A date known to the month. Returns `None` for an impossible value.
     #[must_use]
     pub fn month(year: i32, month: u8) -> Option<Self> {
         let m = Month::try_from(month).ok()?;
-        Date::from_calendar_date(year, m, 1)
-            .ok()
-            .map(|date| Self { date, precision: DatePrecision::Month })
+        Date::from_calendar_date(year, m, 1).ok().map(|date| Self {
+            date,
+            precision: DatePrecision::Month,
+        })
     }
 
     /// The calendar year.
@@ -115,7 +124,9 @@ impl PartialDate {
     pub fn display(&self) -> String {
         match self.precision {
             DatePrecision::Year => format!("{:04}", self.date.year()),
-            DatePrecision::Month => format!("{:04}-{:02}", self.date.year(), u8::from(self.date.month())),
+            DatePrecision::Month => {
+                format!("{:04}-{:02}", self.date.year(), u8::from(self.date.month()))
+            }
             DatePrecision::Day => format!(
                 "{:04}-{:02}-{:02}",
                 self.date.year(),
@@ -141,7 +152,9 @@ pub fn parse_window(s: &str) -> crate::Result<(u16, u16)> {
         .ok_or_else(|| crate::Error::Invalid(format!("window must be HH:MM-HH:MM: {s}")))?;
     match (hm(a), hm(b)) {
         (Some(a), Some(b)) => Ok((a, b)),
-        _ => Err(crate::Error::Invalid(format!("window must be HH:MM-HH:MM: {s}"))),
+        _ => Err(crate::Error::Invalid(format!(
+            "window must be HH:MM-HH:MM: {s}"
+        ))),
     }
 }
 

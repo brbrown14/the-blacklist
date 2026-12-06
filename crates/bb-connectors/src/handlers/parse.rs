@@ -21,11 +21,11 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::connector::{
-    match_entities, Connector, ConnectorRegistry, DocRelation, FollowUp, LeadRecord, ParseError, ParsedRecords, RawDoc, RequestRole, SubDoc,
-    TextOutput,
+    match_entities, Connector, ConnectorRegistry, DocRelation, FollowUp, LeadRecord, ParseError,
+    ParsedRecords, RawDoc, RequestRole, SubDoc, TextOutput,
 };
-use crate::fetch::snapshot::{self, Sidecar, Stored};
 use crate::fetch::canon;
+use crate::fetch::snapshot::{self, Sidecar, Stored};
 use crate::handlers::{enqueue_fetch, outcome_of, PRIORITY_FOLLOW_FLAGGED, PRIORITY_STUB};
 use crate::writer::{self, WriteCtx};
 use crate::Ingest;
@@ -156,7 +156,11 @@ pub fn pdf_blocks(pages: &[(u32, String)]) -> Vec<TextBlock> {
 async fn text_blocks(raw: &RawDoc, text: &TextOutput) -> Result<Vec<TextBlock>> {
     match text {
         TextOutput::None => Ok(Vec::new()),
-        TextOutput::Blocks(blocks) => Ok(blocks.iter().filter(|b| !b.text.trim().is_empty() || b.rows.is_some()).cloned().collect()),
+        TextOutput::Blocks(blocks) => Ok(blocks
+            .iter()
+            .filter(|b| !b.text.trim().is_empty() || b.rows.is_some())
+            .cloned()
+            .collect()),
         TextOutput::MainContent => {
             if raw.is_pdf() {
                 let body = raw.body.clone();
@@ -192,7 +196,12 @@ fn pick_connector(registry: &ConnectorRegistry, name: &str) -> Result<Arc<dyn Co
 }
 
 /// Writes leads as tips. Returns how many rows were written.
-pub async fn write_leads(conn: &mut Conn, connector: &str, leads: &[LeadRecord], default_entity: Option<EntityId>) -> Result<usize> {
+pub async fn write_leads(
+    conn: &mut Conn,
+    connector: &str,
+    leads: &[LeadRecord],
+    default_entity: Option<EntityId>,
+) -> Result<usize> {
     let prefix = format!("lead:{connector}");
     let mut written = 0;
     for lead in leads {
@@ -207,7 +216,16 @@ pub async fn write_leads(conn: &mut Conn, connector: &str, leads: &[LeadRecord],
             None => prefix.clone(),
         };
         let entity = lead.entity_id.or(default_entity);
-        if repo::source::insert_lead_tip(conn, entity, url.as_str(), &note, &prefix, LEAD_WEEKLY_CAP).await? {
+        if repo::source::insert_lead_tip(
+            conn,
+            entity,
+            url.as_str(),
+            &note,
+            &prefix,
+            LEAD_WEEKLY_CAP,
+        )
+        .await?
+        {
             written += 1;
         }
     }
@@ -276,12 +294,17 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
     let snapshots = env.buckets.snapshots.as_ref();
     let (doc, linked) = {
         let mut conn = bb_db::acquire(&env.pool).await?;
-        let doc = repo::source::get_doc(&mut conn, p.doc_id).await?.ok_or_else(|| Error::not_found(format!("source_doc {}", p.doc_id)))?;
+        let doc = repo::source::get_doc(&mut conn, p.doc_id)
+            .await?
+            .ok_or_else(|| Error::not_found(format!("source_doc {}", p.doc_id)))?;
         let linked = repo::source::doc_entities(&mut conn, p.doc_id).await?;
         (doc, linked)
     };
     if doc.parse_status != "pending" && !p.force && p.pass == 0 {
-        return Ok(ParseSummary { status: doc.parse_status, ..ParseSummary::default() });
+        return Ok(ParseSummary {
+            status: doc.parse_status,
+            ..ParseSummary::default()
+        });
     }
     let connector = pick_connector(&ingest.registry, &doc.connector)?;
     let name = doc.connector.clone();
@@ -306,19 +329,33 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
     let doc_entity = sidecar
         .as_ref()
         .and_then(|s| s.entity_id)
-        .or_else(|| linked.iter().find(|(_, about)| *about).map(|(id, _)| EntityId(*id)))
+        .or_else(|| {
+            linked
+                .iter()
+                .find(|(_, about)| *about)
+                .map(|(id, _)| EntityId(*id))
+        })
         .or_else(|| linked.first().map(|(id, _)| EntityId(*id)));
 
     let blocks = text_blocks(&raw, &recs.text).await?;
     let has_text = !blocks.is_empty();
-    let mut summary = ParseSummary { blocks: blocks.len(), ..ParseSummary::default() };
+    let mut summary = ParseSummary {
+        blocks: blocks.len(),
+        ..ParseSummary::default()
+    };
     if has_text {
         let mut parsed = ParsedText::new(doc.id);
         parsed.title = recs.doc_meta.title.clone().or_else(|| doc.title.clone());
         parsed.lang_hint = recs.doc_meta.lang.clone().or_else(|| doc.language.clone());
         parsed.published_at = recs.doc_meta.published_at.or(doc.published_at);
         parsed.blocks = blocks;
-        env.buckets.derived.put(&ParsedText::object_key(doc.id), Bytes::from(parsed.encode()?)).await?;
+        env.buckets
+            .derived
+            .put(
+                &ParsedText::object_key(doc.id),
+                Bytes::from(parsed.encode()?),
+            )
+            .await?;
     }
 
     // Sub-documents: objects before rows.
@@ -348,7 +385,12 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
             priority: Some(priority),
         };
         snapshot::put_sidecar(snapshots, id, &side).await?;
-        subs.push(PreparedSub { id, sub: sub.clone(), stored, canonical: canonical.as_str().to_owned() });
+        subs.push(PreparedSub {
+            id,
+            sub: sub.clone(),
+            stored,
+            canonical: canonical.as_str().to_owned(),
+        });
     }
 
     let mut tx = bb_db::begin(&env.pool).await?;
@@ -357,7 +399,8 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
         None => None,
     };
     let wctx = WriteCtx::load(&mut tx).await?;
-    let written = writer::write_records(&mut tx, &wctx, &name, Some(doc.id), doc_entity, &recs).await?;
+    let written =
+        writer::write_records(&mut tx, &wctx, &name, Some(doc.id), doc_entity, &recs).await?;
     let report = &written.report;
     summary.entities = report.entities;
     summary.edges = report.edges;
@@ -398,16 +441,39 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
         };
         let inserted = repo::source::insert_doc(&mut tx, &new).await?;
         if let Some(entity) = doc_entity {
-            repo::source::link_doc_entity(&mut tx, inserted.doc_id(), entity, connector.doc_relation() == DocRelation::About).await?;
+            repo::source::link_doc_entity(
+                &mut tx,
+                inserted.doc_id(),
+                entity,
+                connector.doc_relation() == DocRelation::About,
+            )
+            .await?;
         }
         if matches!(inserted, DocInsert::Inserted(_) | DocInsert::Reverted(_)) {
             new_sub_docs = true;
             summary.sub_docs += 1;
-            bb_db::queue::enqueue(&mut tx, &DocParse { v: 1, doc_id: inserted.doc_id() }, EnqueueOpts::priority(priority)).await?;
+            bb_db::queue::enqueue(
+                &mut tx,
+                &DocParse {
+                    v: 1,
+                    doc_id: inserted.doc_id(),
+                },
+                EnqueueOpts::priority(priority),
+            )
+            .await?;
         }
     }
 
-    summary.follow_ups = enqueue_follow_ups(&mut tx, ingest, &recs.follow, doc_entity, tier, priority, new_sub_docs).await?;
+    summary.follow_ups = enqueue_follow_ups(
+        &mut tx,
+        ingest,
+        &recs.follow,
+        doc_entity,
+        tier,
+        priority,
+        new_sub_docs,
+    )
+    .await?;
 
     // Stubs created for edge endpoints get one low-priority fetch each.
     for stub in &report.stubs {
@@ -417,15 +483,30 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
         if !ingest.registry.is_enabled(target) {
             continue;
         }
-        let r = FetchRef { kind: stub.kind, external_id: Some(stub.ext.external_id.clone()), url: None, hint: None };
-        enqueue_fetch(&mut tx, target, &r, Some(stub.entity_id), PRIORITY_STUB, None).await?;
+        let r = FetchRef {
+            kind: stub.kind,
+            external_id: Some(stub.ext.external_id.clone()),
+            url: None,
+            hint: None,
+        };
+        enqueue_fetch(
+            &mut tx,
+            target,
+            &r,
+            Some(stub.entity_id),
+            PRIORITY_STUB,
+            None,
+        )
+        .await?;
     }
 
     summary.leads = write_leads(&mut tx, &name, &recs.leads, doc_entity).await?;
 
     for w in &recs.weak {
         let subject = match &w.subject {
-            Some(ext) => repo::entity::find_by_external_id(&mut tx, &ext.source, &ext.external_id).await?,
+            Some(ext) => {
+                repo::entity::find_by_external_id(&mut tx, &ext.source, &ext.external_id).await?
+            }
             None => doc_entity,
         };
         if let Some(id) = subject {
@@ -435,7 +516,11 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
         }
     }
     if !recs.weak_names.is_empty() {
-        for id in match_entities(&mut tx, &recs.weak_names).await?.into_iter().flatten() {
+        for id in match_entities(&mut tx, &recs.weak_names)
+            .await?
+            .into_iter()
+            .flatten()
+        {
             if !wctx.entity_suppressed(id) {
                 repo::source::upsert_weak_label(&mut tx, id, &name, "named_in_list", 1.0).await?;
                 repo::source::link_doc_entity(&mut tx, doc.id, id, false).await?;
@@ -447,12 +532,24 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
         bb_db::queue::enqueue(&mut tx, &ErResolve::entity(*id), EnqueueOpts::default()).await?;
     }
     if has_text {
-        bb_db::queue::enqueue(&mut tx, &DocChunk { v: 1, doc_id: doc.id }, EnqueueOpts::priority(priority)).await?;
+        bb_db::queue::enqueue(
+            &mut tx,
+            &DocChunk {
+                v: 1,
+                doc_id: doc.id,
+            },
+            EnqueueOpts::priority(priority),
+        )
+        .await?;
     }
 
     if report.deferred_edges > 0 && p.pass == 0 {
         // The endpoint may arrive with a later document of the same crawl.
-        let retry = ParsePayload { doc_id: doc.id, pass: 1, force: true };
+        let retry = ParsePayload {
+            doc_id: doc.id,
+            pass: 1,
+            force: true,
+        };
         let job = NewJob {
             queue: queue::CPU.to_owned(),
             kind: kind::DOC_PARSE.to_owned(),
@@ -466,7 +563,12 @@ pub async fn run(ingest: &Arc<Ingest>, p: &ParsePayload, priority: i16) -> Resul
         bb_db::queue::enqueue_raw(&mut tx, job).await?;
     }
 
-    let status = if has_text || recs.record_count() > 0 || !recs.sub_docs.is_empty() || !recs.leads.is_empty() || !recs.follow.is_empty() {
+    let status = if has_text
+        || recs.record_count() > 0
+        || !recs.sub_docs.is_empty()
+        || !recs.leads.is_empty()
+        || !recs.follow.is_empty()
+    {
         "parsed"
     } else {
         "skipped"
@@ -502,7 +604,10 @@ mod tests {
 
     #[test]
     fn pdf_pages_become_blocks() {
-        let pages = vec![(1, "First  para\nstill first\n\nSecond".to_owned()), (2, "   ".to_owned())];
+        let pages = vec![
+            (1, "First  para\nstill first\n\nSecond".to_owned()),
+            (2, "   ".to_owned()),
+        ];
         let blocks = pdf_blocks(&pages);
         assert_eq!(blocks.len(), 3);
         assert_eq!(blocks[0].kind, BlockKind::Heading);

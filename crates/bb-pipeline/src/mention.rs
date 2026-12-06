@@ -67,7 +67,9 @@ pub struct Automaton {
 
 impl std::fmt::Debug for Automaton {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Automaton").field("patterns", &self.patterns.len()).finish()
+        f.debug_struct("Automaton")
+            .field("patterns", &self.patterns.len())
+            .finish()
     }
 }
 
@@ -107,17 +109,20 @@ impl Automaton {
                 ambiguous: ambiguous.contains(&r.id),
                 translit: r.kind == "transliteration",
             };
-            match index.get(r.alias_norm.as_str()) {
-                Some(i) => entries[*i].push(entry),
-                None => {
-                    index.insert(r.alias_norm.as_str(), patterns.len());
-                    patterns.push(r.alias_norm.clone());
-                    entries.push(vec![entry]);
-                }
+            if let Some(i) = index.get(r.alias_norm.as_str()) {
+                entries[*i].push(entry);
+            } else {
+                index.insert(r.alias_norm.as_str(), patterns.len());
+                patterns.push(r.alias_norm.clone());
+                entries.push(vec![entry]);
             }
         }
         let ac = build_ac(&patterns)?;
-        Ok(Self { ac, patterns, entries })
+        Ok(Self {
+            ac,
+            patterns,
+            entries,
+        })
     }
 
     /// Number of distinct patterns.
@@ -150,16 +155,26 @@ impl Automaton {
 }
 
 fn boundary_before(hay: &str, at: usize) -> bool {
-    hay[..at].chars().next_back().map_or(true, |c| !c.is_alphanumeric())
+    hay[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|c| !c.is_alphanumeric())
 }
 
 fn boundary_after(hay: &str, at: usize) -> bool {
-    hay[at..].chars().next().map_or(true, |c| !c.is_alphanumeric())
+    hay[at..]
+        .chars()
+        .next()
+        .is_none_or(|c| !c.is_alphanumeric())
 }
 
 /// Every occurrence of a pattern that starts and ends at a word boundary
 /// (`prefix(pattern)` lifts the end check), as `(start, end, pattern)`.
-fn find_spans(ac: &AhoCorasick, hay: &str, prefix: &dyn Fn(usize) -> bool) -> Vec<(usize, usize, usize)> {
+fn find_spans(
+    ac: &AhoCorasick,
+    hay: &str,
+    prefix: &dyn Fn(usize) -> bool,
+) -> Vec<(usize, usize, usize)> {
     let mut out: Vec<(usize, usize, usize)> = Vec::new();
     let Ok(iter) = ac.try_find_overlapping_iter(Input::new(hay)) else {
         return out;
@@ -228,9 +243,13 @@ impl Gazetteer {
     /// non-overlapping, leftmost-longest.
     fn matches<'a>(&'a self, hay: &str) -> Vec<(usize, usize, (&'a str, Vec<PatternEntry>))> {
         let mut grouped: HashMap<(usize, usize), (&'a str, Vec<PatternEntry>)> = HashMap::new();
-        for auto in std::iter::once(self.full.as_ref()).chain(self.delta.iter().map(|d| d.as_ref())) {
+        for auto in std::iter::once(self.full.as_ref())
+            .chain(self.delta.iter().map(std::convert::AsRef::as_ref))
+        {
             for (s, e, p) in find_spans(&auto.ac, hay, &|_| false) {
-                let slot = grouped.entry((s, e)).or_insert_with(|| (auto.patterns[p].as_str(), Vec::new()));
+                let slot = grouped
+                    .entry((s, e))
+                    .or_insert_with(|| (auto.patterns[p].as_str(), Vec::new()));
                 for entry in &auto.entries[p] {
                     if !slot.1.iter().any(|x| x.alias_id == entry.alias_id) {
                         slot.1.push(*entry);
@@ -294,7 +313,10 @@ pub struct LexiconMatcher {
 
 impl std::fmt::Debug for LexiconMatcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LexiconMatcher").field("terms", &self.flags.len()).field("version", &self.version).finish()
+        f.debug_struct("LexiconMatcher")
+            .field("terms", &self.flags.len())
+            .field("version", &self.version)
+            .finish()
     }
 }
 
@@ -309,20 +331,22 @@ impl LexiconMatcher {
             if t.term_norm.is_empty() {
                 continue;
             }
-            match index.get(t.term_norm.as_str()) {
-                Some(i) => {
-                    flags[*i].0 = flags[*i].0 && t.ambiguous;
-                    flags[*i].1 = flags[*i].1 || t.is_prefix;
-                }
-                None => {
-                    index.insert(t.term_norm.as_str(), patterns.len());
-                    patterns.push(t.term_norm.clone());
-                    flags.push((t.ambiguous, t.is_prefix));
-                }
+            if let Some(i) = index.get(t.term_norm.as_str()) {
+                flags[*i].0 = flags[*i].0 && t.ambiguous;
+                flags[*i].1 = flags[*i].1 || t.is_prefix;
+            } else {
+                index.insert(t.term_norm.as_str(), patterns.len());
+                patterns.push(t.term_norm.clone());
+                flags.push((t.ambiguous, t.is_prefix));
             }
         }
         let ac = build_ac(&patterns)?;
-        Ok(Self { ac, flags, norms: patterns.into_iter().collect(), version })
+        Ok(Self {
+            ac,
+            flags,
+            norms: patterns.into_iter().collect(),
+            version,
+        })
     }
 
     /// Whether a matching form is a lexicon term (rule R6).
@@ -436,7 +460,8 @@ fn case_ok(text: &str, start: usize, links: &[ChunkLink]) -> bool {
         None | Some('.' | '!' | '?' | '…' | ':') => true,
         Some(prev) => {
             let direct = text[..start].chars().next_back();
-            matches!(direct, Some('"' | '“' | '„' | '«' | '‘' | '\'' | '»')) && !prev.is_alphanumeric()
+            matches!(direct, Some('"' | '“' | '„' | '«' | '‘' | '\'' | '»'))
+                && !prev.is_alphanumeric()
         }
     }
 }
@@ -447,8 +472,15 @@ fn cue_near(form: &str, start: usize, end: usize) -> bool {
         let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
         !w.is_empty() && cues.contains(w)
     };
-    form[..start].split_whitespace().rev().take(CUE_WINDOW_TOKENS).any(is_cue)
-        || form[end..].split_whitespace().take(CUE_WINDOW_TOKENS).any(is_cue)
+    form[..start]
+        .split_whitespace()
+        .rev()
+        .take(CUE_WINDOW_TOKENS)
+        .any(is_cue)
+        || form[end..]
+            .split_whitespace()
+            .take(CUE_WINDOW_TOKENS)
+            .any(is_cue)
 }
 
 /// Pass 1: all alias matches and links to known sources in the chunks of a
@@ -459,7 +491,9 @@ pub fn collect(gaz: &Gazetteer, chunks: &[(&str, &[ChunkLink])], doc_url: &str) 
     for (ci, (text, chunk_links)) in chunks.iter().enumerate() {
         let form = match_form_with_offsets(text);
         for (s, e, (norm, entries)) in gaz.matches(&form.text) {
-            let Some((start, end)) = form.source_range(s, e) else { continue };
+            let Some((start, end)) = form.source_range(s, e) else {
+                continue;
+            };
             if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
                 continue;
             }
@@ -476,7 +510,12 @@ pub fn collect(gaz: &Gazetteer, chunks: &[(&str, &[ChunkLink])], doc_url: &str) 
         }
         for l in *chunk_links {
             if let Some(key) = links::classify(&l.href, Some(doc_url)) {
-                doc.link_hits.push(LinkHit { chunk: ci, start: l.start, end: l.end, key });
+                doc.link_hits.push(LinkHit {
+                    chunk: ci,
+                    start: l.start,
+                    end: l.end,
+                    key,
+                });
             }
         }
         doc.forms.push(form.text);
@@ -533,7 +572,11 @@ pub struct Mention {
 pub fn anchors(raw: &RawDoc, ctx: &DocContext) -> HashSet<Uuid> {
     let mut out: HashSet<Uuid> = HashSet::new();
     for l in &raw.link_hits {
-        if let Some(e) = ctx.link_entities.get(&l.key).and_then(|e| ctx.resolved.get(e)) {
+        if let Some(e) = ctx
+            .link_entities
+            .get(&l.key)
+            .and_then(|e| ctx.resolved.get(e))
+        {
             out.insert(*e);
         }
     }
@@ -548,8 +591,16 @@ pub fn anchors(raw: &RawDoc, ctx: &DocContext) -> HashSet<Uuid> {
 /// Every entity ID that appears as a candidate or link target (unresolved).
 #[must_use]
 pub fn candidate_entities(raw: &RawDoc, link_entities: &HashMap<LinkKey, Uuid>) -> Vec<Uuid> {
-    let mut set: HashSet<Uuid> = raw.matches.iter().flat_map(|m| m.entries.iter().map(|e| e.entity_id)).collect();
-    set.extend(raw.link_hits.iter().filter_map(|l| link_entities.get(&l.key).copied()));
+    let mut set: HashSet<Uuid> = raw
+        .matches
+        .iter()
+        .flat_map(|m| m.entries.iter().map(|e| e.entity_id))
+        .collect();
+    set.extend(
+        raw.link_hits
+            .iter()
+            .filter_map(|l| link_entities.get(&l.key).copied()),
+    );
     let mut v: Vec<Uuid> = set.into_iter().collect();
     v.sort_unstable();
     v
@@ -557,7 +608,8 @@ pub fn candidate_entities(raw: &RawDoc, link_entities: &HashMap<LinkKey, Uuid>) 
 
 fn title_in_forms(forms: &[String], title: &str) -> bool {
     forms.iter().any(|f| {
-        f.match_indices(title).any(|(i, m)| boundary_before(f, i) && boundary_after(f, i + m.len()))
+        f.match_indices(title)
+            .any(|(i, m)| boundary_before(f, i) && boundary_after(f, i + m.len()))
     })
 }
 
@@ -570,7 +622,9 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
     let mut title_hits: HashMap<Uuid, usize> = HashMap::new();
     let mut seen_titles: HashSet<(Uuid, &str)> = HashSet::new();
     for (band, title) in &ctx.release_titles {
-        if title.chars().count() < MIN_RELEASE_TITLE_CHARS || !seen_titles.insert((*band, title.as_str())) {
+        if title.chars().count() < MIN_RELEASE_TITLE_CHARS
+            || !seen_titles.insert((*band, title.as_str()))
+        {
             continue;
         }
         if title_in_forms(&raw.forms, title) {
@@ -578,14 +632,28 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
         }
     }
     let neighbour_count = |cand: Uuid| -> usize {
-        let graph = anchor_set.iter().filter(|a| **a != cand && ctx.neighbours.contains(&(cand, **a))).count();
+        let graph = anchor_set
+            .iter()
+            .filter(|a| **a != cand && ctx.neighbours.contains(&(cand, **a)))
+            .count();
         graph + title_hits.get(&cand).copied().unwrap_or(0)
     };
 
     let mut out: Vec<Mention> = Vec::new();
     for l in &raw.link_hits {
-        if let Some(e) = ctx.link_entities.get(&l.key).and_then(|e| ctx.resolved.get(e)) {
-            out.push(Mention { chunk: l.chunk, entity_id: *e, alias_id: None, start: l.start, end: l.end, confidence: CONF_LINK });
+        if let Some(e) = ctx
+            .link_entities
+            .get(&l.key)
+            .and_then(|e| ctx.resolved.get(e))
+        {
+            out.push(Mention {
+                chunk: l.chunk,
+                entity_id: *e,
+                alias_id: None,
+                start: l.start,
+                end: l.end,
+                confidence: CONF_LINK,
+            });
         }
     }
 
@@ -596,7 +664,9 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
             if !ctx.live_aliases.contains(&e.alias_id) {
                 continue;
             }
-            let Some(survivor) = ctx.resolved.get(&e.entity_id) else { continue };
+            let Some(survivor) = ctx.resolved.get(&e.entity_id) else {
+                continue;
+            };
             if !cands.iter().any(|(s, _)| s == survivor) {
                 cands.push((*survivor, *e));
             }
@@ -607,14 +677,27 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
 
         if cands.len() == 1 && !cands[0].1.ambiguous {
             let (entity, entry) = cands[0];
-            let mut confidence = if entry.translit { CONF_TRANSLIT } else { CONF_UNAMBIGUOUS };
+            let mut confidence = if entry.translit {
+                CONF_TRANSLIT
+            } else {
+                CONF_UNAMBIGUOUS
+            };
             if entry.translit && !ctx.about.is_empty() && !ctx.about.contains(&entity) {
-                let related = ctx.about.iter().any(|a| ctx.neighbours.contains(&(entity, *a)) || ctx.neighbours.contains(&(*a, entity)));
+                let related = ctx.about.iter().any(|a| {
+                    ctx.neighbours.contains(&(entity, *a)) || ctx.neighbours.contains(&(*a, entity))
+                });
                 if !related {
                     confidence = CONF_TRANSLIT_UNRELATED;
                 }
             }
-            out.push(Mention { chunk: m.chunk, entity_id: entity, alias_id: Some(entry.alias_id), start: m.start, end: m.end, confidence });
+            out.push(Mention {
+                chunk: m.chunk,
+                entity_id: entity,
+                alias_id: Some(entry.alias_id),
+                start: m.start,
+                end: m.end,
+                confidence,
+            });
             continue;
         }
 
@@ -623,7 +706,8 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
             continue;
         }
         // R6: number codes and lexicon terms are accepted by R1–R3 only.
-        let homonym = m.norm.chars().all(|c| !c.is_alphabetic()) || lexicon.is_some_and(|l| l.is_term(&m.norm));
+        let homonym = m.norm.chars().all(|c| !c.is_alphabetic())
+            || lexicon.is_some_and(|l| l.is_term(&m.norm));
         let mut passed: Vec<(f32, usize, Uuid, PatternEntry)> = Vec::new();
         for (entity, entry) in &cands {
             let n = neighbour_count(*entity);
@@ -656,18 +740,31 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
             }
         };
         if let Some((confidence, _, entity, entry)) = winner {
-            out.push(Mention { chunk: m.chunk, entity_id: entity, alias_id: Some(entry.alias_id), start: m.start, end: m.end, confidence });
+            out.push(Mention {
+                chunk: m.chunk,
+                entity_id: entity,
+                alias_id: Some(entry.alias_id),
+                start: m.start,
+                end: m.end,
+                confidence,
+            });
         }
     }
 
     // One row per (chunk, entity, start): the most confident wins, keeping an alias ID when there is one.
     out.sort_by(|a, b| {
-        (a.chunk, a.entity_id, a.start).cmp(&(b.chunk, b.entity_id, b.start)).then(b.confidence.total_cmp(&a.confidence))
+        (a.chunk, a.entity_id, a.start)
+            .cmp(&(b.chunk, b.entity_id, b.start))
+            .then(b.confidence.total_cmp(&a.confidence))
     });
     let mut deduped: Vec<Mention> = Vec::with_capacity(out.len());
     for m in out {
         match deduped.last_mut() {
-            Some(last) if last.chunk == m.chunk && last.entity_id == m.entity_id && last.start == m.start => {
+            Some(last)
+                if last.chunk == m.chunk
+                    && last.entity_id == m.entity_id
+                    && last.start == m.start =>
+            {
                 if last.alias_id.is_none() {
                     last.alias_id = m.alias_id;
                 }
@@ -682,7 +779,9 @@ pub fn score(raw: &RawDoc, ctx: &DocContext, lexicon: Option<&LexiconMatcher>) -
         if m.confidence < ctx.min_store_confidence {
             continue;
         }
-        let same = result.last().is_some_and(|p| p.chunk == m.chunk && p.entity_id == m.entity_id);
+        let same = result
+            .last()
+            .is_some_and(|p| p.chunk == m.chunk && p.entity_id == m.entity_id);
         run = if same { run + 1 } else { 1 };
         if run <= MAX_MENTIONS_PER_ENTITY_PER_CHUNK {
             result.push(m);
@@ -748,7 +847,10 @@ mod tests {
         let r = rows();
         let amb = compute_ambiguity(&r, data::common_words());
         assert!(amb.contains(&Uuid::from_u128(2)), "dictionary word");
-        assert!(amb.contains(&Uuid::from_u128(5)) && amb.contains(&Uuid::from_u128(6)), "collision");
+        assert!(
+            amb.contains(&Uuid::from_u128(5)) && amb.contains(&Uuid::from_u128(6)),
+            "collision"
+        );
         assert!(!amb.contains(&Uuid::from_u128(1)));
         assert!(!amb.contains(&Uuid::from_u128(3)));
         assert!(!include_alias("88"));
@@ -760,13 +862,16 @@ mod tests {
     fn unambiguous_match_with_offsets() {
         let r = rows();
         let g = gazetteer(&r);
-        let text = "Fenriz of Darkthrone said so. Nokturnal Mortum were there, darkthrones were not.";
+        let text =
+            "Fenriz of Darkthrone said so. Nokturnal Mortum were there, darkthrones were not.";
         let raw = collect(&g, &[(text, NO_LINKS)], "https://example.org/a");
         let ms = score(&raw, &ctx(&r), None);
         assert_eq!(ms.len(), 2);
         assert_eq!(&text[ms[0].start..ms[0].end], "Darkthrone");
         assert!((ms[0].confidence - CONF_UNAMBIGUOUS).abs() < 1e-6);
-        assert!(ms.iter().any(|m| &text[m.start..m.end] == "Nokturnal Mortum"));
+        assert!(ms
+            .iter()
+            .any(|m| &text[m.start..m.end] == "Nokturnal Mortum"));
     }
 
     #[test]
@@ -775,10 +880,18 @@ mod tests {
         let g = gazetteer(&r);
         let c = ctx(&r);
         // Lower case mid-sentence: never the band.
-        let raw = collect(&g, &[("The death of the singer was sudden.", NO_LINKS)], "https://example.org/a");
+        let raw = collect(
+            &g,
+            &[("The death of the singer was sudden.", NO_LINKS)],
+            "https://example.org/a",
+        );
         assert!(score(&raw, &c, None).is_empty());
         // Capitalised but no context: dropped.
-        let raw = collect(&g, &[("We spoke about Death and taxes.", NO_LINKS)], "https://example.org/a");
+        let raw = collect(
+            &g,
+            &[("We spoke about Death and taxes.", NO_LINKS)],
+            "https://example.org/a",
+        );
         assert!(score(&raw, &c, None).is_empty());
         // R1: the page is about the band.
         let mut about = c.clone();
@@ -787,14 +900,26 @@ mod tests {
         assert_eq!(ms.len(), 1);
         assert!((ms[0].confidence - CONF_ANCHORED).abs() < 1e-6);
         // R3: one neighbour mentioned unambiguously.
-        let raw = collect(&g, &[("Darkthrone toured with Death in 1993.", NO_LINKS)], "https://example.org/a");
+        let raw = collect(
+            &g,
+            &[("Darkthrone toured with Death in 1993.", NO_LINKS)],
+            "https://example.org/a",
+        );
         let mut near = c.clone();
-        near.neighbours.insert((Uuid::from_u128(20), Uuid::from_u128(10)));
+        near.neighbours
+            .insert((Uuid::from_u128(20), Uuid::from_u128(10)));
         let ms = score(&raw, &near, None);
-        let death = ms.iter().find(|m| m.entity_id == Uuid::from_u128(20)).unwrap_or_else(|| panic!("no mention"));
+        let death = ms
+            .iter()
+            .find(|m| m.entity_id == Uuid::from_u128(20))
+            .unwrap_or_else(|| panic!("no mention"));
         assert!((death.confidence - CONF_ONE_NEIGHBOUR).abs() < 1e-6);
         // R4: music cue on a music source.
-        let raw = collect(&g, &[("The band Death released an album.", NO_LINKS)], "https://example.org/a");
+        let raw = collect(
+            &g,
+            &[("The band Death released an album.", NO_LINKS)],
+            "https://example.org/a",
+        );
         let mut music = c.clone();
         music.music_source = true;
         let ms = score(&raw, &music, None);
@@ -808,12 +933,19 @@ mod tests {
         let r = rows();
         let g = gazetteer(&r);
         let c = ctx(&r);
-        let raw = collect(&g, &[("Band X played with Darkthrone.", NO_LINKS)], "https://example.org/a");
+        let raw = collect(
+            &g,
+            &[("Band X played with Darkthrone.", NO_LINKS)],
+            "https://example.org/a",
+        );
         // Nothing separates the two: no mention of either.
-        assert!(score(&raw, &c, None).iter().all(|m| m.entity_id == Uuid::from_u128(10)));
+        assert!(score(&raw, &c, None)
+            .iter()
+            .all(|m| m.entity_id == Uuid::from_u128(10)));
         // A neighbour separates them.
         let mut near = c.clone();
-        near.neighbours.insert((Uuid::from_u128(51), Uuid::from_u128(10)));
+        near.neighbours
+            .insert((Uuid::from_u128(51), Uuid::from_u128(10)));
         let ms = score(&raw, &near, None);
         assert!(ms.iter().any(|m| m.entity_id == Uuid::from_u128(51)));
         assert!(!ms.iter().any(|m| m.entity_id == Uuid::from_u128(50)));
@@ -825,19 +957,35 @@ mod tests {
         let g = gazetteer(&r);
         let mut c = ctx(&r);
         let text = "See Death and Temnozor.";
-        let links = vec![ChunkLink { start: 4, end: 9, href: "https://www.metal-archives.com/bands/Death/141".to_owned() }];
+        let links = vec![ChunkLink {
+            start: 4,
+            end: 9,
+            href: "https://www.metal-archives.com/bands/Death/141".to_owned(),
+        }];
         let raw = collect(&g, &[(text, links.as_slice())], "https://example.org/a");
-        c.link_entities.insert(LinkKey::External("ma".to_owned(), "141".to_owned()), Uuid::from_u128(20));
+        c.link_entities.insert(
+            LinkKey::External("ma".to_owned(), "141".to_owned()),
+            Uuid::from_u128(20),
+        );
         let ms = score(&raw, &c, None);
-        let death = ms.iter().find(|m| m.entity_id == Uuid::from_u128(20)).unwrap_or_else(|| panic!("no link mention"));
+        let death = ms
+            .iter()
+            .find(|m| m.entity_id == Uuid::from_u128(20))
+            .unwrap_or_else(|| panic!("no link mention"));
         assert!((death.confidence - CONF_LINK).abs() < 1e-6);
         assert_eq!(death.alias_id, Some(Uuid::from_u128(2)));
-        let t = ms.iter().find(|m| m.entity_id == Uuid::from_u128(40)).unwrap_or_else(|| panic!("no translit mention"));
+        let t = ms
+            .iter()
+            .find(|m| m.entity_id == Uuid::from_u128(40))
+            .unwrap_or_else(|| panic!("no translit mention"));
         assert!((t.confidence - CONF_TRANSLIT).abs() < 1e-6);
         // On a page about an unrelated entity the transliteration is weaker.
         c.about.insert(Uuid::from_u128(30));
         let ms = score(&raw, &c, None);
-        let t = ms.iter().find(|m| m.entity_id == Uuid::from_u128(40)).unwrap_or_else(|| panic!("no translit mention"));
+        let t = ms
+            .iter()
+            .find(|m| m.entity_id == Uuid::from_u128(40))
+            .unwrap_or_else(|| panic!("no translit mention"));
         assert!((t.confidence - CONF_TRANSLIT_UNRELATED).abs() < 1e-6);
     }
 
@@ -851,9 +999,16 @@ mod tests {
             weight: 0.5,
             ambiguous,
             is_prefix,
-            };
-        let lx = LexiconMatcher::build(&[term("alpha code", false, false), term("88", true, false), term("stem", false, true)], 3)
-            .unwrap_or_else(|e| panic!("{e}"));
+        };
+        let lx = LexiconMatcher::build(
+            &[
+                term("alpha code", false, false),
+                term("88", true, false),
+                term("stem", false, true),
+            ],
+            3,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(lx.count("an alpha code and 88 and 1988"), (1, 1));
         assert_eq!(lx.count("stemming stems but not system"), (2, 0));
         assert_eq!(lx.count("only 88 here"), (0, 1));

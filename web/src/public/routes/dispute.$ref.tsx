@@ -39,7 +39,13 @@ function LookupForm({ initial }: { initial: string }): ReactElement {
   };
   return (
     <form noValidate onSubmit={onSubmit}>
-      <Field id="dispute-ref" label={t("disputeStatus.refLabel")} hint={t("disputeStatus.refHint")} error={error} required>
+      <Field
+        id="dispute-ref"
+        label={t("disputeStatus.refLabel")}
+        hint={t("disputeStatus.refHint")}
+        error={error}
+        required
+      >
         {(control) => (
           <input
             {...control}
@@ -103,8 +109,7 @@ export function DisputeStatusPage(): ReactElement {
     canonicalPath: null,
   });
 
-  const notFound =
-    ref === null || (query.error instanceof ProblemError && query.error.isNotFound);
+  const notFound = ref === null || (query.error instanceof ProblemError && query.error.isNotFound);
   const statusKey = status ? STATUS_KEYS[status.status] : undefined;
 
   return (

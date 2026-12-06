@@ -132,17 +132,25 @@ pub enum JobOutcome {
 impl JobOutcome {
     /// Retry with the default backoff.
     pub fn retry(reason: impl Into<String>) -> Self {
-        Self::Retry { after: None, reason: reason.into() }
+        Self::Retry {
+            after: None,
+            reason: reason.into(),
+        }
     }
 
     /// Retry after a fixed delay.
     pub fn retry_after(after: Duration, reason: impl Into<String>) -> Self {
-        Self::Retry { after: Some(after), reason: reason.into() }
+        Self::Retry {
+            after: Some(after),
+            reason: reason.into(),
+        }
     }
 
     /// Give up.
     pub fn dead(reason: impl Into<String>) -> Self {
-        Self::Dead { reason: reason.into() }
+        Self::Dead {
+            reason: reason.into(),
+        }
     }
 
     /// Maps a library error to an outcome: retryable errors retry (honouring
@@ -150,7 +158,9 @@ impl JobOutcome {
     #[must_use]
     pub fn from_error(e: &Error) -> Self {
         match e {
-            Error::RateLimited { retry_after_secs, .. } => Self::Retry {
+            Error::RateLimited {
+                retry_after_secs, ..
+            } => Self::Retry {
                 after: retry_after_secs.map(Duration::from_secs),
                 reason: e.to_string(),
             },
@@ -305,7 +315,12 @@ impl JobPayload for CrawlFetch {
     const DEFAULT_PRIORITY: i16 = priority::SCHEDULED;
 
     fn dedup_key(&self) -> Option<String> {
-        Some(format!("{}:{}:{}", Self::KIND, self.connector, self.fetch_ref.key()))
+        Some(format!(
+            "{}:{}:{}",
+            Self::KIND,
+            self.connector,
+            self.fetch_ref.key()
+        ))
     }
 }
 
@@ -362,7 +377,11 @@ impl ErResolve {
     /// Resolve one entity.
     #[must_use]
     pub fn entity(entity_id: EntityId) -> Self {
-        Self { v: 1, entity_id: Some(entity_id), batch: None }
+        Self {
+            v: 1,
+            entity_id: Some(entity_id),
+            batch: None,
+        }
     }
 
     /// Resolve an import batch.
@@ -371,7 +390,11 @@ impl ErResolve {
         Self {
             v: 1,
             entity_id: None,
-            batch: Some(ErBatch { connector: connector.into(), import_id: import_id.into(), checkpoint: None }),
+            batch: Some(ErBatch {
+                connector: connector.into(),
+                import_id: import_id.into(),
+                checkpoint: None,
+            }),
         }
     }
 }
@@ -384,7 +407,12 @@ impl JobPayload for ErResolve {
     fn dedup_key(&self) -> Option<String> {
         match (&self.entity_id, &self.batch) {
             (Some(id), _) => Some(format!("{}:{id}", Self::KIND)),
-            (None, Some(b)) => Some(format!("{}:batch:{}:{}", Self::KIND, b.connector, b.import_id)),
+            (None, Some(b)) => Some(format!(
+                "{}:batch:{}:{}",
+                Self::KIND,
+                b.connector,
+                b.import_id
+            )),
             (None, None) => None,
         }
     }
@@ -449,7 +477,11 @@ impl JobPayload for ChunkEmbed {
             EmbedTarget::Current => "",
             EmbedTarget::Next => ":next",
         };
-        Some(format!("{}:{first}:{}{suffix}", Self::KIND, self.chunk_ids.len()))
+        Some(format!(
+            "{}:{first}:{}{suffix}",
+            Self::KIND,
+            self.chunk_ids.len()
+        ))
     }
 }
 
@@ -506,7 +538,12 @@ impl AnalysisRun {
     /// A run for `entity_id`.
     #[must_use]
     pub fn new(entity_id: EntityId, trigger: AnalysisTrigger) -> Self {
-        Self { v: 1, entity_id, trigger, run_id: None }
+        Self {
+            v: 1,
+            entity_id,
+            trigger,
+            run_id: None,
+        }
     }
 }
 
@@ -541,7 +578,12 @@ impl AssessmentScore {
     /// A re-score of `entity_id`.
     #[must_use]
     pub fn new(entity_id: EntityId) -> Self {
-        Self { v: 1, entity_id, run_id: None, reason: None }
+        Self {
+            v: 1,
+            entity_id,
+            run_id: None,
+            reason: None,
+        }
     }
 }
 
@@ -615,7 +657,11 @@ impl JobPayload for TeacherLabel {
 
     fn dedup_key(&self) -> Option<String> {
         let first = self.train_label_ids.first()?;
-        Some(format!("{}:{first}:{}", Self::KIND, self.train_label_ids.len()))
+        Some(format!(
+            "{}:{first}:{}",
+            Self::KIND,
+            self.train_label_ids.len()
+        ))
     }
 }
 
@@ -703,7 +749,10 @@ impl MaintPayload {
     /// An empty payload.
     #[must_use]
     pub fn empty() -> Self {
-        Self { v: 1, args: serde_json::Map::new() }
+        Self {
+            v: 1,
+            args: serde_json::Map::new(),
+        }
     }
 
     /// A string argument.
@@ -755,10 +804,18 @@ mod tests {
     fn dedup_keys() {
         let e = EntityId::new();
         assert_eq!(
-            AnalysisRun::new(e, AnalysisTrigger::NewEvidence).dedup_key().unwrap(),
+            AnalysisRun::new(e, AnalysisTrigger::NewEvidence)
+                .dedup_key()
+                .unwrap(),
             format!("analysis.run:{e}")
         );
-        assert!(ErResolve { v: 1, entity_id: None, batch: None }.dedup_key().is_none());
+        assert!(ErResolve {
+            v: 1,
+            entity_id: None,
+            batch: None
+        }
+        .dedup_key()
+        .is_none());
     }
 
     #[test]
@@ -766,7 +823,12 @@ mod tests {
         let p = CrawlFetch {
             v: 1,
             connector: "musicbrainz".into(),
-            fetch_ref: FetchRef { kind: EntityKind::Band, external_id: Some("abc".into()), url: None, hint: None },
+            fetch_ref: FetchRef {
+                kind: EntityKind::Band,
+                external_id: Some("abc".into()),
+                url: None,
+                hint: None,
+            },
             entity_id: None,
         };
         let json = serde_json::to_value(&p).unwrap();

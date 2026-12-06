@@ -2,8 +2,8 @@
 
 use anyhow::Context as _;
 use bb_core::enums::EntityKind;
-use bb_core::jobs::AnalysisTrigger;
 use bb_core::ids::{AssessmentId, EntityId};
+use bb_core::jobs::AnalysisTrigger;
 use bb_core::jobs::{priority, AnalysisRun, AssessmentScore};
 use bb_db::queue::EnqueueOpts;
 use bb_db::repo::{assessment, entity, settings};
@@ -65,7 +65,13 @@ async fn find_band(env: &Env, band: &str) -> anyhow::Result<EntityId> {
     if let Ok(id) = band.parse::<uuid::Uuid>() {
         return Ok(entity::resolve(&mut conn, EntityId(id)).await?);
     }
-    let found = entity::find_by_name_norm(&mut conn, Some(EntityKind::Band), &bb_core::text::match_form(band), 5).await?;
+    let found = entity::find_by_name_norm(
+        &mut conn,
+        Some(EntityKind::Band),
+        &bb_core::text::match_form(band),
+        5,
+    )
+    .await?;
     match found.as_slice() {
         [one] => Ok(one.id),
         [] => anyhow::bail!("no band named {band:?}; pass its entity ID"),
@@ -90,7 +96,9 @@ pub async fn run_analyze(args: AnalyzeArgs, ctx: &Ctx) -> anyhow::Result<()> {
             EnqueueOpts::priority(priority::STAFF),
         )
         .await?;
-        return print_json(&json!({ "entity_id": entity_id, "job_id": job, "already_queued": job.is_none() }));
+        return print_json(
+            &json!({ "entity_id": entity_id, "job_id": job, "already_queued": job.is_none() }),
+        );
     }
     // In-process: uses the fake chain in dev/eval; in a live profile the CLI
     // has no chain models loaded, so queue the run for the worker instead.
@@ -119,11 +127,21 @@ pub async fn run_rescore(args: RescoreArgs, ctx: &Ctx) -> anyhow::Result<()> {
     for id in &ids {
         let mut job = AssessmentScore::new(EntityId(*id));
         job.reason = Some("version_change".to_owned());
-        if bb_db::queue::enqueue(&mut conn, &job, EnqueueOpts::priority(priority::VERSION_CHANGE)).await?.is_some() {
+        if bb_db::queue::enqueue(
+            &mut conn,
+            &job,
+            EnqueueOpts::priority(priority::VERSION_CHANGE),
+        )
+        .await?
+        .is_some()
+        {
             queued += 1;
         }
     }
-    println!("{queued} re-score job(s) queued for {} assessed entities", ids.len());
+    println!(
+        "{queued} re-score job(s) queued for {} assessed entities",
+        ids.len()
+    );
     Ok(())
 }
 
@@ -137,7 +155,9 @@ pub async fn run_explain(id: uuid::Uuid, ctx: &Ctx) -> anyhow::Result<()> {
         // Accept an entity ID too: explain its published assessment.
         None => assessment::published_for(&mut conn, EntityId(id))
             .await?
-            .with_context(|| format!("{id} is neither an assessment nor an entity with a published assessment"))?,
+            .with_context(|| {
+                format!("{id} is neither an assessment nor an entity with a published assessment")
+            })?,
     };
     print_json(&json!({
         "id": a.id, "entity_id": a.entity_id, "tier": a.tier.value(), "status": a.status.as_str(),
@@ -147,14 +167,35 @@ pub async fn run_explain(id: uuid::Uuid, ctx: &Ctx) -> anyhow::Result<()> {
 
 /// Runs an `assessments` command.
 pub async fn run_assessments(cmd: AssessmentsCmd, ctx: &Ctx) -> anyhow::Result<()> {
-    const REASONS: &[&str] = &["wrong_subject", "quote_invalid", "legal", "safety", "privacy", "tamper", "system_fault"];
+    const REASONS: &[&str] = &[
+        "wrong_subject",
+        "quote_invalid",
+        "legal",
+        "safety",
+        "privacy",
+        "tamper",
+        "system_fault",
+    ];
     let env = ctx.env().await?;
     let mut conn = bb_db::acquire(&env.pool).await?;
     match cmd {
-        AssessmentsCmd::Withdraw { entity, pipeline_version, reason, note } => {
-            anyhow::ensure!(REASONS.contains(&reason.as_str()), "--reason must be one of {}", REASONS.join(", "));
+        AssessmentsCmd::Withdraw {
+            entity,
+            pipeline_version,
+            reason,
+            note,
+        } => {
+            anyhow::ensure!(
+                REASONS.contains(&reason.as_str()),
+                "--reason must be one of {}",
+                REASONS.join(", ")
+            );
             let ids: Vec<AssessmentId> = match (entity, pipeline_version) {
-                (Some(e), _) => assessment::published_for(&mut conn, EntityId(e)).await?.map(|a| a.id).into_iter().collect(),
+                (Some(e), _) => assessment::published_for(&mut conn, EntityId(e))
+                    .await?
+                    .map(|a| a.id)
+                    .into_iter()
+                    .collect(),
                 (None, Some(v)) => settings::published_with_pipeline_version(&mut conn, &v)
                     .await?
                     .into_iter()

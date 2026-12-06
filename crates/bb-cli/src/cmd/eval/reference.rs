@@ -20,6 +20,7 @@ pub const ID_SOURCES: [&str; 4] = ["mb", "ma", "discogs", "wikidata"];
 
 /// One band-level reference item.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // every field of the file format is kept
 pub struct Band {
     /// Stable reference ID (`b-<source>-<external id>`).
     pub ref_id: String,
@@ -72,6 +73,7 @@ pub struct ClaimItem {
 
 /// One entity-resolution pair.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_field_names)] // field names follow the file format
 pub struct Pair {
     /// Pair ID.
     pub pair_id: String,
@@ -83,6 +85,7 @@ pub struct Pair {
 
 /// A loaded snapshot.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // `dir` is for the commands that are not written yet
 pub struct Snapshot {
     /// Its directory.
     pub dir: PathBuf,
@@ -101,11 +104,16 @@ pub struct Snapshot {
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {
-    row.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
+    row.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 fn offset(row: &Value, key: &str) -> Option<usize> {
-    row.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())
+    row.get(key)
+        .and_then(Value::as_u64)
+        .and_then(|n| usize::try_from(n).ok())
 }
 
 fn external(row: &Value, key: &str) -> Option<(String, String)> {
@@ -118,7 +126,11 @@ fn external(row: &Value, key: &str) -> Option<(String, String)> {
     Some((side.get("source")?.as_str()?.to_owned(), id))
 }
 
-fn parse_band(row: &Value, where_: &str, group_split: &BTreeMap<String, String>) -> anyhow::Result<Band> {
+fn parse_band(
+    row: &Value,
+    where_: &str,
+    group_split: &BTreeMap<String, String>,
+) -> anyhow::Result<Band> {
     let ref_id = text(row, "ref_id").with_context(|| format!("{where_}: missing ref_id"))?;
     let mut ids: Vec<(String, String)> = Vec::new();
     if let Some(map) = row.get("ids").and_then(Value::as_object) {
@@ -140,26 +152,40 @@ fn parse_band(row: &Value, where_: &str, group_split: &BTreeMap<String, String>)
             }
         }
     }
-    anyhow::ensure!(!ids.is_empty(), "{where_}: band {ref_id} has no external ID");
-    let split = text(row, "split").or_else(|| text(row, "group").and_then(|g| group_split.get(&g).cloned()));
+    anyhow::ensure!(
+        !ids.is_empty(),
+        "{where_}: band {ref_id} has no external ID"
+    );
+    let split = text(row, "split")
+        .or_else(|| text(row, "group").and_then(|g| group_split.get(&g).cloned()));
     Ok(Band {
         ref_id,
         ids,
         name: text(row, "name").unwrap_or_default(),
         country: text(row, "country"),
         begin_year: row.get("begin_year").and_then(Value::as_i64),
-        tier: row.get("tier").and_then(Value::as_i64).filter(|t| (0..=4).contains(t)),
+        tier: row
+            .get("tier")
+            .and_then(Value::as_i64)
+            .filter(|t| (0..=4).contains(t)),
         split,
         live: row.get("superseded_by").is_none_or(Value::is_null),
-        inconsistent: row.get("inconsistent").and_then(Value::as_bool).unwrap_or(false),
+        inconsistent: row
+            .get("inconsistent")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 
 fn parse_claim(row: &Value, where_: &str) -> anyhow::Result<ClaimItem> {
-    let ref_claim_id = text(row, "ref_claim_id").with_context(|| format!("{where_}: missing ref_claim_id"))?;
+    let ref_claim_id =
+        text(row, "ref_claim_id").with_context(|| format!("{where_}: missing ref_claim_id"))?;
     let ref_id = text(row, "ref_id").with_context(|| format!("{where_}: missing ref_id"))?;
-    let chunk_key = text(row, "chunk_key").with_context(|| format!("{where_}: missing chunk_key"))?;
-    let (Some(quote_start), Some(quote_end)) = (offset(row, "quote_start"), offset(row, "quote_end")) else {
+    let chunk_key =
+        text(row, "chunk_key").with_context(|| format!("{where_}: missing chunk_key"))?;
+    let (Some(quote_start), Some(quote_end)) =
+        (offset(row, "quote_start"), offset(row, "quote_end"))
+    else {
         anyhow::bail!("{where_}: missing quote offsets");
     };
     anyhow::ensure!(quote_end > quote_start, "{where_}: invalid quote offsets");
@@ -188,9 +214,22 @@ pub fn split_chunk_key(chunk_key: &str) -> Option<(&str, i32)> {
 impl Snapshot {
     /// Loads a snapshot from a directory, or from `eval/reference/<name>`.
     pub fn load(reference: &Path) -> anyhow::Result<Self> {
-        let dir = if reference.is_dir() { reference.to_path_buf() } else { eval_root().join("reference").join(reference) };
-        anyhow::ensure!(dir.is_dir(), "reference snapshot not found: {} (also tried {})", reference.display(), dir.display());
-        let manifest = if dir.join("manifest.json").is_file() { read_json(&dir.join("manifest.json"))? } else { Value::Object(serde_json::Map::new()) };
+        let dir = if reference.is_dir() {
+            reference.to_path_buf()
+        } else {
+            eval_root().join("reference").join(reference)
+        };
+        anyhow::ensure!(
+            dir.is_dir(),
+            "reference snapshot not found: {} (also tried {})",
+            reference.display(),
+            dir.display()
+        );
+        let manifest = if dir.join("manifest.json").is_file() {
+            read_json(&dir.join("manifest.json"))?
+        } else {
+            Value::Object(serde_json::Map::new())
+        };
         let splits = read_json(&dir.join("splits.json"))?;
         let mut group_split: BTreeMap<String, String> = BTreeMap::new();
         if let Some(groups) = splits.get("groups").and_then(Value::as_object) {
@@ -203,18 +242,26 @@ impl Snapshot {
         let bands_path = dir.join("bands.jsonl");
         let mut bands = Vec::new();
         for (i, row) in read_jsonl(&bands_path)?.iter().enumerate() {
-            bands.push(parse_band(row, &format!("{}:{}", bands_path.display(), i + 1), &group_split)?);
+            bands.push(parse_band(
+                row,
+                &format!("{}:{}", bands_path.display(), i + 1),
+                &group_split,
+            )?);
         }
         let claims_path = dir.join("claims.jsonl");
         let mut claims = Vec::new();
         for (i, row) in read_jsonl_optional(&claims_path)?.iter().enumerate() {
-            claims.push(parse_claim(row, &format!("{}:{}", claims_path.display(), i + 1))?);
+            claims.push(parse_claim(
+                row,
+                &format!("{}:{}", claims_path.display(), i + 1),
+            )?);
         }
         let pairs_path = dir.join("er_pairs.jsonl");
         let mut pairs = Vec::new();
         for (i, row) in read_jsonl_optional(&pairs_path)?.iter().enumerate() {
             let where_ = format!("{}:{}", pairs_path.display(), i + 1);
-            let pair_id = text(row, "pair_id").with_context(|| format!("{where_}: missing pair_id"))?;
+            let pair_id =
+                text(row, "pair_id").with_context(|| format!("{where_}: missing pair_id"))?;
             let (Some(a), Some(b)) = (external(row, "a"), external(row, "b")) else {
                 anyhow::bail!("{where_}: a and b need source and id");
             };
@@ -224,7 +271,15 @@ impl Snapshot {
             .or_else(|| text(&splits, "snapshot"))
             .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "unknown".to_owned());
-        Ok(Self { dir, name, bands, claims, pairs, splits, manifest })
+        Ok(Self {
+            dir,
+            name,
+            bands,
+            claims,
+            pairs,
+            splits,
+            manifest,
+        })
     }
 
     /// The gated bands (live, not inconsistent) a run on `split` covers, in
@@ -244,12 +299,18 @@ impl Snapshot {
                 gated.filter(|b| ci.contains(b.ref_id.as_str())).collect()
             }
             other => {
-                let wanted: BTreeSet<&str> = other.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let wanted: BTreeSet<&str> = other
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 for s in &wanted {
                     anyhow::ensure!(matches!(*s, "train" | "val" | "test"), "unknown split: {s}");
                 }
                 anyhow::ensure!(!wanted.is_empty(), "no split given");
-                gated.filter(|b| b.split.as_deref().is_some_and(|s| wanted.contains(s))).collect()
+                gated
+                    .filter(|b| b.split.as_deref().is_some_and(|s| wanted.contains(s)))
+                    .collect()
             }
         };
         out.sort_by(|a, b| a.ref_id.cmp(&b.ref_id));
@@ -261,7 +322,11 @@ impl Snapshot {
     pub fn test_counts(&self) -> (i64, i64) {
         let mut serious = 0i64;
         let mut other = 0i64;
-        for b in self.bands.iter().filter(|b| b.live && !b.inconsistent && b.split.as_deref() == Some("test")) {
+        for b in self
+            .bands
+            .iter()
+            .filter(|b| b.live && !b.inconsistent && b.split.as_deref() == Some("test"))
+        {
             match b.tier {
                 Some(3 | 4) => serious += 1,
                 Some(_) => other += 1,
@@ -273,7 +338,9 @@ impl Snapshot {
 
     /// The live claim items of one band.
     pub fn claims_of<'a>(&'a self, ref_id: &'a str) -> impl Iterator<Item = &'a ClaimItem> + 'a {
-        self.claims.iter().filter(move |c| c.live && c.ref_id == ref_id)
+        self.claims
+            .iter()
+            .filter(move |c| c.live && c.ref_id == ref_id)
     }
 
     /// The seed recorded in `splits.json`.
@@ -283,7 +350,11 @@ impl Snapshot {
 }
 
 /// The entity an external ID belongs to (the survivor of merges).
-pub async fn resolve_external(conn: &mut Conn, source: &str, id: &str) -> anyhow::Result<Option<EntityId>> {
+pub async fn resolve_external(
+    conn: &mut Conn,
+    source: &str,
+    id: &str,
+) -> anyhow::Result<Option<EntityId>> {
     Ok(entity::find_by_external_id(conn, source, id).await?)
 }
 

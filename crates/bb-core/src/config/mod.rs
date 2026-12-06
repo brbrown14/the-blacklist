@@ -189,7 +189,12 @@ impl Config {
 
     /// Loads from explicit locations. `use_env = false` ignores `BB_…`
     /// variables (tests).
-    pub fn load_from(dir: &Path, profile: Profile, secrets_file: Option<&Path>, use_env: bool) -> Result<Self> {
+    pub fn load_from(
+        dir: &Path,
+        profile: Profile,
+        secrets_file: Option<&Path>,
+        use_env: bool,
+    ) -> Result<Self> {
         let mut fig = Figment::new()
             .merge(Toml::file(dir.join("default.toml")))
             .merge(Toml::file(dir.join(format!("{}.toml", profile.as_str()))));
@@ -202,7 +207,10 @@ impl Config {
         }
         if let Some(path) = secrets_file {
             if !path.exists() {
-                return Err(Error::Invalid(format!("secrets file not found: {}", path.display())));
+                return Err(Error::Invalid(format!(
+                    "secrets file not found: {}",
+                    path.display()
+                )));
             }
             fig = fig.merge(Yaml::file(path));
         }
@@ -238,7 +246,10 @@ impl Config {
         if problems.is_empty() {
             Ok(())
         } else {
-            Err(Error::Invalid(format!("config validation failed:\n  - {}", problems.join("\n  - "))))
+            Err(Error::Invalid(format!(
+                "config validation failed:\n  - {}",
+                problems.join("\n  - ")
+            )))
         }
     }
 
@@ -255,7 +266,10 @@ impl Config {
         if problems.is_empty() {
             Ok(())
         } else {
-            Err(Error::Invalid(format!("config validation failed (api):\n  - {}", problems.join("\n  - "))))
+            Err(Error::Invalid(format!(
+                "config validation failed (api):\n  - {}",
+                problems.join("\n  - ")
+            )))
         }
     }
 
@@ -296,7 +310,8 @@ pub(crate) fn check(problems: &mut Vec<String>, ok: bool, msg: impl Into<String>
 
 /// Whether a string parses as an absolute http(s) URL.
 pub(crate) fn is_http_url(s: &str) -> bool {
-    url::Url::parse(s).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+    url::Url::parse(s)
+        .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
 #[cfg(test)]
@@ -323,8 +338,10 @@ mod tests {
 
     #[test]
     fn prod_refuses_dev_switches() {
-        let mut cfg = Config::default();
-        cfg.profile = Profile::Prod;
+        let cfg = Config {
+            profile: Profile::Prod,
+            ..Config::default()
+        };
         let err = cfg.validate().unwrap_err().to_string();
         assert!(err.contains("validation failed"));
     }

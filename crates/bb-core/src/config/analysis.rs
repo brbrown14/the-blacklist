@@ -53,7 +53,12 @@ pub struct AnalysisChainConfig {
 
 impl Default for AnalysisChainConfig {
     fn default() -> Self {
-        Self { max_spans: 6, min_span_chars: 12, max_span_chars: 600, translate_max_tokens: 256 }
+        Self {
+            max_spans: 6,
+            min_span_chars: 12,
+            max_span_chars: 600,
+            translate_max_tokens: 256,
+        }
     }
 }
 
@@ -71,7 +76,11 @@ pub struct GraphConfig {
 
 impl Default for GraphConfig {
     fn default() -> Self {
-        Self { hop_damping: 0.5, cap: 1.0, hub_degree: 200 }
+        Self {
+            hop_damping: 0.5,
+            cap: 1.0,
+            hub_degree: 200,
+        }
     }
 }
 
@@ -127,7 +136,11 @@ impl AnalysisConfig {
             (0.0..=1.0).contains(&self.graph.hop_damping),
             "analysis.graph.hop_damping must be within 0..=1",
         );
-        check(problems, self.run_timeout_secs >= 60, "analysis.run_timeout_secs must be >= 60");
+        check(
+            problems,
+            self.run_timeout_secs >= 60,
+            "analysis.run_timeout_secs must be >= 60",
+        );
     }
 }
 
@@ -156,6 +169,10 @@ pub struct RulesConfig {
 
 impl RulesConfig {
     pub(crate) fn validate(&self, _cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.temporal.dormancy_years > 0, "rules.temporal.dormancy_years must be > 0");
+        check(
+            problems,
+            self.temporal.dormancy_years > 0,
+            "rules.temporal.dormancy_years must be > 0",
+        );
     }
 }

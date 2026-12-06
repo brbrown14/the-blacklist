@@ -3,7 +3,9 @@
 
 use bb_core::enums::StageRole;
 use bb_core::ids::{EntityId, SpotCheckId};
-use bb_core::jobs::{priority, AnalysisRun, AnalysisTrigger, AssessmentScore, MaintPayload, ModelTrain};
+use bb_core::jobs::{
+    priority, AnalysisRun, AnalysisTrigger, AssessmentScore, MaintPayload, ModelTrain,
+};
 use bb_core::{Error, Result};
 use bb_db::queue::{self, EnqueueOpts, JobCtx};
 use bb_db::repo::{audit, learning as repo, models, settings};
@@ -15,8 +17,14 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 use super::refset;
 
 /// Stages the weekly plan considers, in order.
-pub const TRAINED_STAGES: [StageRole; 6] =
-    [StageRole::S1, StageRole::S2, StageRole::S3, StageRole::S4, StageRole::S5, StageRole::Scorer];
+pub const TRAINED_STAGES: [StageRole; 6] = [
+    StageRole::S1,
+    StageRole::S2,
+    StageRole::S3,
+    StageRole::S4,
+    StageRole::S5,
+    StageRole::Scorer,
+];
 
 /// New reviewed bands the scorer needs before it is retrained.
 const SCORER_MIN_NEW_BANDS: i64 = 30;
@@ -65,7 +73,10 @@ pub fn should_train(new_labels: i64, new_clicks: i64, min_labels: u32, min_click
 #[must_use]
 pub fn week_key(local: OffsetDateTime) -> (String, u8) {
     let (year, week, _) = local.date().to_iso_week_date();
-    (format!("{year}-W{week:02}"), local.weekday().number_days_from_sunday())
+    (
+        format!("{year}-W{week:02}"),
+        local.weekday().number_days_from_sunday(),
+    )
 }
 
 fn local(now: OffsetDateTime, minutes: i32) -> OffsetDateTime {
@@ -76,10 +87,17 @@ fn local(now: OffsetDateTime, minutes: i32) -> OffsetDateTime {
 /// training decision is taken once a week on `[train] weekday`, outside the
 /// teacher window. Arguments: `force` (any value) plans now; `stage` limits
 /// the plan to one stage and enqueues it whatever the counts say.
-pub async fn retrain_plan(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<RetrainReport> {
+pub async fn retrain_plan(
+    env: &Env,
+    ctx: &JobCtx,
+    payload: &MaintPayload,
+) -> Result<RetrainReport> {
     let now = ctx.clock.now();
     let cfg = &env.cfg;
-    let mut report = RetrainReport { refresh: refset::refresh(env, now).await?, ..RetrainReport::default() };
+    let mut report = RetrainReport {
+        refresh: refset::refresh(env, now).await?,
+        ..RetrainReport::default()
+    };
 
     let only_stage: Option<StageRole> = match payload.str_arg("stage") {
         Some(s) => Some(s.parse()?),
@@ -100,7 +118,12 @@ pub async fn retrain_plan(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Re
             return Ok(report);
         }
         let last = settings::get_state(&mut conn, KEY_RETRAIN_WEEK).await?;
-        if last.as_ref().and_then(|v| v.get("week")).and_then(Value::as_str) == Some(week.as_str()) {
+        if last
+            .as_ref()
+            .and_then(|v| v.get("week"))
+            .and_then(Value::as_str)
+            == Some(week.as_str())
+        {
             report.skipped = Some("already planned this week".into());
             return Ok(report);
         }
@@ -121,17 +144,33 @@ pub async fn retrain_plan(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Re
         if only_stage.is_some_and(|s| s != stage) {
             continue;
         }
-        let since = repo::last_train_run(&mut conn, stage, "succeeded").await?.map(|r| r.requested_at);
+        let since = repo::last_train_run(&mut conn, stage, "succeeded")
+            .await?
+            .map(|r| r.requested_at);
         let (new_labels, new_clicks, train) = if stage == StageRole::Scorer {
             let bands = repo::count_ref_bands_since(&mut conn, since).await?;
-            let enough = split_serious >= SCORER_MIN_TRAIN_SERIOUS && split_other >= SCORER_MIN_TRAIN_OTHER;
+            let enough =
+                split_serious >= SCORER_MIN_TRAIN_SERIOUS && split_other >= SCORER_MIN_TRAIN_OTHER;
             (0, bands, enough && bands >= SCORER_MIN_NEW_BANDS)
         } else {
             // S1 and S2 also learn from chunks in which the teacher found nothing.
-            let statuses: &[&str] = if matches!(stage, StageRole::S1 | StageRole::S2) { &["kept", "negative"] } else { &["kept"] };
+            let statuses: &[&str] = if matches!(stage, StageRole::S1 | StageRole::S2) {
+                &["kept", "negative"]
+            } else {
+                &["kept"]
+            };
             let labels = repo::count_labels_since(&mut conn, since, statuses).await?;
             let clicks = repo::count_ref_examples_since(&mut conn, since).await?;
-            (labels, clicks, should_train(labels, clicks, cfg.train.min_new_teacher_labels, cfg.train.min_new_clicks))
+            (
+                labels,
+                clicks,
+                should_train(
+                    labels,
+                    clicks,
+                    cfg.train.min_new_teacher_labels,
+                    cfg.train.min_new_clicks,
+                ),
+            )
         };
         report.stages.push(StagePlan {
             stage: stage.as_str().to_owned(),
@@ -145,10 +184,15 @@ pub async fn retrain_plan(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Re
     let mut tx = bb_db::begin(&env.pool).await?;
     for plan in report.stages.iter().filter(|p| p.train) {
         let stage: StageRole = plan.stage.parse()?;
-        queue::enqueue(&mut *tx, &ModelTrain { v: 1, stage }, EnqueueOpts::default()).await?;
+        queue::enqueue(&mut tx, &ModelTrain { v: 1, stage }, EnqueueOpts::default()).await?;
     }
     if !forced {
-        settings::set_state(&mut *tx, KEY_RETRAIN_WEEK, &json!({"week": week, "stages": report.stages})).await?;
+        settings::set_state(
+            &mut tx,
+            KEY_RETRAIN_WEEK,
+            &json!({"week": week, "stages": report.stages}),
+        )
+        .await?;
     }
     bb_db::commit(tx).await?;
     tracing::info!(week = %week, planned = report.stages.iter().filter(|p| p.train).count(), "retrain plan");
@@ -172,22 +216,36 @@ fn state_key(stage: StageRole) -> String {
 /// new scorer, `assessment.score` for every entity with a live assessment.
 /// Progress is stored per stage, so an interrupted plan resumes where it
 /// stopped and a finished one is not repeated.
-pub async fn reextract_plan(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> Result<ReextractReport> {
+pub async fn reextract_plan(
+    env: &Env,
+    ctx: &JobCtx,
+    _payload: &MaintPayload,
+) -> Result<ReextractReport> {
     let mut report = ReextractReport::default();
     let theta1 = crate::teacher::sample::theta1(env);
     for stage in StageRole::ALL.iter().copied() {
         let mut conn = bb_db::acquire(&env.pool).await?;
-        let Some(active) = models::active_for(&mut conn, stage).await? else { continue };
+        let Some(active) = models::active_for(&mut conn, stage).await? else {
+            continue;
+        };
         let key = state_key(stage);
-        let state = settings::get_state(&mut conn, &key).await?.unwrap_or_else(|| json!({}));
-        let same_version = state.get("version").and_then(Value::as_str) == Some(active.version.as_str());
+        let state = settings::get_state(&mut conn, &key)
+            .await?
+            .unwrap_or_else(|| json!({}));
+        let same_version =
+            state.get("version").and_then(Value::as_str) == Some(active.version.as_str());
         if same_version && state.get("done").and_then(Value::as_bool) == Some(true) {
             continue;
         }
         if state.get("version").is_none() && active.promoted_at.is_none() {
             // A model activated by hand before this plan ever ran (bootstrap):
             // nothing was extracted with an older version of this stage.
-            settings::set_state(&mut conn, &key, &json!({"version": active.version, "done": true})).await?;
+            settings::set_state(
+                &mut conn,
+                &key,
+                &json!({"version": active.version, "done": true}),
+            )
+            .await?;
             continue;
         }
         let mut cursor: Option<EntityId> = if same_version {
@@ -203,22 +261,35 @@ pub async fn reextract_plan(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) ->
         let mut enqueued = 0u64;
         loop {
             if ctx.shutting_down() {
-                return Err(Error::upstream("worker", "shutting down during re-extraction planning"));
+                return Err(Error::upstream(
+                    "worker",
+                    "shutting down during re-extraction planning",
+                ));
             }
             let mut tx = bb_db::begin(&env.pool).await?;
             let page = if stage == StageRole::Scorer {
-                repo::entities_for_rescore(&mut *tx, cursor, REEXTRACT_PAGE).await?
+                repo::entities_for_rescore(&mut tx, cursor, REEXTRACT_PAGE).await?
             } else {
-                repo::entities_for_reextract(&mut *tx, cursor, theta1, REEXTRACT_PAGE).await?
+                repo::entities_for_reextract(&mut tx, cursor, theta1, REEXTRACT_PAGE).await?
             };
             for entity_id in &page {
                 if stage == StageRole::Scorer {
                     let mut job = AssessmentScore::new(*entity_id);
                     job.reason = Some("version_change".into());
-                    queue::enqueue(&mut *tx, &job, EnqueueOpts::priority(priority::VERSION_CHANGE)).await?;
+                    queue::enqueue(
+                        &mut tx,
+                        &job,
+                        EnqueueOpts::priority(priority::VERSION_CHANGE),
+                    )
+                    .await?;
                 } else {
                     let job = AnalysisRun::new(*entity_id, AnalysisTrigger::VersionChange);
-                    queue::enqueue(&mut *tx, &job, EnqueueOpts::priority(priority::VERSION_CHANGE)).await?;
+                    queue::enqueue(
+                        &mut tx,
+                        &job,
+                        EnqueueOpts::priority(priority::VERSION_CHANGE),
+                    )
+                    .await?;
                 }
             }
             enqueued += u64::try_from(page.len()).unwrap_or(0);
@@ -227,7 +298,7 @@ pub async fn reextract_plan(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) ->
                 cursor = Some(*last);
             }
             settings::set_state(
-                &mut *tx,
+                &mut tx,
                 &key,
                 &json!({"version": active.version, "after": cursor.map(|c| c.0.to_string()), "done": done}),
             )
@@ -237,9 +308,12 @@ pub async fn reextract_plan(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) ->
                 break;
             }
         }
-        metrics::counter!("bb_reextract_planned_total", "stage" => stage.as_str()).increment(enqueued);
+        metrics::counter!("bb_reextract_planned_total", "stage" => stage.as_str())
+            .increment(enqueued);
         tracing::info!(stage = %stage, version = %active.version, enqueued, "re-extraction planned");
-        report.planned.push((stage.as_str().to_owned(), active.version, enqueued));
+        report
+            .planned
+            .push((stage.as_str().to_owned(), active.version, enqueued));
     }
     Ok(report)
 }
@@ -262,7 +336,11 @@ pub fn remaining(quota: u32, issued_this_week: i64) -> i64 {
 /// Runs `maint.spot_check_plan`: expires unanswered items older than
 /// `[review.spot_checks] expire_days`, then issues each stream's weekly quota
 /// minus what was issued in the last seven days.
-pub async fn spot_check_plan(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> Result<SpotCheckReport> {
+pub async fn spot_check_plan(
+    env: &Env,
+    ctx: &JobCtx,
+    _payload: &MaintPayload,
+) -> Result<SpotCheckReport> {
     let now = ctx.clock.now();
     let cfg = &env.cfg.review.spot_checks;
     let mut report = SpotCheckReport::default();
@@ -270,48 +348,87 @@ pub async fn spot_check_plan(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -
     let not_since = now - Duration::days(SPOT_CHECK_REPEAT_DAYS);
 
     let mut tx = bb_db::begin(&env.pool).await?;
-    let expired = repo::expire_spot_checks(&mut *tx, now - Duration::days(i64::from(cfg.expire_days))).await?;
+    let expired =
+        repo::expire_spot_checks(&mut tx, now - Duration::days(i64::from(cfg.expire_days))).await?;
     if !expired.is_empty() {
         let ids: Vec<String> = expired.iter().map(ToString::to_string).collect();
-        let entry = audit::AuditEntry::new(audit::actor::system("spot_check_plan"), "spot_check.expire")
-            .payload(json!({"count": ids.len(), "ids": ids}));
-        audit::append(&mut *tx, &entry).await?;
+        let entry =
+            audit::AuditEntry::new(audit::actor::system("spot_check_plan"), "spot_check.expire")
+                .payload(json!({"count": ids.len(), "ids": ids}));
+        audit::append(&mut tx, &entry).await?;
     }
     report.expired = expired.len();
 
     let issued: std::collections::HashMap<String, i64> =
-        repo::spot_checks_issued_since(&mut *tx, now - Duration::days(7)).await?.into_iter().collect();
+        repo::spot_checks_issued_since(&mut tx, now - Duration::days(7))
+            .await?
+            .into_iter()
+            .collect();
     let have = |stream: &str| issued.get(stream).copied().unwrap_or(0);
 
     for (stream, tier, quota) in [("random_t0", 0i16, cfg.t0), ("random_t2", 2i16, cfg.t2)] {
         let want = remaining(quota, have(stream));
-        let picked = if want > 0 { repo::pick_spot_check_tier(&mut *tx, tier, &seed, not_since, want).await? } else { Vec::new() };
+        let picked = if want > 0 {
+            repo::pick_spot_check_tier(&mut tx, tier, &seed, not_since, want).await?
+        } else {
+            Vec::new()
+        };
         for e in &picked {
-            repo::insert_spot_check(&mut *tx, SpotCheckId::new(), stream, Some(*e), None, now).await?;
+            repo::insert_spot_check(&mut tx, SpotCheckId::new(), stream, Some(*e), None, now)
+                .await?;
         }
         report.issued.push((stream.to_owned(), picked.len()));
     }
     let want = remaining(cfg.hard_negative, have("hard_negative"));
-    let picked = if want > 0 { repo::pick_spot_check_hard_negative(&mut *tx, &seed, not_since, want).await? } else { Vec::new() };
+    let picked = if want > 0 {
+        repo::pick_spot_check_hard_negative(&mut tx, &seed, not_since, want).await?
+    } else {
+        Vec::new()
+    };
     for e in &picked {
-        repo::insert_spot_check(&mut *tx, SpotCheckId::new(), "hard_negative", Some(*e), None, now).await?;
+        repo::insert_spot_check(
+            &mut tx,
+            SpotCheckId::new(),
+            "hard_negative",
+            Some(*e),
+            None,
+            now,
+        )
+        .await?;
     }
-    report.issued.push(("hard_negative".to_owned(), picked.len()));
+    report
+        .issued
+        .push(("hard_negative".to_owned(), picked.len()));
 
     // Teacher-vs-student disagreements found by the drift report.
     let want = remaining(cfg.disagreement, have("teacher_disagreement"));
-    let candidates = super::drift::stored_disagreements(&mut *tx).await?;
-    let picked = if want > 0 { repo::teacher_rows_without_spot_check(&mut *tx, &candidates, want).await? } else { Vec::new() };
+    let candidates = super::drift::stored_disagreements(&mut tx).await?;
+    let picked = if want > 0 {
+        repo::teacher_rows_without_spot_check(&mut tx, &candidates, want).await?
+    } else {
+        Vec::new()
+    };
     for t in &picked {
-        repo::insert_spot_check(&mut *tx, SpotCheckId::new(), "teacher_disagreement", None, Some(*t), now).await?;
+        repo::insert_spot_check(
+            &mut tx,
+            SpotCheckId::new(),
+            "teacher_disagreement",
+            None,
+            Some(*t),
+            now,
+        )
+        .await?;
     }
-    report.issued.push(("teacher_disagreement".to_owned(), picked.len()));
+    report
+        .issued
+        .push(("teacher_disagreement".to_owned(), picked.len()));
     // DEVIATION: the `consistency_recheck` stream (default off in
     // gold-set-spec.md) has no config switch, so it is never issued.
     bb_db::commit(tx).await?;
 
     for (stream, n) in &report.issued {
-        metrics::counter!("bb_spot_checks_issued_total", "stream" => stream.clone()).increment(u64::try_from(*n).unwrap_or(0));
+        metrics::counter!("bb_spot_checks_issued_total", "stream" => stream.clone())
+            .increment(u64::try_from(*n).unwrap_or(0));
     }
     Ok(report)
 }
@@ -332,7 +449,10 @@ mod tests {
     #[test]
     fn week_and_weekday() {
         // 2026-12-06 is a Sunday in ISO week 49.
-        let t = time::Date::from_calendar_date(2026, time::Month::December, 6).unwrap().midnight().assume_utc();
+        let t = time::Date::from_calendar_date(2026, time::Month::December, 6)
+            .unwrap()
+            .midnight()
+            .assume_utc();
         assert_eq!(week_key(t), ("2026-W49".to_owned(), 0));
         assert_eq!(state_key(StageRole::S4), "learning.reextract.s4");
     }

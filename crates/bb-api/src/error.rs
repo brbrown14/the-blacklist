@@ -22,8 +22,16 @@ pub struct FieldError {
 
 impl FieldError {
     /// A field error.
-    pub fn new(field: impl Into<String>, code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { field: field.into(), code: code.into(), message: message.into() }
+    pub fn new(
+        field: impl Into<String>,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            field: field.into(),
+            code: code.into(),
+            message: message.into(),
+        }
     }
 }
 
@@ -53,8 +61,21 @@ pub type ApiResult<T> = Result<T, ApiError>;
 
 impl ApiError {
     /// A problem with the given status, slug and title.
-    pub fn new(status: StatusCode, slug: &'static str, title: &'static str, detail: impl Into<String>) -> Self {
-        Self { status, slug, title, detail: detail.into(), errors: Vec::new(), retry_after: None, extra: None }
+    pub fn new(
+        status: StatusCode,
+        slug: &'static str,
+        title: &'static str,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            status,
+            slug,
+            title,
+            detail: detail.into(),
+            errors: Vec::new(),
+            retry_after: None,
+            extra: None,
+        }
     }
 
     /// 404.
@@ -69,19 +90,34 @@ impl ApiError {
 
     /// 400 without field errors.
     pub fn bad_request(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "validation", "Invalid request", detail)
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "validation",
+            "Invalid request",
+            detail,
+        )
     }
 
     /// 422 with field errors.
     pub fn validation(errors: Vec<FieldError>) -> Self {
-        let mut e = Self::new(StatusCode::UNPROCESSABLE_ENTITY, "validation", "Invalid request", "One or more fields are invalid.");
+        let mut e = Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+            "Invalid request",
+            "One or more fields are invalid.",
+        );
         e.errors = errors;
         e
     }
 
     /// 401.
     pub fn unauthorized(slug: &'static str, detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, slug, "Authentication required", detail)
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            slug,
+            "Authentication required",
+            detail,
+        )
     }
 
     /// 403.
@@ -96,34 +132,66 @@ impl ApiError {
 
     /// 412 (`If-Match` did not match).
     pub fn precondition_failed(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::PRECONDITION_FAILED, "precondition-failed", "Precondition failed", detail)
+        Self::new(
+            StatusCode::PRECONDITION_FAILED,
+            "precondition-failed",
+            "Precondition failed",
+            detail,
+        )
     }
 
     /// 428 (`If-Match` missing).
     pub fn precondition_required(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::PRECONDITION_REQUIRED, "precondition-required", "Precondition required", detail)
+        Self::new(
+            StatusCode::PRECONDITION_REQUIRED,
+            "precondition-required",
+            "Precondition required",
+            detail,
+        )
     }
 
     /// 429.
     pub fn rate_limited(retry_after_secs: u64) -> Self {
-        let mut e = Self::new(StatusCode::TOO_MANY_REQUESTS, "rate-limited", "Too many requests", "Slow down and try again later.");
+        let mut e = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate-limited",
+            "Too many requests",
+            "Slow down and try again later.",
+        );
         e.retry_after = Some(retry_after_secs.max(1));
         e
     }
 
     /// 403 asking for a proof-of-work challenge.
+    #[allow(dead_code)] // not raised by any handler yet
     pub fn challenge_required() -> Self {
-        Self::new(StatusCode::FORBIDDEN, "challenge-required", "Challenge required", "Solve a challenge from /api/v1/challenge and resend.")
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "challenge-required",
+            "Challenge required",
+            "Solve a challenge from /api/v1/challenge and resend.",
+        )
     }
 
     /// 403 for a wrong or expired challenge solution.
+    #[allow(dead_code)] // not raised by any handler yet
     pub fn challenge_invalid(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::FORBIDDEN, "challenge-invalid", "Challenge invalid", detail)
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "challenge-invalid",
+            "Challenge invalid",
+            detail,
+        )
     }
 
     /// 503.
     pub fn unavailable(detail: impl Into<String>) -> Self {
-        let mut e = Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "Temporarily unavailable", detail);
+        let mut e = Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "Temporarily unavailable",
+            detail,
+        );
         e.retry_after = Some(30);
         e
     }
@@ -131,7 +199,12 @@ impl ApiError {
     /// 500. The detail is logged, not returned.
     pub fn internal(detail: impl std::fmt::Display) -> Self {
         tracing::error!(error = %detail, "internal error");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error", "Something went wrong on our side.")
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error",
+            "Something went wrong on our side.",
+        )
     }
 
     /// Adds extra members to the problem document.
@@ -150,8 +223,12 @@ impl From<bb_core::Error> for ApiError {
             E::Conflict(msg) => Self::conflict(msg),
             E::Invalid(msg) => Self::bad_request(msg),
             E::Forbidden(msg) => Self::forbidden(msg),
-            E::RateLimited { retry_after_secs, .. } => Self::rate_limited(retry_after_secs.unwrap_or(30)),
-            E::Upstream { service, message, .. } => {
+            E::RateLimited {
+                retry_after_secs, ..
+            } => Self::rate_limited(retry_after_secs.unwrap_or(30)),
+            E::Upstream {
+                service, message, ..
+            } => {
                 tracing::warn!(service = %service, error = %message, "upstream error");
                 Self::unavailable("A dependency is temporarily unavailable.")
             }
@@ -187,9 +264,12 @@ impl IntoResponse for ApiError {
             }
         }
         let mut resp = (self.status, body.to_string()).into_response();
+        resp.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
         resp.headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));
-        resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         if let Some(secs) = self.retry_after {
             if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
                 resp.headers_mut().insert(header::RETRY_AFTER, v);
@@ -205,10 +285,22 @@ mod tests {
 
     #[test]
     fn core_errors_map_to_statuses() {
-        assert_eq!(ApiError::from(bb_core::Error::not_found("band x")).status, StatusCode::NOT_FOUND);
-        assert_eq!(ApiError::from(bb_core::Error::conflict("dup")).status, StatusCode::CONFLICT);
-        assert_eq!(ApiError::from(bb_core::Error::invalid("bad")).status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            ApiError::from(bb_core::Error::not_found("band x")).status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            ApiError::from(bb_core::Error::conflict("dup")).status,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            ApiError::from(bb_core::Error::invalid("bad")).status,
+            StatusCode::BAD_REQUEST
+        );
         let rl = ApiError::from(bb_core::Error::rate_limited("slow", Some(7)));
-        assert_eq!((rl.status, rl.retry_after), (StatusCode::TOO_MANY_REQUESTS, Some(7)));
+        assert_eq!(
+            (rl.status, rl.retry_after),
+            (StatusCode::TOO_MANY_REQUESTS, Some(7))
+        );
     }
 }

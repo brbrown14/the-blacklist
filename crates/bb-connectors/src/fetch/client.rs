@@ -93,7 +93,12 @@ pub fn accepted_content_type(ct: &str) -> bool {
 /// The media type of a `Content-Type` value: parameters dropped, lower case.
 #[must_use]
 pub fn media_type(value: &str) -> String {
-    value.split(';').next().unwrap_or("").trim().to_ascii_lowercase()
+    value
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
 }
 
 // UNVERIFIED: reqwest 0.12 custom DNS — `reqwest::dns::{Resolve, Resolving,
@@ -106,13 +111,16 @@ impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
         Box::pin(async move {
-            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let addrs: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
             // One private address poisons the whole answer: a name that
             // resolves to both a public and an internal address is refused
             // (DNS-rebinding guard).
             if addrs.is_empty() || addrs.iter().any(|a| !ssrf::ip_allowed(a.ip())) {
-                let err: Box<dyn std::error::Error + Send + Sync> =
-                    Box::new(std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{host}: address not allowed")));
+                let err: Box<dyn std::error::Error + Send + Sync> = Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("{host}: address not allowed"),
+                ));
                 return Err(err);
             }
             let iter: reqwest::dns::Addrs = Box::new(addrs.into_iter());
@@ -153,7 +161,11 @@ impl Transport {
             .dns_resolver(Arc::new(GuardedResolver))
             .build()
             .map_err(|e| Error::internal(format!("http client: {e}")))?;
-        Ok(Self { client, cfg, reddit_token: Mutex::new(None) })
+        Ok(Self {
+            client,
+            cfg,
+            reddit_token: Mutex::new(None),
+        })
     }
 
     /// Sends one GET. The permit is consumed: one permit, one request.
@@ -167,7 +179,9 @@ impl Transport {
     ) -> std::result::Result<RawResponse, SendError> {
         let mut url = permit.url().clone();
         let mut req_headers: Vec<(reqwest::header::HeaderName, String)> = Vec::new();
-        self.attach_credentials(connector, &permit, &mut url, &mut req_headers).await.map_err(SendError::Other)?;
+        self.attach_credentials(connector, &permit, &mut url, &mut req_headers)
+            .await
+            .map_err(SendError::Other)?;
         let mut req = self.client.get(url).header(reqwest::header::ACCEPT, accept);
         for (name, value) in req_headers {
             req = req.header(name, value);
@@ -194,7 +208,8 @@ impl Transport {
             if let Some(ct) = &content_type {
                 // Dump directories serve pointer and checksum files with
                 // arbitrary types; the registered dump surface is trusted.
-                if cap == BodyCap::Standard && !permit.lift_body_cap() && !accepted_content_type(ct) {
+                if cap == BodyCap::Standard && !permit.lift_body_cap() && !accepted_content_type(ct)
+                {
                     return Err(SendError::ContentType(ct.clone()));
                 }
             }
@@ -229,7 +244,12 @@ impl Transport {
                 Err(e) => return Err(SendError::Conn(scrub(&e))),
             }
         }
-        Ok(RawResponse { status, headers, content_type, body: body.freeze() })
+        Ok(RawResponse {
+            status,
+            headers,
+            content_type,
+            body: body.freeze(),
+        })
     }
 
     /// Streams a dump file to `dest`, resuming at `offset` with a `Range`
@@ -238,11 +258,17 @@ impl Transport {
         if !permit.lift_body_cap() {
             return Err(Error::forbidden("download needs a dump permit"));
         }
-        let mut req = self.client.get(permit.url().clone()).timeout(Duration::from_secs(48 * 3600));
+        let mut req = self
+            .client
+            .get(permit.url().clone())
+            .timeout(Duration::from_hours(48));
         if offset > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={offset}-"));
         }
-        let mut resp = req.send().await.map_err(|e| Error::upstream("dump", scrub(&e)))?;
+        let mut resp = req
+            .send()
+            .await
+            .map_err(|e| Error::upstream("dump", scrub(&e)))?;
         let status = resp.status().as_u16();
         if status != 200 && status != 206 {
             return Ok((status, offset));
@@ -257,9 +283,15 @@ impl Transport {
             .await?;
         let mut written = if append { offset } else { 0 };
         loop {
-            let next = tokio::time::timeout(Duration::from_secs(DUMP_STALL_SECS), resp.chunk()).await;
+            let next =
+                tokio::time::timeout(Duration::from_secs(DUMP_STALL_SECS), resp.chunk()).await;
             match next {
-                Err(_) => return Err(Error::upstream("dump", format!("stalled for {DUMP_STALL_SECS} s"))),
+                Err(_) => {
+                    return Err(Error::upstream(
+                        "dump",
+                        format!("stalled for {DUMP_STALL_SECS} s"),
+                    ))
+                }
                 Ok(Err(e)) => return Err(Error::upstream("dump", scrub(&e))),
                 Ok(Ok(None)) => break,
                 Ok(Ok(Some(chunk))) => {
@@ -287,10 +319,14 @@ impl Transport {
         let secrets = &self.cfg.secrets;
         match connector {
             "discogs" if !secrets.discogs_token.is_placeholder() => {
-                headers.push((reqwest::header::AUTHORIZATION, format!("Discogs token={}", secrets.discogs_token.expose())));
+                headers.push((
+                    reqwest::header::AUTHORIZATION,
+                    format!("Discogs token={}", secrets.discogs_token.expose()),
+                ));
             }
             "lastfm" if !secrets.lastfm_key.is_placeholder() => {
-                url.query_pairs_mut().append_pair("api_key", secrets.lastfm_key.expose());
+                url.query_pairs_mut()
+                    .append_pair("api_key", secrets.lastfm_key.expose());
             }
             "reddit" => {
                 let token = self.reddit_token().await?;
@@ -306,7 +342,10 @@ impl Transport {
     // cannot be checked here.
     async fn reddit_token(&self) -> Result<String> {
         {
-            let guard = self.reddit_token.lock().unwrap_or_else(PoisonError::into_inner);
+            let guard = self
+                .reddit_token
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if let Some((token, until)) = guard.as_ref() {
                 if Instant::now() < *until {
                     return Ok(token.clone());
@@ -314,30 +353,50 @@ impl Transport {
             }
         }
         let secrets = &self.cfg.secrets;
-        if secrets.reddit_client_id.is_placeholder() || secrets.reddit_client_secret.is_placeholder() {
+        if secrets.reddit_client_id.is_placeholder()
+            || secrets.reddit_client_secret.is_placeholder()
+        {
             return Err(Error::forbidden("reddit credentials are not configured"));
         }
         let resp = self
             .client
             .post(REDDIT_TOKEN_URL)
-            .basic_auth(secrets.reddit_client_id.expose(), Some(secrets.reddit_client_secret.expose()))
-            .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .basic_auth(
+                secrets.reddit_client_id.expose(),
+                Some(secrets.reddit_client_secret.expose()),
+            )
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
             .body("grant_type=client_credentials")
             .send()
             .await
             .map_err(|e| Error::upstream("reddit", scrub(&e)))?;
         if !resp.status().is_success() {
-            return Err(Error::upstream("reddit", format!("token endpoint answered {}", resp.status().as_u16())));
+            return Err(Error::upstream(
+                "reddit",
+                format!("token endpoint answered {}", resp.status().as_u16()),
+            ));
         }
-        let body: serde_json::Value = resp.json().await.map_err(|e| Error::upstream("reddit", scrub(&e)))?;
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| Error::upstream("reddit", scrub(&e)))?;
         let token = body
             .get("access_token")
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| Error::upstream("reddit", "token response has no access_token"))?
             .to_owned();
-        let ttl = body.get("expires_in").and_then(serde_json::Value::as_u64).unwrap_or(3600);
+        let ttl = body
+            .get("expires_in")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(3600);
         let until = Instant::now() + Duration::from_secs(ttl.saturating_sub(60).max(60));
-        let mut guard = self.reddit_token.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self
+            .reddit_token
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         *guard = Some((token.clone(), until));
         Ok(token)
     }

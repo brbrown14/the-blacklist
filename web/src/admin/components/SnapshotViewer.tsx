@@ -6,12 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
-import {
-  createManualClaim,
-  getChunkSegments,
-  getDocument,
-  verifySnapshot,
-} from "../api/endpoints";
+import { createManualClaim, getChunkSegments, getDocument, verifySnapshot } from "../api/endpoints";
 import { keys } from "../api/keys";
 import { CLAIM_TYPES, POLARITIES, staffLabel } from "../api/types";
 import type { Claim, ClaimType, DatePrecision, Polarity } from "../api/types";
@@ -26,7 +21,18 @@ import {
 import { selectionToByteOffsets } from "../lib/reviewState";
 import { Dialog } from "./Dialog";
 import { Tabs, type TabDef } from "./Tabs";
-import { Badge, Button, ErrorNotice, Fact, Field, Loading, Notice, Select, TextArea, TextInput } from "./ui";
+import {
+  Badge,
+  Button,
+  ErrorNotice,
+  Fact,
+  Field,
+  Loading,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+} from "./ui";
 
 export type ViewerTab = "text" | "rendered" | "raw" | "info";
 
@@ -158,7 +164,11 @@ function ChunkText({
             <mark
               key={index}
               className={segment.claim_id === claimId ? "bb-mark" : "bb-mark-other"}
-              title={segment.claim_id === claimId ? "Quote of the selected claim" : "Quote of another claim"}
+              title={
+                segment.claim_id === claimId
+                  ? "Quote of the selected claim"
+                  : "Quote of another claim"
+              }
             >
               {segment.text}
             </mark>
@@ -240,7 +250,10 @@ function ManualClaimDialog({
       }
     >
       <p className="text-xs text-slate-600">Quote (verbatim from the extracted text)</p>
-      <blockquote className="bb-evidence mb-3 border-l-4 border-slate-500 pl-3 whitespace-pre-wrap" dir="auto">
+      <blockquote
+        className="bb-evidence mb-3 border-l-4 border-slate-500 pl-3 whitespace-pre-wrap"
+        dir="auto"
+      >
         {selection.quote}
       </blockquote>
       {entityId === null ? (
@@ -407,8 +420,8 @@ function RenderedSnapshot({ docId }: { docId: string }): ReactElement {
         }
       >
         The rendered view shows the archived page for context (layout, whether the text is a
-        comment, a caption or article body). It is sanitised and sandboxed; images are never
-        loaded. The extracted text stays the authoritative view.
+        comment, a caption or article body). It is sanitised and sandboxed; images are never loaded.
+        The extracted text stays the authoritative view.
       </Notice>
     );
   }
@@ -478,7 +491,9 @@ function SourceInfo({ docId }: { docId: string }): ReactElement {
         <Fact label="Language">{d.language ?? "unknown"}</Fact>
         <Fact label="Content type">
           {d.content_type ?? "unknown"}
-          {d.snapshot_bytes !== null ? ` · ${formatBytes(d.snapshot_bytes)} stored (compressed)` : ""}
+          {d.snapshot_bytes !== null
+            ? ` · ${formatBytes(d.snapshot_bytes)} stored (compressed)`
+            : ""}
           {d.http_status !== null ? ` · HTTP ${d.http_status}` : ""}
         </Fact>
         <Fact label="Published">{d.published_at ? formatDateTime(d.published_at) : "no date"}</Fact>

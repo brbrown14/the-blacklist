@@ -29,8 +29,8 @@ use bb_db::repo::staff::{self, NewStaff, StaffUser};
 // `openidconnect::reqwest` (the crate's default `reqwest` feature).
 use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
 use openidconnect::{
-    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier,
-    RedirectUrl, Scope, TokenResponse,
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -85,25 +85,39 @@ impl AuthRuntime {
         } else {
             super::session::key_bytes(audit_ip_key)
         };
-        Self { ip_key, limiter: LoginLimiter::default(), http, metadata: tokio::sync::Mutex::new(None) }
+        Self {
+            ip_key,
+            limiter: LoginLimiter::default(),
+            http,
+            metadata: tokio::sync::Mutex::new(None),
+        }
     }
 
     fn http(&self) -> ApiResult<&openidconnect::reqwest::Client> {
-        self.http.as_ref().ok_or_else(|| ApiError::unavailable("Login is not available."))
+        self.http
+            .as_ref()
+            .ok_or_else(|| ApiError::unavailable("Login is not available."))
     }
 
-    async fn provider(&self, cfg: &OidcConfig, now: OffsetDateTime) -> ApiResult<CoreProviderMetadata> {
+    async fn provider(
+        &self,
+        cfg: &OidcConfig,
+        now: OffsetDateTime,
+    ) -> ApiResult<CoreProviderMetadata> {
         let mut guard = self.metadata.lock().await;
         if let Some((at, meta)) = guard.as_ref() {
             if (now - *at).whole_seconds() < DISCOVERY_TTL_SECS {
                 return Ok(meta.clone());
             }
         }
-        let issuer = IssuerUrl::new(cfg.issuer.clone()).map_err(|e| ApiError::internal(format!("oidc.issuer: {e}")))?;
-        let meta = CoreProviderMetadata::discover_async(issuer, self.http()?).await.map_err(|e| {
-            tracing::warn!(error = %e, "OIDC discovery failed");
-            ApiError::unavailable("The identity provider cannot be reached.")
-        })?;
+        let issuer = IssuerUrl::new(cfg.issuer.clone())
+            .map_err(|e| ApiError::internal(format!("oidc.issuer: {e}")))?;
+        let meta = CoreProviderMetadata::discover_async(issuer, self.http()?)
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "OIDC discovery failed");
+                ApiError::unavailable("The identity provider cannot be reached.")
+            })?;
         *guard = Some((now, meta.clone()));
         Ok(meta)
     }
@@ -140,8 +154,18 @@ pub struct IdClaims {
 
 fn string_list(v: Option<&Value>) -> Option<Vec<String>> {
     match v? {
-        Value::Array(items) => Some(items.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect()),
-        Value::String(s) => Some(s.split([' ', ',']).filter(|p| !p.is_empty()).map(str::to_owned).collect()),
+        Value::Array(items) => Some(
+            items
+                .iter()
+                .filter_map(|i| i.as_str().map(str::to_owned))
+                .collect(),
+        ),
+        Value::String(s) => Some(
+            s.split([' ', ','])
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        ),
         _ => None,
     }
 }
@@ -152,7 +176,13 @@ pub fn parse_claims(jwt: &str, groups_claim: &str) -> Option<IdClaims> {
     let payload = jwt.split('.').nth(1)?;
     let bytes = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
-    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let text = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
     Some(IdClaims {
         sub: text("sub")?,
         email: text("email"),
@@ -195,7 +225,12 @@ pub fn single_factor_only(amr: Option<&[String]>) -> bool {
 #[must_use]
 pub fn safe_return_to(raw: Option<&str>) -> String {
     match raw {
-        Some(p) if p.starts_with('/') && !p.starts_with("//") && !p.contains('\\') && !p.chars().any(char::is_control) => {
+        Some(p)
+            if p.starts_with('/')
+                && !p.starts_with("//")
+                && !p.contains('\\')
+                && !p.chars().any(char::is_control) =>
+        {
             p.to_owned()
         }
         _ => "/".to_owned(),
@@ -204,25 +239,49 @@ pub fn safe_return_to(raw: Option<&str>) -> String {
 
 fn found(location: &str) -> Response {
     match axum::http::HeaderValue::from_str(location) {
-        Ok(v) => (StatusCode::FOUND, [(header::LOCATION, v), (header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"))])
+        Ok(v) => (
+            StatusCode::FOUND,
+            [
+                (header::LOCATION, v),
+                (
+                    header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("no-store"),
+                ),
+            ],
+        )
             .into_response(),
         Err(_) => ApiError::internal("redirect target is not a valid header value").into_response(),
     }
 }
 
 fn rate_limit(st: &AdminState, req: &Request, now: OffsetDateTime) -> ApiResult<Option<String>> {
-    let ip = crate::clientip::client_ip(req.headers(), crate::clientip::peer_ip(req), st.app.cfg.api.trusted_proxies);
-    if st.auth.limiter.allow(&crate::clientip::address_key(ip), now.unix_timestamp()) {
+    let ip = crate::clientip::client_ip(
+        req.headers(),
+        crate::clientip::peer_ip(req),
+        st.app.cfg.api.trusted_proxies,
+    );
+    if st
+        .auth
+        .limiter
+        .allow(&crate::clientip::address_key(ip), now.unix_timestamp())
+    {
         Ok(super::ip_hash(&st.auth.ip_key, ip))
     } else {
         Err(ApiError::rate_limited(60))
     }
 }
 
-fn client_parts(cfg: &OidcConfig, secret: &str) -> ApiResult<(ClientId, Option<ClientSecret>, RedirectUrl)> {
-    let redirect =
-        RedirectUrl::new(cfg.redirect_url.clone()).map_err(|e| ApiError::internal(format!("oidc.redirect_url: {e}")))?;
-    let secret = if secret.is_empty() { None } else { Some(ClientSecret::new(secret.to_owned())) };
+fn client_parts(
+    cfg: &OidcConfig,
+    secret: &str,
+) -> ApiResult<(ClientId, Option<ClientSecret>, RedirectUrl)> {
+    let redirect = RedirectUrl::new(cfg.redirect_url.clone())
+        .map_err(|e| ApiError::internal(format!("oidc.redirect_url: {e}")))?;
+    let secret = if secret.is_empty() {
+        None
+    } else {
+        Some(ClientSecret::new(secret.to_owned()))
+    };
     Ok((ClientId::new(cfg.client_id.clone()), secret, redirect))
 }
 
@@ -261,12 +320,22 @@ async fn login_inner(
     }
     let cfg = &st.app.cfg.oidc;
     let meta = st.auth.provider(cfg, now).await?;
-    let (client_id, secret, redirect) = client_parts(cfg, st.app.cfg.secrets.oidc_client_secret.expose())?;
-    let client = CoreClient::from_provider_metadata(meta, client_id, secret).set_redirect_uri(redirect);
+    let (client_id, secret, redirect) =
+        client_parts(cfg, st.app.cfg.secrets.oidc_client_secret.expose())?;
+    let client =
+        CoreClient::from_provider_metadata(meta, client_id, secret).set_redirect_uri(redirect);
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-    let step_up = session.get::<uuid::Uuid>(K_STAFF).await.map_err(session_err)?.is_some();
+    let step_up = session
+        .get::<uuid::Uuid>(K_STAFF)
+        .await
+        .map_err(session_err)?
+        .is_some();
     let mut request = client
-        .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
+        .authorize_url(
+            CoreAuthenticationFlow::AuthorizationCode,
+            CsrfToken::new_random,
+            Nonce::new_random,
+        )
         .set_pkce_challenge(challenge);
     for scope in cfg.scopes.iter().filter(|s| s.as_str() != "openid") {
         request = request.add_scope(Scope::new(scope.clone()));
@@ -282,7 +351,10 @@ async fn login_inner(
         return_to,
         step_up,
     };
-    session.insert(K_PENDING, pending).await.map_err(session_err)?;
+    session
+        .insert(K_PENDING, pending)
+        .await
+        .map_err(session_err)?;
     Ok(found(url.as_str()))
 }
 
@@ -314,7 +386,8 @@ async fn deny(st: &AdminState, sub: Option<&str>, reason: &str, ip_hash: Option<
         }
         Err(e) => tracing::error!(error = %e, "could not audit a denied login"),
     }
-    ApiError::forbidden("This account may not use the console.").with_extra(json!({ "code": "login_denied", "reason": reason }))
+    ApiError::forbidden("This account may not use the console.")
+        .with_extra(json!({ "code": "login_denied", "reason": reason }))
 }
 
 async fn callback_inner(
@@ -328,7 +401,9 @@ async fn callback_inner(
     let cfg = &st.app.cfg.oidc;
     let pending: Option<Pending> = session.remove(K_PENDING).await.map_err(session_err)?;
     let Some(pending) = pending else {
-        return Err(ApiError::bad_request("No login is in progress for this browser. Start again."));
+        return Err(ApiError::bad_request(
+            "No login is in progress for this browser. Start again.",
+        ));
     };
     if let Some(err) = q.get("error") {
         tracing::info!(error = %err, "the provider refused the login");
@@ -338,12 +413,16 @@ async fn callback_inner(
         return Err(ApiError::bad_request("The callback needs code and state."));
     };
     if !tokens_equal(state, &pending.state) {
-        return Err(ApiError::bad_request("The login state does not match. Start again."));
+        return Err(ApiError::bad_request(
+            "The login state does not match. Start again.",
+        ));
     }
 
     let meta = st.auth.provider(cfg, now).await?;
-    let (client_id, secret, redirect) = client_parts(cfg, st.app.cfg.secrets.oidc_client_secret.expose())?;
-    let client = CoreClient::from_provider_metadata(meta, client_id, secret).set_redirect_uri(redirect);
+    let (client_id, secret, redirect) =
+        client_parts(cfg, st.app.cfg.secrets.oidc_client_secret.expose())?;
+    let client =
+        CoreClient::from_provider_metadata(meta, client_id, secret).set_redirect_uri(redirect);
     let token = client
         .exchange_code(AuthorizationCode::new(code.clone()))
         .map_err(|e| ApiError::internal(format!("the provider has no token endpoint: {e}")))?
@@ -364,20 +443,34 @@ async fn callback_inner(
         return Err(deny(st, None, "invalid_id_token", ip_hash.as_deref()).await);
     }
     // UNVERIFIED: `IdToken` serialises as its compact JWT string.
-    let jwt = serde_json::to_value(id_token).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    let jwt = serde_json::to_value(id_token)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
     let Some(claims) = parse_claims(&jwt, &cfg.groups_claim) else {
         return Err(deny(st, None, "unreadable_claims", ip_hash.as_deref()).await);
     };
-    if claims.iat.is_some_and(|iat| (now.unix_timestamp() - iat).abs() > IAT_SKEW_SECS) {
+    if claims
+        .iat
+        .is_some_and(|iat| (now.unix_timestamp() - iat).abs() > IAT_SKEW_SECS)
+    {
         return Err(deny(st, Some(&claims.sub), "iat_skew", ip_hash.as_deref()).await);
     }
     if st.app.cfg.profile.is_live() && single_factor_only(claims.amr.as_deref()) {
         return Err(deny(st, Some(&claims.sub), "single_factor", ip_hash.as_deref()).await);
     }
     if pending.step_up
-        && claims.auth_time.is_some_and(|t| now.unix_timestamp() - t > super::STEP_UP_SECS + IAT_SKEW_SECS)
+        && claims
+            .auth_time
+            .is_some_and(|t| now.unix_timestamp() - t > super::STEP_UP_SECS + IAT_SKEW_SECS)
     {
-        return Err(deny(st, Some(&claims.sub), "stale_authentication", ip_hash.as_deref()).await);
+        return Err(deny(
+            st,
+            Some(&claims.sub),
+            "stale_authentication",
+            ip_hash.as_deref(),
+        )
+        .await);
     }
 
     let previous: Option<uuid::Uuid> = session.get(K_STAFF).await.map_err(session_err)?;
@@ -396,7 +489,12 @@ async fn callback_inner(
                 drop(tx);
                 return Err(deny(st, Some(&claims.sub), "no_group", ip_hash.as_deref()).await);
             };
-            let new = NewStaff { oidc_sub: claims.sub.clone(), email: claims.email.clone(), display_name: claims.name.clone(), role };
+            let new = NewStaff {
+                oidc_sub: claims.sub.clone(),
+                email: claims.email.clone(),
+                display_name: claims.name.clone(),
+                role,
+            };
             let u = staff::insert(&mut tx, &new).await?;
             audit::append(
                 &mut tx,
@@ -408,13 +506,23 @@ async fn callback_inner(
             u
         }
     };
-    staff::record_login(&mut tx, user.id, claims.email.as_deref(), claims.name.as_deref(), now).await?;
+    staff::record_login(
+        &mut tx,
+        user.id,
+        claims.email.as_deref(),
+        claims.name.as_deref(),
+        now,
+    )
+    .await?;
     let step_up = previous == Some(user.id.0);
     audit::append(
         &mut tx,
-        &AuditEntry::new(audit::actor::staff(user.id), if step_up { "auth.stepup" } else { "auth.login" })
-            .target("staff_user", user.id)
-            .payload(json!({ "ip_hash": ip_hash })),
+        &AuditEntry::new(
+            audit::actor::staff(user.id),
+            if step_up { "auth.stepup" } else { "auth.login" },
+        )
+        .target("staff_user", user.id)
+        .payload(json!({ "ip_hash": ip_hash })),
     )
     .await?;
     bb_db::commit(tx).await?;
@@ -422,9 +530,18 @@ async fn callback_inner(
     // A new session ID at every login (session fixation).
     session.cycle_id().await.map_err(session_err)?;
     let csrf = hex::encode(crate::entropy::random_bytes::<32>());
-    session.insert(K_STAFF, user.id.0).await.map_err(session_err)?;
-    session.insert(K_LOGIN_AT, now.unix_timestamp()).await.map_err(session_err)?;
-    session.insert(K_LAST_SEEN, now.unix_timestamp()).await.map_err(session_err)?;
+    session
+        .insert(K_STAFF, user.id.0)
+        .await
+        .map_err(session_err)?;
+    session
+        .insert(K_LOGIN_AT, now.unix_timestamp())
+        .await
+        .map_err(session_err)?;
+    session
+        .insert(K_LAST_SEEN, now.unix_timestamp())
+        .await
+        .map_err(session_err)?;
     session.insert(K_CSRF, csrf).await.map_err(session_err)?;
     metrics::counter!("bb_admin_logins_total", "outcome" => "ok").increment(1);
     Ok(found(&pending.return_to))
@@ -449,7 +566,11 @@ pub async fn me(Extension(actor): Extension<Actor>) -> Json<Value> {
 /// `POST /admin/api/v1/auth/logout`: deletes the server-side session and
 /// clears the cookie. The console then sends the browser to the provider's
 /// logout URL.
-pub async fn logout(State(st): State<AdminState>, session: Session, Extension(actor): Extension<Actor>) -> Response {
+pub async fn logout(
+    State(st): State<AdminState>,
+    session: Session,
+    Extension(actor): Extension<Actor>,
+) -> Response {
     let entry = AuditEntry::new(actor.audit_actor(), "auth.logout")
         .target("staff_user", actor.staff.id)
         .payload(json!({ "ip_hash": actor.ip_hash }));
@@ -477,8 +598,10 @@ mod tests {
 
     #[test]
     fn claims_are_read_from_the_payload() {
-        let token = jwt(&json!({ "sub": "u1", "email": "a@example.org", "preferred_username": "anna",
-                                  "groups": ["bl-reviewers", "other"], "amr": ["pwd", "otp"], "iat": 100 }));
+        let token = jwt(
+            &json!({ "sub": "u1", "email": "a@example.org", "preferred_username": "anna",
+                                  "groups": ["bl-reviewers", "other"], "amr": ["pwd", "otp"], "iat": 100 }),
+        );
         let c = parse_claims(&token, "groups").unwrap_or_default();
         assert_eq!(c.sub, "u1");
         assert_eq!(c.name.as_deref(), Some("anna"));
@@ -492,7 +615,10 @@ mod tests {
     #[test]
     fn single_factor_detection() {
         assert!(single_factor_only(Some(&["pwd".to_owned()])));
-        assert!(!single_factor_only(Some(&["pwd".to_owned(), "mfa".to_owned()])));
+        assert!(!single_factor_only(Some(&[
+            "pwd".to_owned(),
+            "mfa".to_owned()
+        ])));
         assert!(!single_factor_only(None));
     }
 

@@ -72,15 +72,24 @@ pub struct TextEncoder {
 
 impl std::fmt::Debug for TextEncoder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TextEncoder").field("pad_id", &self.pad_id).finish()
+        f.debug_struct("TextEncoder")
+            .field("pad_id", &self.pad_id)
+            .finish()
     }
 }
 
 impl TextEncoder {
     /// Loads `tokenizer.json` and configures truncation to `max_len` tokens
     /// with `stride` overlapping tokens between windows.
-    pub fn load(path: &Path, max_len: usize, stride: usize, pair_truncation: Truncate, pad_id: i64) -> Result<Self> {
-        let base = Tokenizer::from_file(path).map_err(|e| tok_err(format!("{}: {e}", path.display())))?;
+    pub fn load(
+        path: &Path,
+        max_len: usize,
+        stride: usize,
+        pair_truncation: Truncate,
+        pad_id: i64,
+    ) -> Result<Self> {
+        let base =
+            Tokenizer::from_file(path).map_err(|e| tok_err(format!("{}: {e}", path.display())))?;
         Self::from_tokenizer(base, max_len, stride, pair_truncation, pad_id)
     }
 
@@ -113,13 +122,21 @@ impl TextEncoder {
             .map_err(tok_err)?;
         single.with_padding(None);
 
-        Ok(Self { pair, single, pad_id })
+        Ok(Self {
+            pair,
+            single,
+            pad_id,
+        })
     }
 
     fn convert(e: &tokenizers::Encoding) -> Encoded {
         Encoded {
             ids: e.get_ids().iter().map(|v| i64::from(*v)).collect(),
-            mask: e.get_attention_mask().iter().map(|v| i64::from(*v)).collect(),
+            mask: e
+                .get_attention_mask()
+                .iter()
+                .map(|v| i64::from(*v))
+                .collect(),
             type_ids: e.get_type_ids().iter().map(|v| i64::from(*v)).collect(),
             offsets: e.get_offsets().to_vec(),
             seq_ids: e.get_sequence_ids(),
@@ -145,7 +162,11 @@ impl TextEncoder {
     /// limits applied beyond the window.
     pub fn count(&self, text: &str) -> Result<usize> {
         let enc = self.single.encode(text, true).map_err(tok_err)?;
-        let overflow: usize = enc.get_overflowing().iter().map(tokenizers::Encoding::len).sum();
+        let overflow: usize = enc
+            .get_overflowing()
+            .iter()
+            .map(tokenizers::Encoding::len)
+            .sum();
         Ok(enc.len() + overflow)
     }
 
@@ -167,11 +188,11 @@ impl TextEncoder {
         for e in items {
             let pad = width - e.ids.len();
             ids.extend_from_slice(&e.ids);
-            ids.extend(std::iter::repeat(self.pad_id).take(pad));
+            ids.extend(std::iter::repeat_n(self.pad_id, pad));
             mask.extend_from_slice(&e.mask);
-            mask.extend(std::iter::repeat(0).take(pad));
+            mask.extend(std::iter::repeat_n(0, pad));
             types.extend_from_slice(&e.type_ids);
-            types.extend(std::iter::repeat(0).take(pad));
+            types.extend(std::iter::repeat_n(0, pad));
         }
         let shape = vec![batch, width];
         let mut feeds = Vec::with_capacity(input_names.len());

@@ -139,7 +139,11 @@ export function MergeQueueScreen(): ReactElement {
                 {canDecide ? (
                   <td>
                     <Checkbox
-                      label={<span className="sr-only">Select {pair.a.name} and {pair.b.name}</span>}
+                      label={
+                        <span className="sr-only">
+                          Select {pair.a.name} and {pair.b.name}
+                        </span>
+                      }
                       checked={picked.has(pair.id)}
                       onChange={(event) => {
                         toggle(pair.id, event.target.checked);
@@ -152,7 +156,8 @@ export function MergeQueueScreen(): ReactElement {
                     <span className="font-medium">{side.name}</span>{" "}
                     <MaybeTier tier={side.published_tier} none="" compact />
                     <div className="text-xs text-slate-600">
-                      {side.country ?? "country unknown"} · {formatYears(side.begin_year, side.end_year)}
+                      {side.country ?? "country unknown"} ·{" "}
+                      {formatYears(side.begin_year, side.end_year)}
                     </div>
                   </td>
                 ))}
@@ -183,7 +188,13 @@ function MatchMark({ match }: { match: FactMatch }): ReactElement | null {
   return <Badge tone={match === "same" ? "ok" : "danger"}>{MATCH_TEXT[match]}</Badge>;
 }
 
-function ListCell({ items, shared }: { items: readonly string[]; shared: readonly string[] }): ReactElement {
+function ListCell({
+  items,
+  shared,
+}: {
+  items: readonly string[];
+  shared: readonly string[];
+}): ReactElement {
   if (items.length === 0) return <span className="text-slate-600">—</span>;
   return (
     <ul>
@@ -265,7 +276,8 @@ function Compare({ pair }: { pair: MergeCandidate }): ReactElement {
     },
   });
 
-  const idsOf = (s: MergeSide): string[] => s.external_ids.map((x) => `${x.source}: ${x.external_id}`);
+  const idsOf = (s: MergeSide): string[] =>
+    s.external_ids.map((x) => `${x.source}: ${x.external_id}`);
   const sharedAliases = sharedItems(a.aliases, b.aliases);
   const sharedIds = sharedItems(idsOf(a), idsOf(b));
   // Members, labels and releases come as one `edges` list per side.
@@ -286,7 +298,9 @@ function Compare({ pair }: { pair: MergeCandidate }): ReactElement {
     <div>
       <Panel title={`Score ${pair.score.toFixed(2)}`}>
         <table className="bb-table">
-          <caption className="sr-only">Side-by-side comparison; shared and conflicting facts are labelled</caption>
+          <caption className="sr-only">
+            Side-by-side comparison; shared and conflicting facts are labelled
+          </caption>
           <thead>
             <tr>
               <th scope="col">Fact</th>
@@ -309,8 +323,16 @@ function Compare({ pair }: { pair: MergeCandidate }): ReactElement {
               b={formatYears(b.begin_year, b.end_year)}
               match={matchScalar(a.begin_year, b.begin_year)}
             />
-            <CompareRow label="Descriptor" a={a.disambiguation ?? "—"} b={b.disambiguation ?? "—"} />
-            <CompareRow label="Aliases" a={side(a, a.aliases, sharedAliases)} b={side(b, b.aliases, sharedAliases)} />
+            <CompareRow
+              label="Descriptor"
+              a={a.disambiguation ?? "—"}
+              b={b.disambiguation ?? "—"}
+            />
+            <CompareRow
+              label="Aliases"
+              a={side(a, a.aliases, sharedAliases)}
+              b={side(b, b.aliases, sharedAliases)}
+            />
             {edgeRows.map((row) => (
               <CompareRow
                 key={row.label}
@@ -319,7 +341,11 @@ function Compare({ pair }: { pair: MergeCandidate }): ReactElement {
                 b={side(b, row.namesB, row.shared)}
               />
             ))}
-            <CompareRow label="External IDs" a={side(a, idsOf(a), sharedIds)} b={side(b, idsOf(b), sharedIds)} />
+            <CompareRow
+              label="External IDs"
+              a={side(a, idsOf(a), sharedIds)}
+              b={side(b, idsOf(b), sharedIds)}
+            />
             <CompareRow
               label="Published tier"
               a={<MaybeTier tier={a.published_tier} none="none" />}
@@ -399,7 +425,9 @@ function Compare({ pair }: { pair: MergeCandidate }): ReactElement {
                 />
                 <span>
                   {index === 0 ? "A" : "B"}: {s.name}
-                  {defaultSurvivor(a, b) === s.id ? " (default: has a MusicBrainz ID, or is older)" : ""}
+                  {defaultSurvivor(a, b) === s.id
+                    ? " (default: has a MusicBrainz ID, or is older)"
+                    : ""}
                 </span>
               </label>
             ))}
@@ -524,7 +552,9 @@ export function MergeCompareScreen({ candidateId }: { candidateId: string }): Re
           </Link>
         }
       />
-      {error !== null && error !== undefined ? <ErrorNotice error={error} onRetry={list.refetch} /> : null}
+      {error !== null && error !== undefined ? (
+        <ErrorNotice error={error} onRetry={list.refetch} />
+      ) : null}
       {pair ? <Compare key={pair.id} pair={pair} /> : null}
       {!pair && searching && (error === null || error === undefined) ? <Loading /> : null}
       {!pair && !searching && pending.isSuccess && deferred.isSuccess ? (

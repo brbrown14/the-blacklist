@@ -5,8 +5,8 @@
 //! `eval teacher` command uses in the `eval` database to label a fixed chunk
 //! set again. Run output goes to files, never to tables.
 
-use bb_core::ids::{ChunkId, ClaimId, DocId, RunId, TrainLabelId};
 use bb_core::ids::EntityId;
+use bb_core::ids::{ChunkId, ClaimId, DocId, RunId, TrainLabelId};
 use bb_core::Result;
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -42,7 +42,18 @@ pub struct RunChunkRow {
 /// The `run_chunk` rows of one run, best retrieval score first (ties by
 /// chunk ID).
 pub async fn run_chunks(conn: &mut Conn, run_id: RunId) -> Result<Vec<RunChunkRow>> {
-    type Row = (Uuid, String, i32, String, Option<f32>, Option<f32>, Vec<String>, bool, bool, Option<Value>);
+    type Row = (
+        Uuid,
+        String,
+        i32,
+        String,
+        Option<f32>,
+        Option<f32>,
+        Vec<String>,
+        bool,
+        bool,
+        Option<Value>,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT rc.chunk_id, encode(d.content_hash, 'hex'), c.seq, c.lang, rc.retrieval_score, rc.rerank_score,
                 rc.sources, rc.extracted, rc.gated_out, rc.stage_outputs
@@ -74,7 +85,10 @@ pub async fn run_chunks(conn: &mut Conn, run_id: RunId) -> Result<Vec<RunChunkRo
 }
 
 /// The content key parts of some chunks: `(chunk, content hash hex, seq, lang)`.
-pub async fn chunk_keys(conn: &mut Conn, chunk_ids: &[Uuid]) -> Result<Vec<(ChunkId, String, i32, String)>> {
+pub async fn chunk_keys(
+    conn: &mut Conn,
+    chunk_ids: &[Uuid],
+) -> Result<Vec<(ChunkId, String, i32, String)>> {
     if chunk_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -87,7 +101,10 @@ pub async fn chunk_keys(conn: &mut Conn, chunk_ids: &[Uuid]) -> Result<Vec<(Chun
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|r| (ChunkId(r.0), r.1, r.2, r.3)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| (ChunkId(r.0), r.1, r.2, r.3))
+        .collect())
 }
 
 /// A chunk found by its content key.
@@ -108,9 +125,13 @@ pub struct KeyedChunk {
 /// The chunk with content key `<content_hash hex>:<seq>`. When several
 /// documents share the content hash, the latest version with the lowest ID
 /// is taken. `None` for an unknown key or a hash that is not hex.
-pub async fn chunk_by_key(conn: &mut Conn, content_hash_hex: &str, seq: i32) -> Result<Option<KeyedChunk>> {
+pub async fn chunk_by_key(
+    conn: &mut Conn,
+    content_hash_hex: &str,
+    seq: i32,
+) -> Result<Option<KeyedChunk>> {
     let is_hex = !content_hash_hex.is_empty()
-        && content_hash_hex.len() % 2 == 0
+        && content_hash_hex.len().is_multiple_of(2)
         && content_hash_hex.bytes().all(|b| b.is_ascii_hexdigit());
     if !is_hex {
         return Ok(None);
@@ -129,7 +150,13 @@ pub async fn chunk_by_key(conn: &mut Conn, content_hash_hex: &str, seq: i32) -> 
     .fetch_optional(conn)
     .await
     .db()?;
-    Ok(row.map(|r| KeyedChunk { chunk_id: ChunkId(r.0), doc_id: DocId(r.1), lang: r.2, text: r.3, prev_text: r.4 }))
+    Ok(row.map(|r| KeyedChunk {
+        chunk_id: ChunkId(r.0),
+        doc_id: DocId(r.1),
+        lang: r.2,
+        text: r.3,
+        prev_text: r.4,
+    }))
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -289,7 +316,10 @@ pub async fn requeue_train_label(
 }
 
 /// Status, payload and `located` document of one `train_label` row.
-pub async fn train_label_result(conn: &mut Conn, id: TrainLabelId) -> Result<Option<(String, Option<Value>, Option<Value>)>> {
+pub async fn train_label_result(
+    conn: &mut Conn,
+    id: TrainLabelId,
+) -> Result<Option<(String, Option<Value>, Option<Value>)>> {
     sqlx::query_as("SELECT status::text, payload, located FROM train_label WHERE id = $1")
         .bind(id.0)
         .fetch_optional(conn)

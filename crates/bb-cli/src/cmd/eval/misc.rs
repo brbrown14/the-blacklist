@@ -21,7 +21,9 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::reference::{self, Snapshot};
-use super::{absolute, config_hash, emit, eval_root, git_commit, wall_now, write_json, write_jsonl};
+use super::{
+    absolute, config_hash, emit, eval_root, git_commit, wall_now, write_json, write_jsonl,
+};
 use crate::cmd::Ctx;
 
 /// Most problems listed in the `import-reference` report.
@@ -45,7 +47,10 @@ pub async fn er_rows(env: &Env, snapshot: &Snapshot) -> anyhow::Result<(Vec<Valu
             // Both external IDs already belong to one entity: the resolver
             // (or a person) merged them before this run.
             let log = er_repo::merge_log_for_entity(&mut conn, a, 200).await?;
-            let merges: Vec<_> = log.iter().filter(|l| l.op == "merge" && l.undone_at.is_none() && l.survivor_id == a.0).collect();
+            let merges: Vec<_> = log
+                .iter()
+                .filter(|l| l.op == "merge" && l.undone_at.is_none() && l.survivor_id == a.0)
+                .collect();
             let actors: Vec<&str> = merges.iter().map(|l| l.actor.as_str()).collect();
             // Which of the survivor's merges joined these two IDs is not
             // recorded per external ID; `auto` is claimed only when every
@@ -63,7 +68,10 @@ pub async fn er_rows(env: &Env, snapshot: &Snapshot) -> anyhow::Result<(Vec<Valu
             }));
             continue;
         }
-        let (Some(pa), Some(pb)) = (er_repo::load_profile(&mut conn, a).await?, er_repo::load_profile(&mut conn, b).await?) else {
+        let (Some(pa), Some(pb)) = (
+            er_repo::load_profile(&mut conn, a).await?,
+            er_repo::load_profile(&mut conn, b).await?,
+        ) else {
             unresolved += 1;
             continue;
         };
@@ -109,7 +117,11 @@ pub async fn er_rows(env: &Env, snapshot: &Snapshot) -> anyhow::Result<(Vec<Valu
 /// `eval er`: a run directory with `run.json` and `er.jsonl`.
 pub async fn er(reference: &Path, ctx: &Ctx) -> anyhow::Result<()> {
     let snapshot = Snapshot::load(reference)?;
-    anyhow::ensure!(!snapshot.pairs.is_empty(), "snapshot {} has no er_pairs.jsonl rows", snapshot.name);
+    anyhow::ensure!(
+        !snapshot.pairs.is_empty(),
+        "snapshot {} has no er_pairs.jsonl rows",
+        snapshot.name
+    );
     let env = ctx.env().await?;
     let started = wall_now();
     let (rows, unresolved) = er_rows(&env, &snapshot).await?;
@@ -171,12 +183,23 @@ pub async fn import_reference(reference: &Path, check: bool, ctx: &Ctx) -> anyho
         match found.len() {
             0 => {
                 bands_unresolved += 1;
-                problem("band.unresolved", &band.ref_id, format!("none of {} external ID(s) is in entity_external_id", band.ids.len()));
+                problem(
+                    "band.unresolved",
+                    &band.ref_id,
+                    format!(
+                        "none of {} external ID(s) is in entity_external_id",
+                        band.ids.len()
+                    ),
+                );
             }
             1 => bands_resolved += 1,
             n => {
                 bands_ambiguous += 1;
-                problem("band.ambiguous", &band.ref_id, format!("its external IDs belong to {n} different entities"));
+                problem(
+                    "band.ambiguous",
+                    &band.ref_id,
+                    format!("its external IDs belong to {n} different entities"),
+                );
             }
         }
     }
@@ -195,24 +218,41 @@ pub async fn import_reference(reference: &Path, check: bool, ctx: &Ctx) -> anyho
                 (false, true) => "a",
                 _ => "b",
             };
-            problem("pair.unresolved", &pair.pair_id, format!("side {side} is not in entity_external_id"));
+            problem(
+                "pair.unresolved",
+                &pair.pair_id,
+                format!("side {side} is not in entity_external_id"),
+            );
         }
     }
 
     // --- Claim items ------------------------------------------------------------
-    let (mut claims_ok, mut claims_bad_key, mut claims_no_chunk, mut claims_bad_offsets, mut claims_quote_differs) =
-        (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (
+        mut claims_ok,
+        mut claims_bad_key,
+        mut claims_no_chunk,
+        mut claims_bad_offsets,
+        mut claims_quote_differs,
+    ) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut claims_checked = 0usize;
     for item in snapshot.claims.iter().filter(|c| c.live) {
         claims_checked += 1;
         let Some((hash, seq)) = reference::split_chunk_key(&item.chunk_key) else {
             claims_bad_key += 1;
-            problem("claim.chunk_key", &item.ref_claim_id, format!("{:?} is not <content_hash>:<seq>", item.chunk_key));
+            problem(
+                "claim.chunk_key",
+                &item.ref_claim_id,
+                format!("{:?} is not <content_hash>:<seq>", item.chunk_key),
+            );
             continue;
         };
         let Some(chunk) = eval_repo::chunk_by_key(&mut conn, hash, seq).await? else {
             claims_no_chunk += 1;
-            problem("claim.chunk_missing", &item.ref_claim_id, format!("no chunk with key {}", item.chunk_key));
+            problem(
+                "claim.chunk_missing",
+                &item.ref_claim_id,
+                format!("no chunk with key {}", item.chunk_key),
+            );
             continue;
         };
         let Some(slice) = chunk.text.get(item.quote_start..item.quote_end) else {
@@ -220,14 +260,23 @@ pub async fn import_reference(reference: &Path, check: bool, ctx: &Ctx) -> anyho
             problem(
                 "claim.offsets",
                 &item.ref_claim_id,
-                format!("{}..{} is not a slice of the stored chunk ({} bytes)", item.quote_start, item.quote_end, chunk.text.len()),
+                format!(
+                    "{}..{} is not a slice of the stored chunk ({} bytes)",
+                    item.quote_start,
+                    item.quote_end,
+                    chunk.text.len()
+                ),
             );
             continue;
         };
         match &item.quote {
             Some(quote) if quote != slice => {
                 claims_quote_differs += 1;
-                problem("claim.quote", &item.ref_claim_id, "the quote differs from the stored chunk at its offsets".to_owned());
+                problem(
+                    "claim.quote",
+                    &item.ref_claim_id,
+                    "the quote differs from the stored chunk at its offsets".to_owned(),
+                );
             }
             _ => claims_ok += 1,
         }
@@ -257,7 +306,11 @@ pub async fn import_reference(reference: &Path, check: bool, ctx: &Ctx) -> anyho
         "problems": problems,
     });
     emit(&report)?;
-    anyhow::ensure!(!check || ok, "import-reference --check: {n_problems} problem(s) in snapshot {}", snapshot.name);
+    anyhow::ensure!(
+        !check || ok,
+        "import-reference --check: {n_problems} problem(s) in snapshot {}",
+        snapshot.name
+    );
     Ok(())
 }
 
@@ -265,10 +318,14 @@ pub async fn import_reference(reference: &Path, check: bool, ctx: &Ctx) -> anyho
 pub fn export_schema(out: Option<PathBuf>) -> anyhow::Result<()> {
     let path = out.unwrap_or_else(|| eval_root().join("features.schema.json"));
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
     }
     let names = features::schema();
-    write_json(&path, &json!({"feature_schema_version": features::FEATURE_SCHEMA_VERSION, "features": names}))?;
+    write_json(
+        &path,
+        &json!({"feature_schema_version": features::FEATURE_SCHEMA_VERSION, "features": names}),
+    )?;
     emit(&json!({
         "path": absolute(&path),
         "feature_schema_version": features::FEATURE_SCHEMA_VERSION,

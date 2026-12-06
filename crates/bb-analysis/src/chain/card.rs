@@ -38,7 +38,9 @@ impl Target {
     /// non-ambiguous alias, as a whole-word substring).
     #[must_use]
     pub fn named_in(&self, text_match_form: &str) -> bool {
-        self.name_norms.iter().any(|n| contains_word(text_match_form, n))
+        self.name_norms
+            .iter()
+            .any(|n| contains_word(text_match_form, n))
     }
 }
 
@@ -53,8 +55,14 @@ pub fn contains_word(haystack: &str, needle: &str) -> bool {
     while let Some(rel) = haystack.get(from..).and_then(|h| h.find(needle)) {
         let at = from + rel;
         let end = at + needle.len();
-        let before_ok = haystack[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
-        let after_ok = haystack[end..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+        let before_ok = haystack[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let after_ok = haystack[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric());
         if before_ok && after_ok {
             return true;
         }
@@ -72,7 +80,8 @@ pub async fn load_target(conn: &mut Conn, entity_id: EntityId) -> Result<Target>
     let mut name_norms: Vec<String> = Vec::new();
     let mut push = |norm: &str| {
         let n = norm.trim();
-        if n.chars().count() >= MIN_NAME_CHARS_FOR_TEXT_MATCH && !name_norms.iter().any(|x| x == n) {
+        if n.chars().count() >= MIN_NAME_CHARS_FOR_TEXT_MATCH && !name_norms.iter().any(|x| x == n)
+        {
             name_norms.push(n.to_owned());
         }
     };
@@ -83,8 +92,16 @@ pub async fn load_target(conn: &mut Conn, entity_id: EntityId) -> Result<Target>
         }
     }
 
-    let namesakes: BTreeSet<EntityId> = analysis::namesake_ids(conn, entity_id).await?.into_iter().collect();
-    Ok(Target { entity, card, name_norms, namesakes })
+    let namesakes: BTreeSet<EntityId> = analysis::namesake_ids(conn, entity_id)
+        .await?
+        .into_iter()
+        .collect();
+    Ok(Target {
+        entity,
+        card,
+        name_norms,
+        namesakes,
+    })
 }
 
 #[cfg(test)]

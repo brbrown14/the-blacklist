@@ -1,10 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import {
-  createShortcutMatcher,
-  isEditableTarget,
-  type ShortcutBinding,
-} from "./shortcuts";
+import { createShortcutMatcher, isEditableTarget, type ShortcutBinding } from "./shortcuts";
 
 /**
  * Binds a shortcut table to the document while the component is mounted.

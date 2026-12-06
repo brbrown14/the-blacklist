@@ -26,7 +26,9 @@ describe("citation markers", () => {
   });
 
   it("splits a summary into text and numbered citations", () => {
-    const segments = parseSummary(`A member was convicted in 2004 [c:${A}]. The band released two albums [c:${B}].`);
+    const segments = parseSummary(
+      `A member was convicted in 2004 [c:${A}]. The band released two albums [c:${B}].`,
+    );
     expect(segments).toEqual([
       { kind: "text", text: "A member was convicted in 2004" },
       { kind: "citation", claimId: A, number: 1 },

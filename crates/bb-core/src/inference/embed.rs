@@ -73,8 +73,15 @@ impl Embedder for HttpEmbedder {
     async fn embed(&self, inputs: &[String]) -> Result<Vec<Vec<f32>>> {
         let mut out: Vec<Vec<f32>> = Vec::with_capacity(inputs.len());
         for group in inputs.chunks(self.batch) {
-            let req = EmbedRequest { model: &self.model, input: group, encoding_format: "float" };
-            let resp: EmbedResponse = self.http.post_json(SERVICE, &self.base_url, "/v1/embeddings", &req).await?;
+            let req = EmbedRequest {
+                model: &self.model,
+                input: group,
+                encoding_format: "float",
+            };
+            let resp: EmbedResponse = self
+                .http
+                .post_json(SERVICE, &self.base_url, "/v1/embeddings", &req)
+                .await?;
             if resp.data.len() != group.len() {
                 return Err(Error::upstream(
                     SERVICE,
@@ -87,7 +94,11 @@ impl Embedder for HttpEmbedder {
                 if item.embedding.len() != self.dim {
                     return Err(Error::upstream_fatal(
                         SERVICE,
-                        format!("vector has {} dimensions, expected {}", item.embedding.len(), self.dim),
+                        format!(
+                            "vector has {} dimensions, expected {}",
+                            item.embedding.len(),
+                            self.dim
+                        ),
                     ));
                 }
                 out.push(item.embedding);

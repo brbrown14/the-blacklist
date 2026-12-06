@@ -46,8 +46,10 @@ def test_shard_round_trip(tmp_path: Path) -> None:
     second = entry({**REQUEST, "seed": 8}, '{"label": "no"}')
     directory = tmp_path / "s4@1"
     for e in (first, second):
-        write_shard(directory / f"{e.key[:2]}.jsonl.zst", [
-            x for x in (first, second) if x.key[:2] == e.key[:2]])
+        write_shard(
+            directory / f"{e.key[:2]}.jsonl.zst",
+            [x for x in (first, second) if x.key[:2] == e.key[:2]],
+        )
     store, problems = load_store(directory)
     assert problems == []
     assert store == {first.key: first, second.key: second}
@@ -71,4 +73,7 @@ def test_diff_stores() -> None:
     b = entry({**REQUEST, "seed": 8}, "two")
     changed = Entry(a.key, "other", a.request, 10, 5, 120.0)
     assert diff_stores({a.key: a}, {a.key: changed, b.key: b}) == {
-        "added": [b.key], "removed": [], "changed": [a.key]}
+        "added": [b.key],
+        "removed": [],
+        "changed": [a.key],
+    }

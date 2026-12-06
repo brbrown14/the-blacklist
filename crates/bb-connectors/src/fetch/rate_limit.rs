@@ -21,7 +21,7 @@ use super::breaker::SIGNAL_WINDOW_SECS;
 /// Largest adaptive slow-down factor.
 const MAX_SLOW_FACTOR: f64 = 16.0;
 /// The slow-down decays back to 1 over this long.
-const SLOW_DECAY: Duration = Duration::from_secs(24 * 3600);
+const SLOW_DECAY: Duration = Duration::from_hours(24);
 
 struct Bucket {
     base_delay_ms: u64,
@@ -38,7 +38,8 @@ struct Bucket {
 // `check()` returning `Err(NotUntil)` and `NotUntil::wait_time_from`.
 fn new_governor(delay_ms: u64) -> DefaultDirectRateLimiter {
     let period = Duration::from_millis(delay_ms.max(1));
-    let quota = Quota::with_period(period).unwrap_or_else(|| Quota::per_second(std::num::NonZeroU32::MIN));
+    let quota =
+        Quota::with_period(period).unwrap_or_else(|| Quota::per_second(std::num::NonZeroU32::MIN));
     RateLimiter::direct(quota)
 }
 
@@ -105,7 +106,11 @@ pub struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut buckets = self.limiter.buckets.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut buckets = self
+            .limiter
+            .buckets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(b) = buckets.get_mut(&self.key) {
             b.in_flight = false;
         }
@@ -123,10 +128,17 @@ impl Limiter {
     /// (domain delay or crawl-delay, whichever is larger); `jitter_max` the
     /// largest jitter fraction (0.3, or 1.0 for strict domains). On refusal
     /// returns how long to wait before trying again.
-    pub fn try_acquire(self: &Arc<Self>, key: &str, delay_ms: u64, jitter_max: f64) -> Result<Slot, Duration> {
+    pub fn try_acquire(
+        self: &Arc<Self>,
+        key: &str,
+        delay_ms: u64,
+        jitter_max: f64,
+    ) -> Result<Slot, Duration> {
         let now = Instant::now();
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        let bucket = buckets.entry(key.to_owned()).or_insert_with(|| Bucket::new(delay_ms, now));
+        let bucket = buckets
+            .entry(key.to_owned())
+            .or_insert_with(|| Bucket::new(delay_ms, now));
         if bucket.base_delay_ms != delay_ms {
             // The floor changed (seed data or crawl-delay). `not_before` is
             // kept, so the fresh governor cannot grant an early request.
@@ -149,7 +161,10 @@ impl Limiter {
         };
         bucket.in_flight = true;
         bucket.not_before = now + next_gap(delay_ms, factor, jitter_max, fastrand::f64());
-        Ok(Slot { limiter: Arc::clone(self), key: key.to_owned() })
+        Ok(Slot {
+            limiter: Arc::clone(self),
+            key: key.to_owned(),
+        })
     }
 
     /// Doubles the bucket's delay (after a 429 or 503); decays over 24 h.
@@ -231,8 +246,8 @@ mod tests {
     #[test]
     fn factor_decays_to_one() {
         assert!((decayed_factor(4.0, Duration::ZERO) - 4.0).abs() < 1e-9);
-        assert!((decayed_factor(4.0, Duration::from_secs(12 * 3600)) - 2.5).abs() < 1e-9);
-        assert!((decayed_factor(4.0, Duration::from_secs(48 * 3600)) - 1.0).abs() < 1e-9);
+        assert!((decayed_factor(4.0, Duration::from_hours(12)) - 2.5).abs() < 1e-9);
+        assert!((decayed_factor(4.0, Duration::from_hours(48)) - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -248,12 +263,16 @@ mod tests {
     #[test]
     fn one_request_at_a_time_and_never_closer_than_the_delay() {
         let limiter = Arc::new(Limiter::new());
-        let slot = limiter.try_acquire("example.com", 60_000, 0.3).expect("first request passes");
+        let slot = limiter
+            .try_acquire("example.com", 60_000, 0.3)
+            .expect("first request passes");
         // In flight: refused.
         assert!(limiter.try_acquire("example.com", 60_000, 0.3).is_err());
         drop(slot);
         // Finished, but the delay has not passed.
-        let wait = limiter.try_acquire("example.com", 60_000, 0.3).expect_err("second request must wait");
+        let wait = limiter
+            .try_acquire("example.com", 60_000, 0.3)
+            .expect_err("second request must wait");
         assert!(wait > Duration::from_secs(50));
         // Another domain is unaffected.
         assert!(limiter.try_acquire("example.org", 60_000, 0.3).is_ok());
@@ -264,7 +283,9 @@ mod tests {
         let limiter = Arc::new(Limiter::new());
         drop(limiter.try_acquire("a.example", 1000, 0.0));
         limiter.hold("a.example", Duration::from_secs(120));
-        let wait = limiter.try_acquire("a.example", 1000, 0.0).expect_err("held");
+        let wait = limiter
+            .try_acquire("a.example", 1000, 0.0)
+            .expect_err("held");
         assert!(wait > Duration::from_secs(100));
         assert_eq!(limiter.note_block_signal("a.example"), 1);
         assert_eq!(limiter.note_block_signal("a.example"), 2);

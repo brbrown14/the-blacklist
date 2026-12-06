@@ -30,10 +30,20 @@ from blacklist_eval.metrics.base import BASIS_SYSTEM, Metric
 Metrics = Mapping[str, Metric]
 
 OPS: dict[str, Callable[[float, float], bool]] = {
-    "<=": operator.le, ">=": operator.ge, "==": operator.eq, "<": operator.lt, ">": operator.gt,
+    "<=": operator.le,
+    ">=": operator.ge,
+    "==": operator.eq,
+    "<": operator.lt,
+    ">": operator.gt,
 }
-GATE_ALIASES = {"a": "ci", "b": "box", "c": "rules", "t": "teacher", "r": "release",
-                "p": "promotion"}
+GATE_ALIASES = {
+    "a": "ci",
+    "b": "box",
+    "c": "rules",
+    "t": "teacher",
+    "r": "release",
+    "p": "promotion",
+}
 EXIT_CODES = {"pass": 0, "needs_approval": 0, "fail": 1, "p6_pending": 3}
 
 
@@ -92,13 +102,20 @@ class GateResult:
 
     def to_json(self) -> dict[str, Any]:
         """The content of `gate.json`."""
-        return {"schema": SCHEMA_VERSION, "gate": self.gate, "title": self.title,
-                "mode": self.mode, "outcome": self.outcome, "notes": self.notes,
-                "checks": [c.to_json() for c in self.checks]}
+        return {
+            "schema": SCHEMA_VERSION,
+            "gate": self.gate,
+            "title": self.title,
+            "mode": self.mode,
+            "outcome": self.outcome,
+            "notes": self.notes,
+            "checks": [c.to_json() for c in self.checks],
+        }
 
 
-def external_metric(key: str, label: str, value: float, mode: str, *, x: int | None = None,
-                    n: int | None = None) -> Metric:
+def external_metric(
+    key: str, label: str, value: float, mode: str, *, x: int | None = None, n: int | None = None
+) -> Metric:
     """A metric from an input outside the run directory (parity, churn, …)."""
     return Metric(key, label, float(value), x=x, n=n, mode=mode, basis=BASIS_SYSTEM, unit="value")
 
@@ -168,8 +185,9 @@ def _threshold(check: Mapping[str, Any], key: str, inputs: GateInputs) -> tuple[
 
 def _delta(check: Mapping[str, Any], key: str, inputs: GateInputs) -> tuple[str, str]:
     on_test = check.get("on") == "test"
-    new_space, base_space = (inputs.test_new, inputs.test_base) if on_test \
-        else (inputs.new, inputs.base)
+    new_space, base_space = (
+        (inputs.test_new, inputs.test_base) if on_test else (inputs.new, inputs.base)
+    )
     if new_space is None or base_space is None:
         if on_test:
             return ("pending", "sealed-test runs not supplied")
@@ -198,8 +216,9 @@ def _stage_table(gates: Mapping[str, Any], stage: str | None) -> Mapping[str, An
     return entry if isinstance(entry, dict) else None
 
 
-def _p1(check: Mapping[str, Any], gates: Mapping[str, Any],
-        inputs: GateInputs) -> list[CheckResult]:
+def _p1(
+    check: Mapping[str, Any], gates: Mapping[str, Any], inputs: GateInputs
+) -> list[CheckResult]:
     """P1: candidate ≥ active − tolerance on every headline metric of its
     stage, and better on at least one. A floor is a target, not a condition,
     except the floors marked `blocks = "reviewed"`."""
@@ -231,8 +250,7 @@ def _p1(check: Mapping[str, Any], gates: Mapping[str, Any],
         status, why = "fail", "no headline metric is better than the active model's"
     else:
         status, why = "pass", "not worse on any headline metric"
-    results.append(CheckResult(cid, f"{label} ({inputs.stage})", status,
-                               "; ".join([*parts, why])))
+    results.append(CheckResult(cid, f"{label} ({inputs.stage})", status, "; ".join([*parts, why])))
     for i, floor in enumerate(entry.get("floors", []), start=1):
         key, op, limit = str(floor["metric"]), str(floor["op"]), float(floor["value"])
         value = _field(inputs.new.get(key), "value")
@@ -250,8 +268,9 @@ def _p1(check: Mapping[str, Any], gates: Mapping[str, Any],
     return results
 
 
-def _p6(check: Mapping[str, Any], gates: Mapping[str, Any],
-        inputs: GateInputs) -> list[CheckResult]:
+def _p6(
+    check: Mapping[str, Any], gates: Mapping[str, Any], inputs: GateInputs
+) -> list[CheckResult]:
     """P6: on the sealed test split, a drop of more than `max_drop` in any
     headline metric of the candidate's stage blocks."""
     cid, label = str(check["id"]), str(check.get("label", "P6"))
@@ -272,9 +291,17 @@ def _p6(check: Mapping[str, Any], gates: Mapping[str, Any],
             dropped.append(key)
     # Per-metric values stay sealed: P6 reports pass or fail only.
     if dropped:
-        return [CheckResult(cid, label, "fail",
-                            f"{len(dropped)} headline metric(s) dropped by more than {max_drop:g}")]
-    return [CheckResult(cid, label, "pass", f"no headline metric dropped by more than {max_drop:g}")]
+        return [
+            CheckResult(
+                cid,
+                label,
+                "fail",
+                f"{len(dropped)} headline metric(s) dropped by more than {max_drop:g}",
+            )
+        ]
+    return [
+        CheckResult(cid, label, "pass", f"no headline metric dropped by more than {max_drop:g}")
+    ]
 
 
 def evaluate_gate(name: str, gates: Mapping[str, Any], inputs: GateInputs) -> GateResult:
@@ -283,8 +310,9 @@ def evaluate_gate(name: str, gates: Mapping[str, Any], inputs: GateInputs) -> Ga
     table = gates["gate"].get(name)
     if not isinstance(table, dict):
         raise DataError(f"unknown gate {name!r}; known: {sorted(gates['gate'])}")
-    result = GateResult(gate=name, title=str(table.get("title", name)), mode=inputs.mode,
-                        outcome="pass")
+    result = GateResult(
+        gate=name, title=str(table.get("title", name)), mode=inputs.mode, outcome="pass"
+    )
     p6_checks: list[Mapping[str, Any]] = []
     for check in table.get("check", []):
         kind = str(check.get("kind", "threshold"))
@@ -301,11 +329,16 @@ def evaluate_gate(name: str, gates: Mapping[str, Any], inputs: GateInputs) -> Ga
             table_p1 = gates.get("p1") if isinstance(gates.get("p1"), dict) else {}
             for stage in C.CHAIN_STAGES:
                 for head in (table_p1.get(stage) or {}).get("headline", []):
-                    one = {**check, "kind": "delta", "metric": head["metric"],
-                           "higher_is_better": head.get("higher_is_better", True)}
+                    one = {
+                        **check,
+                        "kind": "delta",
+                        "metric": head["metric"],
+                        "higher_is_better": head.get("higher_is_better", True),
+                    }
                     status, detail = _delta(one, str(head["metric"]), inputs)
-                    result.checks.append(CheckResult(f"{cid}[{head['metric']}]", label, status,
-                                                     detail))
+                    result.checks.append(
+                        CheckResult(f"{cid}[{head['metric']}]", label, status, detail)
+                    )
             continue
         run_one = _delta if kind == "delta" else _threshold
         if "prefix" in check:
@@ -316,8 +349,9 @@ def evaluate_gate(name: str, gates: Mapping[str, Any], inputs: GateInputs) -> Ga
                 result.checks.append(CheckResult(cid, label, status, detail))
             for key in keys:
                 status, detail = run_one(check, key, inputs)
-                result.checks.append(CheckResult(f"{cid}[{key[len(prefix):]}]", label, status,
-                                                 detail))
+                result.checks.append(
+                    CheckResult(f"{cid}[{key[len(prefix) :]}]", label, status, detail)
+                )
         else:
             status, detail = run_one(check, str(check["metric"]), inputs)
             result.checks.append(CheckResult(cid, label, status, detail))
@@ -329,8 +363,14 @@ def evaluate_gate(name: str, gates: Mapping[str, Any], inputs: GateInputs) -> Ga
     if p6_checks:
         if any(blocking(c) for c in result.checks):
             for check in p6_checks:
-                result.checks.append(CheckResult(str(check["id"]), str(check.get("label", "P6")),
-                                                 "skip", "not run: an earlier check failed"))
+                result.checks.append(
+                    CheckResult(
+                        str(check["id"]),
+                        str(check.get("label", "P6")),
+                        "skip",
+                        "not run: an earlier check failed",
+                    )
+                )
         else:
             for check in p6_checks:
                 if str(check.get("kind")) == "p6":
@@ -338,32 +378,42 @@ def evaluate_gate(name: str, gates: Mapping[str, Any], inputs: GateInputs) -> Ga
                 else:
                     run_one = _delta if check.get("kind") == "delta" else _threshold
                     status, detail = run_one(check, str(check["metric"]), inputs)
-                    result.checks.append(CheckResult(str(check["id"]),
-                                                     str(check.get("label", "")), status, detail))
+                    result.checks.append(
+                        CheckResult(str(check["id"]), str(check.get("label", "")), status, detail)
+                    )
 
     if inputs.require_reviewed and inputs.mode != C.MODE_REVIEWED:
-        result.checks.append(CheckResult("MODE", "Gate mode", "fail",
-                                         "this gate must pass in reviewed mode; the reference "
-                                         "set is below its minimum size"))
+        result.checks.append(
+            CheckResult(
+                "MODE",
+                "Gate mode",
+                "fail",
+                "this gate must pass in reviewed mode; the reference set is below its minimum size",
+            )
+        )
     statuses = [c.status for c in result.checks]
-    if any(c.status == "fail" for c in result.checks) or \
-            (inputs.strict and "skip" in statuses and not p6_checks):
-        result.outcome = "fail"
-    elif inputs.strict and any(c.status == "skip" and "earlier check" not in c.detail
-                               for c in result.checks):
+    if (
+        any(c.status == "fail" for c in result.checks)
+        or (inputs.strict and "skip" in statuses and not p6_checks)
+        or inputs.strict
+        and any(c.status == "skip" and "earlier check" not in c.detail for c in result.checks)
+    ):
         result.outcome = "fail"
     elif "pending" in statuses:
         result.outcome = "p6_pending"
-    elif "approval" in statuses or (table.get("approval_in_provisional")
-                                    and inputs.mode == C.MODE_PROVISIONAL):
+    elif "approval" in statuses or (
+        table.get("approval_in_provisional") and inputs.mode == C.MODE_PROVISIONAL
+    ):
         result.outcome = "needs_approval"
     if inputs.mode == C.MODE_PROVISIONAL:
         result.notes.append(f"gate mode is provisional — {C.PROVISIONAL_BANNER}")
         if table.get("approval_in_provisional"):
             result.notes.append("every promotion in provisional mode needs the owner's approval")
     if "skip" in statuses:
-        result.notes.append("some checks were skipped because their input was not supplied; "
-                            "run with --strict to make that a failure")
+        result.notes.append(
+            "some checks were skipped because their input was not supplied; "
+            "run with --strict to make that a failure"
+        )
     if "waived" in statuses:
         result.notes.append("waived checks need a dated entry in eval/reports/escalations.md")
     return result

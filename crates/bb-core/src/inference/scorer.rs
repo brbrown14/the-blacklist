@@ -51,9 +51,12 @@ fn one() -> u32 {
 impl FeatureSpec {
     /// Parses `feature_spec.json`.
     pub fn from_json(bytes: &[u8]) -> Result<Self> {
-        let s: Self = serde_json::from_slice(bytes).map_err(|e| Error::Invalid(format!("feature_spec.json: {e}")))?;
+        let s: Self = serde_json::from_slice(bytes)
+            .map_err(|e| Error::Invalid(format!("feature_spec.json: {e}")))?;
         if s.features.is_empty() || s.outputs.is_empty() {
-            return Err(Error::Invalid("feature_spec.json: features and outputs must not be empty".into()));
+            return Err(Error::Invalid(
+                "feature_spec.json: features and outputs must not be empty".into(),
+            ));
         }
         Ok(s)
     }
@@ -72,7 +75,11 @@ impl OnnxTabularModel {
     pub fn load(dir: &Path, version: &str) -> Result<Self> {
         let spec = FeatureSpec::from_json(&std::fs::read(dir.join(files::FEATURE_SPEC))?)?;
         let session = OnnxSession::load(&dir.join(files::SCORER), Provider::Cpu, 1)?;
-        Ok(Self { version: version.to_owned(), spec, session })
+        Ok(Self {
+            version: version.to_owned(),
+            spec,
+            session,
+        })
     }
 
     /// The feature order and output names.
@@ -97,8 +104,18 @@ impl TabularModel for OnnxTabularModel {
                 features.len()
             )));
         }
-        let feed = Feed::f32(self.spec.input.clone(), vec![1, features.len()], features.to_vec());
-        let tensors = self.session.run(vec![feed], self.spec.outputs.clone()).await?;
-        Ok(tensors.iter().map(|t| t.data.first().copied().unwrap_or(0.0)).collect())
+        let feed = Feed::f32(
+            self.spec.input.clone(),
+            vec![1, features.len()],
+            features.to_vec(),
+        );
+        let tensors = self
+            .session
+            .run(vec![feed], self.spec.outputs.clone())
+            .await?;
+        Ok(tensors
+            .iter()
+            .map(|t| t.data.first().copied().unwrap_or(0.0))
+            .collect())
     }
 }

@@ -263,7 +263,9 @@ export function EvidenceTimeline({
       ) : null}
 
       {query.isPending ? <Loading label={t("evidence.loading")} /> : null}
-      {query.isError ? <ErrorNotice error={query.error} onRetry={() => void query.refetch()} /> : null}
+      {query.isError ? (
+        <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
+      ) : null}
 
       {query.isSuccess ? (
         <>

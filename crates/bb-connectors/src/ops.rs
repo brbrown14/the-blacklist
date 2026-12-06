@@ -61,7 +61,11 @@ pub async fn seed(env: &Env, connector: &str, seed: Seed) -> Result<Enqueued> {
     ingest.registry.enabled(connector)?;
     let mut conn = bb_db::acquire(&env.pool).await?;
     let enqueued = enqueue_discover(&mut conn, connector, &seed, priority::STAFF).await?;
-    Ok(Enqueued { connector: connector.to_owned(), target: format!("{seed:?}"), enqueued })
+    Ok(Enqueued {
+        connector: connector.to_owned(),
+        target: format!("{seed:?}"),
+        enqueued,
+    })
 }
 
 /// `crawl seed <connector> … --now`: runs the discovery in this process.
@@ -72,21 +76,46 @@ pub async fn seed_now(env: &Env, connector: &str, seed: Seed) -> Result<discover
 
 /// `crawl fetch --entity <id> [--connector <name>]`: enqueues a fetch of the
 /// entity with one connector, or with every enabled connector that applies.
-pub async fn fetch_entity(env: &Env, entity_id: EntityId, connector: Option<&str>) -> Result<Vec<Enqueued>> {
+pub async fn fetch_entity(
+    env: &Env,
+    entity_id: EntityId,
+    connector: Option<&str>,
+) -> Result<Vec<Enqueued>> {
     let ingest = Ingest::shared(env)?;
     let mut conn = bb_db::acquire(&env.pool).await?;
     let entity = repo::entity::require(&mut conn, entity_id).await?;
     let targets = match connector {
         Some(name) => vec![ingest.registry.enabled(name)?],
-        None => ingest.registry.all_enabled().into_iter().filter(|c| c.applies_to(entity.kind) && c.snapshot_policy() == SnapshotPolicy::Keep).collect(),
+        None => ingest
+            .registry
+            .all_enabled()
+            .into_iter()
+            .filter(|c| c.applies_to(entity.kind) && c.snapshot_policy() == SnapshotPolicy::Keep)
+            .collect(),
     };
     let mut out = Vec::new();
     for c in targets {
         if !c.applies_to(entity.kind) {
-            return Err(Error::invalid(format!("connector {} does not apply to a {}", c.name(), entity.kind)));
+            return Err(Error::invalid(format!(
+                "connector {} does not apply to a {}",
+                c.name(),
+                entity.kind
+            )));
         }
-        let enqueued = enqueue_fetch(&mut conn, c.name(), &entity_ref(entity.kind), Some(entity_id), priority::STAFF, None).await?;
-        out.push(Enqueued { connector: c.name().to_owned(), target: entity_id.to_string(), enqueued });
+        let enqueued = enqueue_fetch(
+            &mut conn,
+            c.name(),
+            &entity_ref(entity.kind),
+            Some(entity_id),
+            priority::STAFF,
+            None,
+        )
+        .await?;
+        out.push(Enqueued {
+            connector: c.name().to_owned(),
+            target: entity_id.to_string(),
+            enqueued,
+        });
     }
     Ok(out)
 }
@@ -94,14 +123,27 @@ pub async fn fetch_entity(env: &Env, entity_id: EntityId, connector: Option<&str
 fn url_ref(url: &str, kind: EntityKind) -> Result<FetchRef> {
     let canonical = canon::canonicalize(url)?;
     if canon::is_excluded(&canonical) {
-        return Err(Error::forbidden(format!("{} is on the excluded list", canon::registrable_domain(&canonical))));
+        return Err(Error::forbidden(format!(
+            "{} is on the excluded list",
+            canon::registrable_domain(&canonical)
+        )));
     }
-    Ok(FetchRef { kind, external_id: None, url: Some(canonical), hint: None })
+    Ok(FetchRef {
+        kind,
+        external_id: None,
+        url: Some(canonical),
+        hint: None,
+    })
 }
 
 /// `crawl url <url> [--entity <id>] [--connector <name>]`: enqueues a fetch
 /// of one page (connector `generic_html` unless given).
-pub async fn url(env: &Env, url: &str, entity_id: Option<EntityId>, connector: Option<&str>) -> Result<Enqueued> {
+pub async fn url(
+    env: &Env,
+    url: &str,
+    entity_id: Option<EntityId>,
+    connector: Option<&str>,
+) -> Result<Enqueued> {
     let ingest = Ingest::shared(env)?;
     let name = connector.unwrap_or("generic_html");
     ingest.registry.enabled(name)?;
@@ -111,13 +153,30 @@ pub async fn url(env: &Env, url: &str, entity_id: Option<EntityId>, connector: O
         None => EntityKind::Band,
     };
     let fetch_ref = url_ref(url, kind)?;
-    let enqueued = enqueue_fetch(&mut conn, name, &fetch_ref, entity_id, priority::STAFF, None).await?;
-    Ok(Enqueued { connector: name.to_owned(), target: fetch_ref.key(), enqueued })
+    let enqueued = enqueue_fetch(
+        &mut conn,
+        name,
+        &fetch_ref,
+        entity_id,
+        priority::STAFF,
+        None,
+    )
+    .await?;
+    Ok(Enqueued {
+        connector: name.to_owned(),
+        target: fetch_ref.key(),
+        enqueued,
+    })
 }
 
 /// `crawl url <url> --now`: fetches and stores the page in this process
 /// (parsing still happens in the worker).
-pub async fn url_now(env: &Env, url: &str, entity_id: Option<EntityId>, connector: Option<&str>) -> Result<fetch_handler::FetchSummary> {
+pub async fn url_now(
+    env: &Env,
+    url: &str,
+    entity_id: Option<EntityId>,
+    connector: Option<&str>,
+) -> Result<fetch_handler::FetchSummary> {
     let ingest = Ingest::shared(env)?;
     let name = connector.unwrap_or("generic_html");
     let kind = match entity_id {
@@ -127,7 +186,12 @@ pub async fn url_now(env: &Env, url: &str, entity_id: Option<EntityId>, connecto
         }
         None => EntityKind::Band,
     };
-    let payload = CrawlFetch { v: 1, connector: name.to_owned(), fetch_ref: url_ref(url, kind)?, entity_id };
+    let payload = CrawlFetch {
+        v: 1,
+        connector: name.to_owned(),
+        fetch_ref: url_ref(url, kind)?,
+        entity_id,
+    };
     fetch_handler::run(&ingest, &payload, priority::STAFF, None).await
 }
 
@@ -161,10 +225,17 @@ fn normalise_domain(domain: &str) -> Result<String> {
     Ok(canon::registrable_domain_of_host(&d))
 }
 
-async fn domain_status(conn: &mut bb_db::Conn, domain: &str, now: OffsetDateTime) -> Result<DomainStatus> {
-    let row = repo::source::get_domain(conn, domain).await?.ok_or_else(|| Error::not_found(format!("source_domain {domain}")))?;
+async fn domain_status(
+    conn: &mut bb_db::Conn,
+    domain: &str,
+    now: OffsetDateTime,
+) -> Result<DomainStatus> {
+    let row = repo::source::get_domain(conn, domain)
+        .await?
+        .ok_or_else(|| Error::not_found(format!("source_domain {domain}")))?;
     Ok(DomainStatus {
-        state: breaker::state_name(row.enabled, row.blocked_until, row.breaker_trips, now).to_owned(),
+        state: breaker::state_name(row.enabled, row.blocked_until, row.breaker_trips, now)
+            .to_owned(),
         domain: row.domain,
         blocked_until: row.blocked_until,
         breaker_trips: row.breaker_trips,
@@ -177,7 +248,12 @@ async fn domain_status(conn: &mut bb_db::Conn, domain: &str, now: OffsetDateTime
 
 /// `crawl pause <domain> [--hours N]`: with hours, holds the domain until
 /// then; without, switches it off until `crawl resume`.
-pub async fn pause(env: &Env, domain: &str, hours: Option<u32>, reason: &str) -> Result<DomainStatus> {
+pub async fn pause(
+    env: &Env,
+    domain: &str,
+    hours: Option<u32>,
+    reason: &str,
+) -> Result<DomainStatus> {
     let domain = normalise_domain(domain)?;
     let now = env.clock.now();
     let default_delay = i32::try_from(env.cfg.fetch.default_delay_ms).unwrap_or(i32::MAX);
@@ -186,9 +262,25 @@ pub async fn pause(env: &Env, domain: &str, hours: Option<u32>, reason: &str) ->
     match hours {
         Some(h) => {
             let until = now + time::Duration::hours(i64::from(h.clamp(1, 24 * 365)));
-            repo::source::set_block(&mut tx, &domain, Some(until), row.breaker_trips, row.enabled).await?;
+            repo::source::set_block(
+                &mut tx,
+                &domain,
+                Some(until),
+                row.breaker_trips,
+                row.enabled,
+            )
+            .await?;
         }
-        None => repo::source::set_block(&mut tx, &domain, row.blocked_until, row.breaker_trips, false).await?,
+        None => {
+            repo::source::set_block(
+                &mut tx,
+                &domain,
+                row.blocked_until,
+                row.breaker_trips,
+                false,
+            )
+            .await?;
+        }
     }
     let entry = AuditEntry::new(actor::system("cli"), "source_domain.pause")
         .target("source_domain", &domain)
@@ -207,7 +299,8 @@ pub async fn resume(env: &Env, domain: &str) -> Result<DomainStatus> {
     if !repo::source::resume_domain(&mut tx, &domain).await? {
         return Err(Error::not_found(format!("source_domain {domain}")));
     }
-    let entry = AuditEntry::new(actor::system("cli"), "source_domain.resume").target("source_domain", &domain);
+    let entry = AuditEntry::new(actor::system("cli"), "source_domain.resume")
+        .target("source_domain", &domain);
     repo::audit::append(&mut tx, &entry).await?;
     let status = domain_status(&mut tx, &domain, now).await?;
     bb_db::commit(tx).await?;
@@ -258,11 +351,18 @@ pub async fn status(env: &Env) -> Result<CrawlStatus> {
     let now = env.clock.now();
     let mut conn = bb_db::acquire(&env.pool).await?;
     let used = repo::crawl::budget_used_all(&mut conn, env.clock.today()).await?;
-    let docs = repo::source::docs_per_domain_since(&mut conn, now - time::Duration::hours(24)).await?;
+    let docs =
+        repo::source::docs_per_domain_since(&mut conn, now - time::Duration::hours(24)).await?;
     let mut domains = Vec::new();
     for row in repo::source::list_domains(&mut conn).await? {
-        let used_today = used.iter().find(|(scope, _)| scope.strip_prefix("domain:") == Some(row.domain.as_str())).map_or(0, |(_, n)| *n);
-        let docs_24h = docs.iter().find(|(d, _)| *d == row.domain).map_or(0, |(_, n)| *n);
+        let used_today = used
+            .iter()
+            .find(|(scope, _)| scope.strip_prefix("domain:") == Some(row.domain.as_str()))
+            .map_or(0, |(_, n)| *n);
+        let docs_24h = docs
+            .iter()
+            .find(|(d, _)| *d == row.domain)
+            .map_or(0, |(_, n)| *n);
         let state = breaker::state_name(row.enabled, row.blocked_until, row.breaker_trips, now);
         if state == "closed" && used_today == 0 && docs_24h == 0 && row.daily_cap.is_none() {
             continue;
@@ -278,7 +378,10 @@ pub async fn status(env: &Env) -> Result<CrawlStatus> {
             docs_24h,
         });
     }
-    let connector_budgets = used.iter().filter_map(|(scope, n)| scope.strip_prefix("connector:").map(|c| (c.to_owned(), *n))).collect();
+    let connector_budgets = used
+        .iter()
+        .filter_map(|(scope, n)| scope.strip_prefix("connector:").map(|c| (c.to_owned(), *n)))
+        .collect();
     let feeds = repo::crawl::list_feeds(&mut conn, None)
         .await?
         .into_iter()
@@ -313,7 +416,12 @@ pub struct ReparseReport {
 
 /// `crawl reparse --connector <name> [--since <time>] [--limit N]`: re-runs
 /// the parser over stored bodies (after a parser fix). Nothing is fetched.
-pub async fn reparse(env: &Env, connector: &str, since: Option<OffsetDateTime>, limit: Option<u64>) -> Result<ReparseReport> {
+pub async fn reparse(
+    env: &Env,
+    connector: &str,
+    since: Option<OffsetDateTime>,
+    limit: Option<u64>,
+) -> Result<ReparseReport> {
     let ingest = Ingest::shared(env)?;
     if ingest.registry.get(connector).is_none() && connector != MANUAL_CONNECTOR {
         return Err(Error::invalid(format!("unknown connector {connector}")));
@@ -324,7 +432,8 @@ pub async fn reparse(env: &Env, connector: &str, since: Option<OffsetDateTime>, 
     while report.documents < max {
         let page_size = i64::try_from((max - report.documents).min(500)).unwrap_or(500);
         let mut tx = bb_db::begin(&env.pool).await?;
-        let ids = repo::source::docs_for_reparse(&mut tx, connector, since, after, page_size).await?;
+        let ids =
+            repo::source::docs_for_reparse(&mut tx, connector, since, after, page_size).await?;
         let Some(last) = ids.last() else {
             break;
         };
@@ -332,7 +441,10 @@ pub async fn reparse(env: &Env, connector: &str, since: Option<OffsetDateTime>, 
         report.documents += repo::source::reset_parse_pending(&mut tx, &ids).await?;
         for id in &ids {
             let opts = EnqueueOpts::priority(priority::BACKFILL_MAX);
-            if bb_db::queue::enqueue(&mut tx, &DocParse { v: 1, doc_id: *id }, opts).await?.is_some() {
+            if bb_db::queue::enqueue(&mut tx, &DocParse { v: 1, doc_id: *id }, opts)
+                .await?
+                .is_some()
+            {
                 report.enqueued += 1;
             }
         }
@@ -379,6 +491,7 @@ pub struct ConnectorInfo {
 }
 
 /// `crawl connectors`: every connector with its switch and surface.
+#[allow(clippy::unused_async)] // async like every other operation in this module
 pub async fn connectors(env: &Env) -> Result<Vec<ConnectorInfo>> {
     let ingest = Ingest::shared(env)?;
     Ok(ingest
@@ -393,8 +506,16 @@ pub async fn connectors(env: &Env) -> Result<Vec<ConnectorInfo>> {
                 has_credentials: access.is_some_and(|a| a.has_credentials),
                 required_secret: c.required_secret().map(str::to_owned),
                 daily_cap: access.and_then(|a| a.daily_cap),
-                api_surface: c.api_surface().iter().map(|e| format!("{}{} ({:?})", e.host, e.path_prefix, e.kind)).collect(),
-                applies_to: EntityKind::ALL.iter().filter(|k| c.applies_to(**k)).map(|k| k.as_str().to_owned()).collect(),
+                api_surface: c
+                    .api_surface()
+                    .iter()
+                    .map(|e| format!("{}{} ({:?})", e.host, e.path_prefix, e.kind))
+                    .collect(),
+                applies_to: EntityKind::ALL
+                    .iter()
+                    .filter(|k| c.applies_to(**k))
+                    .map(|k| k.as_str().to_owned())
+                    .collect(),
                 keeps_snapshots: c.snapshot_policy() == SnapshotPolicy::Keep,
             }
         })
@@ -417,18 +538,33 @@ pub struct RecordReport {
 /// `crawl record <connector> <url> [--tag T] [--dir D]`: fetches one URL
 /// live — through the gate, the limiter and the breaker like any other
 /// request — and writes it as a replay fixture. Refused in replay mode.
-pub async fn record(env: &Env, connector: &str, url: &str, tag: Option<&str>, dir: Option<&Path>) -> Result<RecordReport> {
+pub async fn record(
+    env: &Env,
+    connector: &str,
+    url: &str,
+    tag: Option<&str>,
+    dir: Option<&Path>,
+) -> Result<RecordReport> {
     let ingest = Ingest::shared(env)?;
     if ingest.fetcher.is_replay() {
-        return Err(Error::forbidden("crawl record needs a live fetch layer (fetch.replay = false)"));
+        return Err(Error::forbidden(
+            "crawl record needs a live fetch layer (fetch.replay = false)",
+        ));
     }
     let c = ingest.registry.enabled(connector)?;
     let parsed = Url::parse(url).map_err(|e| Error::invalid(format!("url {url}: {e}")))?;
-    let mut req = FetchRequest::new(parsed.clone()).accept(ACCEPT_DOCUMENT).index();
+    let mut req = FetchRequest::new(parsed.clone())
+        .accept(ACCEPT_DOCUMENT)
+        .index();
     req.tag = tag.map(str::to_owned);
     let fetched = match ingest.fetcher.get(c.name(), &req, None).await? {
         FetchOutcome::Fetched(f) => f,
-        other => return Err(Error::upstream_fatal(c.name(), format!("nothing to record: {other:?}"))),
+        other => {
+            return Err(Error::upstream_fatal(
+                c.name(),
+                format!("nothing to record: {other:?}"),
+            ))
+        }
     };
     // Only headers a parser or the fetch layer reads are kept; cookies and
     // server internals stay out of the repository.
@@ -439,8 +575,14 @@ pub async fn record(env: &Env, connector: &str, url: &str, tag: Option<&str>, di
         }
     }
     let default_dir = env.cfg.fetch.replay_dir.clone();
-    let store = ReplayStore::new(dir.map_or_else(|| Path::new(&default_dir).to_path_buf(), Path::to_path_buf));
-    let meta = FixtureMeta { url: parsed.as_str().to_owned(), status: fetched.status, headers };
+    let store = ReplayStore::new(
+        dir.map_or_else(|| Path::new(&default_dir).to_path_buf(), Path::to_path_buf),
+    );
+    let meta = FixtureMeta {
+        url: parsed.as_str().to_owned(),
+        status: fetched.status,
+        headers,
+    };
     let path = store.save(c.name(), &meta, &fetched.body).await?;
     let raw = crate::connector::RawDoc {
         doc_id: DocId::new(),
@@ -453,7 +595,12 @@ pub async fn record(env: &Env, connector: &str, url: &str, tag: Option<&str>, di
         tag: tag.map(str::to_owned),
         fetch_ref: None,
     };
-    Ok(RecordReport { fixture: path.display().to_string(), status: fetched.status, bytes: fetched.body.len(), parses: c.parse(&raw).is_ok() })
+    Ok(RecordReport {
+        fixture: path.display().to_string(),
+        status: fetched.status,
+        bytes: fetched.body.len(),
+        parses: c.parse(&raw).is_ok(),
+    })
 }
 
 /// One recurring news query.
@@ -473,7 +620,15 @@ pub struct NewsQuery {
 /// published at tier 3 or above whose name is distinctive enough to search
 /// for. With `apply`, the queries are written to `crawl_feed`.
 pub async fn news_queries(env: &Env, apply: bool) -> Result<Vec<NewsQuery>> {
-    let kinds: Vec<String> = [EntityKind::Band, EntityKind::Label, EntityKind::Festival, EntityKind::Org].iter().map(|k| k.as_str().to_owned()).collect();
+    let kinds: Vec<String> = [
+        EntityKind::Band,
+        EntityKind::Label,
+        EntityKind::Festival,
+        EntityKind::Org,
+    ]
+    .iter()
+    .map(|k| k.as_str().to_owned())
+    .collect();
     let mut tx = bb_db::begin(&env.pool).await?;
     let mut out = Vec::new();
     for (id, _kind, name, _tier) in repo::crawl::flagged_names(&mut tx, 3, &kinds).await? {
@@ -482,10 +637,20 @@ pub async fn news_queries(env: &Env, apply: bool) -> Result<Vec<NewsQuery>> {
         };
         let mut created = false;
         if apply {
-            let seed = serde_json::to_value(Seed::Query { text: query.clone(), lang: None })?;
-            created = repo::crawl::upsert_feed(&mut tx, "news", &seed, news::QUERY_INTERVAL_SECS, true).await?;
+            let seed = serde_json::to_value(Seed::Query {
+                text: query.clone(),
+                lang: None,
+            })?;
+            created =
+                repo::crawl::upsert_feed(&mut tx, "news", &seed, news::QUERY_INTERVAL_SECS, true)
+                    .await?;
         }
-        out.push(NewsQuery { entity_id: EntityId(id), name, query, created });
+        out.push(NewsQuery {
+            entity_id: EntityId(id),
+            name,
+            query,
+            created,
+        });
     }
     bb_db::commit(tx).await?;
     Ok(out)
@@ -519,31 +684,40 @@ pub async fn manual_upload(
         return Err(Error::invalid("empty upload"));
     }
     if body.len() > MANUAL_MAX_BYTES {
-        return Err(Error::invalid(format!("upload larger than {MANUAL_MAX_BYTES} bytes")));
+        return Err(Error::invalid(format!(
+            "upload larger than {MANUAL_MAX_BYTES} bytes"
+        )));
     }
     let media = crate::fetch::client::media_type(content_type);
     if !crate::fetch::client::accepted_content_type(&media) || media.is_empty() {
-        return Err(Error::invalid(format!("content type {content_type:?} is not stored")));
+        return Err(Error::invalid(format!(
+            "content type {content_type:?} is not stored"
+        )));
     }
     let snapshots = env.buckets.snapshots.as_ref();
     let stored = snapshot::store(snapshots, &body).await?;
-    let (url, canonical, domain) = match source_url {
-        Some(u) => {
-            let c = canon::canonicalize(u)?;
-            if canon::is_excluded(&c) {
-                return Err(Error::forbidden(format!("{} is on the excluded list", canon::registrable_domain(&c))));
-            }
-            (u.trim().to_owned(), c.as_str().to_owned(), canon::registrable_domain(&c))
+    let (url, canonical, domain) = if let Some(u) = source_url {
+        let c = canon::canonicalize(u)?;
+        if canon::is_excluded(&c) {
+            return Err(Error::forbidden(format!(
+                "{} is on the excluded list",
+                canon::registrable_domain(&c)
+            )));
         }
-        None => {
-            let u = format!("https://{MANUAL_DOMAIN}/{}", hex::encode(&stored.hash));
-            (u.clone(), u, MANUAL_DOMAIN.to_owned())
-        }
+        (
+            u.trim().to_owned(),
+            c.as_str().to_owned(),
+            canon::registrable_domain(&c),
+        )
+    } else {
+        let u = format!("https://{MANUAL_DOMAIN}/{}", hex::encode(&stored.hash));
+        (u.clone(), u, MANUAL_DOMAIN.to_owned())
     };
     {
         let mut conn = bb_db::acquire(&env.pool).await?;
         if repo::source::is_suppressed(&mut conn, "url", std::slice::from_ref(&canonical)).await?
-            || repo::source::is_suppressed(&mut conn, "domain", std::slice::from_ref(&domain)).await?
+            || repo::source::is_suppressed(&mut conn, "domain", std::slice::from_ref(&domain))
+                .await?
         {
             return Err(Error::forbidden("the URL or its domain is suppressed"));
         }
@@ -600,14 +774,23 @@ pub async fn manual_upload(
     }
     let created = !matches!(inserted, repo::source::DocInsert::Unchanged(_));
     if created {
-        bb_db::queue::enqueue(&mut tx, &DocParse { v: 1, doc_id: id }, EnqueueOpts::priority(priority::STAFF)).await?;
+        bb_db::queue::enqueue(
+            &mut tx,
+            &DocParse { v: 1, doc_id: id },
+            EnqueueOpts::priority(priority::STAFF),
+        )
+        .await?;
     }
     let entry = AuditEntry::new(actor::system("cli"), "source_doc.manual_upload")
         .target("source_doc", id)
         .payload(serde_json::json!({ "uploaded_by": uploaded_by, "reference": reference, "bytes": body.len() }));
     repo::audit::append(&mut tx, &entry).await?;
     bb_db::commit(tx).await?;
-    Ok(UploadReport { doc_id: id, created, snapshot_key: stored.key })
+    Ok(UploadReport {
+        doc_id: id,
+        created,
+        snapshot_key: stored.key,
+    })
 }
 
 #[cfg(test)]
@@ -616,7 +799,10 @@ mod tests {
 
     #[test]
     fn domains_are_normalised() {
-        assert_eq!(normalise_domain(" WWW.Example.org ").unwrap(), "example.org");
+        assert_eq!(
+            normalise_domain(" WWW.Example.org ").unwrap(),
+            "example.org"
+        );
         assert!(normalise_domain("https://example.org/").is_err());
         assert!(normalise_domain("").is_err());
     }

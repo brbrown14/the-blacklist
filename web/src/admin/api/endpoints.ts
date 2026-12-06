@@ -175,9 +175,7 @@ export interface ResultsQuery {
  * `MAX_PAGE_SIZE` rows per call; `summary` is only on the first page.
  */
 export function listResults(query: ResultsQuery): Promise<ResultsPage> {
-  return unwrap(
-    client.GET("/results", { params: { query: { limit: MAX_PAGE_SIZE, ...query } } }),
-  );
+  return unwrap(client.GET("/results", { params: { query: { limit: MAX_PAGE_SIZE, ...query } } }));
 }
 
 /** The next result in results-map review order, or null when none is left. */
@@ -744,9 +742,7 @@ export function patchSourceDomain(
 }
 
 export function rescoreSourceDomain(domain: string): Promise<SourceDomainRescoreResult> {
-  return unwrap(
-    client.POST("/source-domains/{domain}/rescore", { params: { path: { domain } } }),
-  );
+  return unwrap(client.POST("/source-domains/{domain}/rescore", { params: { path: { domain } } }));
 }
 
 // ── staff, audit, jobs ─────────────────────────────────────────────────────

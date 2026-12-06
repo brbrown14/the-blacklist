@@ -25,7 +25,13 @@ pub struct TeacherPassConfig {
 
 impl Default for TeacherPassConfig {
     fn default() -> Self {
-        Self { prompt_version: 1, temperature: 0.0, seed: 7, max_tokens: 1536, thinking: false }
+        Self {
+            prompt_version: 1,
+            temperature: 0.0,
+            seed: 7,
+            max_tokens: 1536,
+            thinking: false,
+        }
     }
 }
 
@@ -49,7 +55,14 @@ pub struct TeacherSamplingConfig {
 
 impl Default for TeacherSamplingConfig {
     fn default() -> Self {
-        Self { uncertainty: 35, disagreement: 20, coverage: 15, fresh: 10, random: 20, per_entity_cap: 50 }
+        Self {
+            uncertainty: 35,
+            disagreement: 20,
+            coverage: 15,
+            fresh: 10,
+            random: 20,
+            per_entity_cap: 50,
+        }
     }
 }
 
@@ -95,7 +108,10 @@ impl Default for TeacherConfig {
             stub: false,
             job_batch: 32,
             extract: TeacherPassConfig::default(),
-            verify: TeacherPassConfig { max_tokens: 512, ..TeacherPassConfig::default() },
+            verify: TeacherPassConfig {
+                max_tokens: 512,
+                ..TeacherPassConfig::default()
+            },
             sampling: TeacherSamplingConfig::default(),
         }
     }
@@ -103,16 +119,28 @@ impl Default for TeacherConfig {
 
 impl TeacherConfig {
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, is_http_url(&self.base_url), "teacher.base_url must be an http(s) URL");
+        check(
+            problems,
+            is_http_url(&self.base_url),
+            "teacher.base_url must be an http(s) URL",
+        );
         let s = &self.sampling;
         check(
             problems,
             s.uncertainty + s.disagreement + s.coverage + s.fresh + s.random == 100,
             "teacher.sampling shares must sum to 100",
         );
-        check(problems, self.job_batch > 0, "teacher.job_batch must be > 0");
+        check(
+            problems,
+            self.job_batch > 0,
+            "teacher.job_batch must be > 0",
+        );
         if cfg.profile == Profile::Prod || cfg.profile == Profile::Personal {
-            check(problems, !self.stub, "teacher.stub is refused in personal/prod");
+            check(
+                problems,
+                !self.stub,
+                "teacher.stub is refused in personal/prod",
+            );
         }
     }
 }
@@ -158,8 +186,20 @@ impl Default for TrainConfig {
 
 impl TrainConfig {
     pub(crate) fn validate(&self, _cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.weekday < 7, "train.weekday must be within 0..=6");
-        check(problems, self.click_weight > 0.0, "train.click_weight must be > 0");
-        check(problems, (0.0..=1.0).contains(&self.max_churn), "train.max_churn must be within 0..=1");
+        check(
+            problems,
+            self.weekday < 7,
+            "train.weekday must be within 0..=6",
+        );
+        check(
+            problems,
+            self.click_weight > 0.0,
+            "train.click_weight must be > 0",
+        );
+        check(
+            problems,
+            (0.0..=1.0).contains(&self.max_churn),
+            "train.max_churn must be within 0..=1",
+        );
     }
 }

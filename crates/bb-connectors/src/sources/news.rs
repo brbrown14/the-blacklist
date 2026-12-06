@@ -18,8 +18,8 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    alias_ngrams, ApiEndpoint, Connector, DiscoverCtx, DiscoveredRef, Discovery, DocRelation, FetchRef, FetchRequest, KnownIds, ParseError,
-    ParsedRecords, RawDoc, Seed, ACCEPT_FEED,
+    alias_ngrams, ApiEndpoint, Connector, DiscoverCtx, DiscoveredRef, Discovery, DocRelation,
+    FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc, Seed, ACCEPT_FEED,
 };
 use crate::fetch::FetchOutcome;
 use crate::sources::{arr_at, str_at, url, url_with};
@@ -57,7 +57,10 @@ pub struct Item {
 /// short or too common to search for (one word under eight characters).
 #[must_use]
 pub fn query_for_name(name: &str) -> Option<String> {
-    let clean: String = name.chars().filter(|c| *c != '"' && *c != '(' && *c != ')').collect();
+    let clean: String = name
+        .chars()
+        .filter(|c| *c != '"' && *c != '(' && *c != ')')
+        .collect();
     let clean = clean.trim();
     if clean.is_empty() || alias_ngrams(clean).is_empty() {
         return None;
@@ -87,7 +90,8 @@ pub fn quoted_name(query: &str) -> Option<&str> {
 // `content: String`; `Entry::links` is a `Vec<Link>` with `href: String`.
 /// Items of an RSS or Atom document.
 pub fn feed_items(body: &[u8]) -> Result<Vec<Item>> {
-    let feed = feed_rs::parser::parse(body).map_err(|e| Error::upstream_fatal("news", format!("feed does not parse: {e}")))?;
+    let feed = feed_rs::parser::parse(body)
+        .map_err(|e| Error::upstream_fatal("news", format!("feed does not parse: {e}")))?;
     let mut items = Vec::new();
     for entry in feed.entries.into_iter().take(MAX_ITEMS) {
         let Some(link) = entry.links.first().map(|l| l.href.clone()) else {
@@ -95,7 +99,11 @@ pub fn feed_items(body: &[u8]) -> Result<Vec<Item>> {
         };
         let title = entry.title.map(|t| t.content).unwrap_or_default();
         let summary = entry.summary.map(|t| t.content).unwrap_or_default();
-        items.push(Item { url: link, title, summary });
+        items.push(Item {
+            url: link,
+            title,
+            summary,
+        });
     }
     Ok(items)
 }
@@ -112,20 +120,31 @@ pub fn gdelt_items(body: &[u8]) -> Vec<Item> {
         .iter()
         .take(MAX_ITEMS)
         .filter_map(|a| {
-            Some(Item { url: str_at(a, &["url"])?.to_owned(), title: str_at(a, &["title"]).unwrap_or("").to_owned(), summary: String::new() })
+            Some(Item {
+                url: str_at(a, &["url"])?.to_owned(),
+                title: str_at(a, &["title"]).unwrap_or("").to_owned(),
+                summary: String::new(),
+            })
         })
         .collect()
 }
 
 impl News {
     /// Filters items and turns the survivors into `generic_html` references.
-    async fn to_refs(ctx: &DiscoverCtx, items: Vec<Item>, for_entity: Option<EntityId>) -> Result<Vec<DiscoveredRef>> {
+    async fn to_refs(
+        ctx: &DiscoverCtx,
+        items: Vec<Item>,
+        for_entity: Option<EntityId>,
+    ) -> Result<Vec<DiscoveredRef>> {
         if items.is_empty() {
             return Ok(Vec::new());
         }
         // Summaries carry mark-up in many feeds; matching works on words, so
         // tags only add noise that never matches an alias.
-        let texts: Vec<String> = items.iter().map(|i| format!("{} {}", i.title, i.summary)).collect();
+        let texts: Vec<String> = items
+            .iter()
+            .map(|i| format!("{} {}", i.title, i.summary))
+            .collect();
         let matched = ctx.match_entities(&texts).await?;
         let mut kept: Vec<(String, Option<EntityId>)> = Vec::new();
         for ((item, text), entity) in items.iter().zip(&texts).zip(matched) {
@@ -141,15 +160,26 @@ impl News {
             // `new_urls` returns canonical forms; find the item it came from.
             let entity = kept
                 .iter()
-                .find(|(u, _)| crate::fetch::canon::canonicalize(u).is_ok_and(|c| c.as_str() == canonical))
+                .find(|(u, _)| {
+                    crate::fetch::canon::canonicalize(u).is_ok_and(|c| c.as_str() == canonical)
+                })
                 .and_then(|(_, e)| *e);
             let Ok(parsed) = url(&canonical) else {
                 continue;
             };
             refs.push(DiscoveredRef {
                 connector: "generic_html".to_owned(),
-                fetch_ref: FetchRef { kind: EntityKind::Band, external_id: None, url: Some(parsed), hint: Some("news".to_owned()) },
-                priority: if entity.is_some() { PRIORITY_NAMED } else { PRIORITY_LEXICON },
+                fetch_ref: FetchRef {
+                    kind: EntityKind::Band,
+                    external_id: None,
+                    url: Some(parsed),
+                    hint: Some("news".to_owned()),
+                },
+                priority: if entity.is_some() {
+                    PRIORITY_NAMED
+                } else {
+                    PRIORITY_LEXICON
+                },
                 entity_id: entity,
             });
         }
@@ -182,14 +212,29 @@ impl Connector for News {
     async fn discover(&self, ctx: &DiscoverCtx, seed: Seed) -> Result<Discovery> {
         match seed {
             Seed::Feed { url: feed_url } => {
-                let req = FetchRequest::new(url(&feed_url)?).accept(ACCEPT_FEED).index();
+                let req = FetchRequest::new(url(&feed_url)?)
+                    .accept(ACCEPT_FEED)
+                    .index();
                 let items = match ctx.get(&req).await? {
                     FetchOutcome::Fetched(f) => feed_items(&f.body)?,
                     FetchOutcome::NotModified => Vec::new(),
-                    FetchOutcome::Gone { status } => return Err(Error::upstream_fatal("news", format!("feed {feed_url} answered {status}"))),
-                    FetchOutcome::Denied { reason } => return Err(Error::forbidden(format!("feed {feed_url}: {}", reason.as_str()))),
+                    FetchOutcome::Gone { status } => {
+                        return Err(Error::upstream_fatal(
+                            "news",
+                            format!("feed {feed_url} answered {status}"),
+                        ))
+                    }
+                    FetchOutcome::Denied { reason } => {
+                        return Err(Error::forbidden(format!(
+                            "feed {feed_url}: {}",
+                            reason.as_str()
+                        )))
+                    }
                 };
-                Ok(Discovery { refs: Self::to_refs(ctx, items, None).await?, ..Discovery::default() })
+                Ok(Discovery {
+                    refs: Self::to_refs(ctx, items, None).await?,
+                    ..Discovery::default()
+                })
             }
             Seed::Query { text, lang } => {
                 let (query, span) = split_query(&text);
@@ -199,31 +244,54 @@ impl Connector for News {
                 }
                 let req_url = url_with(
                     GDELT,
-                    &[("query", q.as_str()), ("mode", "artlist"), ("format", "json"), ("maxrecords", "75"), ("sort", "datedesc"), ("timespan", span)],
+                    &[
+                        ("query", q.as_str()),
+                        ("mode", "artlist"),
+                        ("format", "json"),
+                        ("maxrecords", "75"),
+                        ("sort", "datedesc"),
+                        ("timespan", span),
+                    ],
                 )?;
                 let items = match ctx.get(&FetchRequest::json(req_url).index()).await? {
                     FetchOutcome::Fetched(f) => gdelt_items(&f.body),
-                    FetchOutcome::Denied { reason } => return Err(Error::forbidden(format!("gdelt: {}", reason.as_str()))),
+                    FetchOutcome::Denied { reason } => {
+                        return Err(Error::forbidden(format!("gdelt: {}", reason.as_str())))
+                    }
                     _ => Vec::new(),
                 };
                 // A per-entity query: results concern that entity even when
                 // the title does not repeat the name.
                 let for_entity = match quoted_name(query) {
-                    Some(name) => ctx.match_entities(&[name.to_owned()]).await?.into_iter().next().flatten(),
+                    Some(name) => ctx
+                        .match_entities(&[name.to_owned()])
+                        .await?
+                        .into_iter()
+                        .next()
+                        .flatten(),
                     None => None,
                 };
-                Ok(Discovery { refs: Self::to_refs(ctx, items, for_entity).await?, ..Discovery::default() })
+                Ok(Discovery {
+                    refs: Self::to_refs(ctx, items, for_entity).await?,
+                    ..Discovery::default()
+                })
             }
-            other => Err(Error::invalid(format!("news has no discovery for {other:?}"))),
+            other => Err(Error::invalid(format!(
+                "news has no discovery for {other:?}"
+            ))),
         }
     }
 
     fn plan(&self, _r: &FetchRef, _known: &KnownIds) -> Result<Vec<FetchRequest>> {
-        Err(Error::invalid("news only discovers; articles are fetched by generic_html"))
+        Err(Error::invalid(
+            "news only discovers; articles are fetched by generic_html",
+        ))
     }
 
     fn parse(&self, _doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
-        Err(ParseError::Unsupported("news stores no documents of its own".to_owned()))
+        Err(ParseError::Unsupported(
+            "news stores no documents of its own".to_owned(),
+        ))
     }
 }
 
@@ -239,7 +307,10 @@ mod tests {
         let (query, span) = split_query(&q);
         assert_eq!(span, "8d");
         assert_eq!(quoted_name(query), Some("Der Stürmer"));
-        assert_eq!(split_query("metal festival nazi"), ("metal festival nazi", "8d"));
+        assert_eq!(
+            split_query("metal festival nazi"),
+            ("metal festival nazi", "8d")
+        );
         assert_eq!(split_query("x||timespan=3d"), ("x", "3d"));
         assert_eq!(quoted_name("no quotes"), None);
     }

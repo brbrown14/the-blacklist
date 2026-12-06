@@ -204,7 +204,13 @@ export function EvidenceTimeline({
                       aria-hidden="true"
                     />
                   ) : null}
-                  <text x={x + 9} y={barMax * 2 + 22} textAnchor="middle" fontSize="9" fill="#334155">
+                  <text
+                    x={x + 9}
+                    y={barMax * 2 + 22}
+                    textAnchor="middle"
+                    fontSize="9"
+                    fill="#334155"
+                  >
                     {String(y.year).slice(2)}
                   </text>
                 </g>
@@ -212,7 +218,9 @@ export function EvidenceTimeline({
             })}
           </svg>
           <details className="mt-1">
-            <summary className="cursor-pointer text-xs text-slate-700">Claims per year (table)</summary>
+            <summary className="cursor-pointer text-xs text-slate-700">
+              Claims per year (table)
+            </summary>
             <table className="bb-table mt-1">
               <thead>
                 <tr>
@@ -315,7 +323,11 @@ function DecisionPanel({
   });
 
   const title =
-    mode === "approve" ? "Approve claim" : mode === "reject" ? "Reject claim" : "Correct type / polarity";
+    mode === "approve"
+      ? "Approve claim"
+      : mode === "reject"
+        ? "Reject claim"
+        : "Correct type / polarity";
 
   return (
     <form
@@ -567,7 +579,11 @@ export function ClaimCard({
           <p className="mb-1 text-xs text-slate-700">
             S5 verdict:{" "}
             <strong>
-              {claim.verdict ? VERDICT_LABELS[claim.verdict] : human ? "none (human-authored)" : "none"}
+              {claim.verdict
+                ? VERDICT_LABELS[claim.verdict]
+                : human
+                  ? "none (human-authored)"
+                  : "none"}
             </strong>
             {claim.extract_confidence !== null
               ? ` · S3 type confidence ${formatProbability(claim.extract_confidence)}`

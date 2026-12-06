@@ -61,8 +61,17 @@ pub fn open_secs(trips: i16, strict: bool) -> Option<u64> {
 /// `signals_in_window` includes this signal. A strict domain, or a half-open
 /// probe (`probing`), opens on the first signal.
 #[must_use]
-pub fn on_block_signal(signals_in_window: usize, trips_before: i16, strict: bool, probing: bool) -> BreakerAction {
-    let threshold = if strict || probing { 1 } else { SIGNALS_TO_OPEN };
+pub fn on_block_signal(
+    signals_in_window: usize,
+    trips_before: i16,
+    strict: bool,
+    probing: bool,
+) -> BreakerAction {
+    let threshold = if strict || probing {
+        1
+    } else {
+        SIGNALS_TO_OPEN
+    };
     if signals_in_window < threshold {
         return BreakerAction::Counted;
     }
@@ -123,7 +132,12 @@ pub fn retry_after_secs(header: Option<&str>, now: OffsetDateTime) -> Option<u64
 
 /// Human name of a breaker state for `crawl status`.
 #[must_use]
-pub fn state_name(enabled: bool, blocked_until: Option<OffsetDateTime>, trips: i16, now: OffsetDateTime) -> &'static str {
+pub fn state_name(
+    enabled: bool,
+    blocked_until: Option<OffsetDateTime>,
+    trips: i16,
+    now: OffsetDateTime,
+) -> &'static str {
     if !enabled {
         "disabled"
     } else if blocked_until.is_some_and(|t| t > now) {
@@ -144,27 +158,75 @@ mod tests {
     fn normal_domain_opens_on_the_third_signal() {
         assert_eq!(on_block_signal(1, 0, false, false), BreakerAction::Counted);
         assert_eq!(on_block_signal(2, 0, false, false), BreakerAction::Counted);
-        assert_eq!(on_block_signal(3, 0, false, false), BreakerAction::Open { for_secs: 3600, trips: 1 });
+        assert_eq!(
+            on_block_signal(3, 0, false, false),
+            BreakerAction::Open {
+                for_secs: 3600,
+                trips: 1
+            }
+        );
     }
 
     #[test]
     fn open_durations_grow_then_disable() {
-        assert_eq!(on_block_signal(3, 1, false, false), BreakerAction::Open { for_secs: 4 * 3600, trips: 2 });
-        assert_eq!(on_block_signal(3, 2, false, false), BreakerAction::Open { for_secs: 16 * 3600, trips: 3 });
-        assert_eq!(on_block_signal(3, 3, false, false), BreakerAction::Open { for_secs: 64 * 3600, trips: 4 });
-        assert_eq!(on_block_signal(3, 4, false, false), BreakerAction::Disable { trips: 5 });
+        assert_eq!(
+            on_block_signal(3, 1, false, false),
+            BreakerAction::Open {
+                for_secs: 4 * 3600,
+                trips: 2
+            }
+        );
+        assert_eq!(
+            on_block_signal(3, 2, false, false),
+            BreakerAction::Open {
+                for_secs: 16 * 3600,
+                trips: 3
+            }
+        );
+        assert_eq!(
+            on_block_signal(3, 3, false, false),
+            BreakerAction::Open {
+                for_secs: 64 * 3600,
+                trips: 4
+            }
+        );
+        assert_eq!(
+            on_block_signal(3, 4, false, false),
+            BreakerAction::Disable { trips: 5 }
+        );
     }
 
     #[test]
     fn strict_domain_opens_at_once_for_a_day_and_disables_on_the_third_trip() {
-        assert_eq!(on_block_signal(1, 0, true, false), BreakerAction::Open { for_secs: 24 * 3600, trips: 1 });
-        assert_eq!(on_block_signal(1, 1, true, false), BreakerAction::Open { for_secs: 24 * 3600, trips: 2 });
-        assert_eq!(on_block_signal(1, 2, true, false), BreakerAction::Disable { trips: 3 });
+        assert_eq!(
+            on_block_signal(1, 0, true, false),
+            BreakerAction::Open {
+                for_secs: 24 * 3600,
+                trips: 1
+            }
+        );
+        assert_eq!(
+            on_block_signal(1, 1, true, false),
+            BreakerAction::Open {
+                for_secs: 24 * 3600,
+                trips: 2
+            }
+        );
+        assert_eq!(
+            on_block_signal(1, 2, true, false),
+            BreakerAction::Disable { trips: 3 }
+        );
     }
 
     #[test]
     fn failed_probe_reopens_at_once() {
-        assert_eq!(on_block_signal(1, 1, false, true), BreakerAction::Open { for_secs: 4 * 3600, trips: 2 });
+        assert_eq!(
+            on_block_signal(1, 1, false, true),
+            BreakerAction::Open {
+                for_secs: 4 * 3600,
+                trips: 2
+            }
+        );
     }
 
     #[test]
@@ -172,9 +234,17 @@ mod tests {
         assert!(is_block_signal(403, None, b""));
         assert!(is_block_signal(429, None, b""));
         assert!(is_block_signal(451, None, b""));
-        assert!(!is_block_signal(503, None, b"Service temporarily unavailable"));
+        assert!(!is_block_signal(
+            503,
+            None,
+            b"Service temporarily unavailable"
+        ));
         assert!(is_block_signal(503, Some("challenge"), b""));
-        assert!(is_block_signal(503, None, b"<html><title>Just a moment...</title>"));
+        assert!(is_block_signal(
+            503,
+            None,
+            b"<html><title>Just a moment...</title>"
+        ));
         assert!(!is_block_signal(200, None, b"<html>fine</html>"));
         assert!(!is_block_signal(404, None, b""));
     }
@@ -193,8 +263,14 @@ mod tests {
     fn state_names() {
         let now = datetime!(2026-12-01 12:00 UTC);
         assert_eq!(state_name(true, None, 0, now), "closed");
-        assert_eq!(state_name(true, Some(datetime!(2026-12-01 13:00 UTC)), 1, now), "open");
-        assert_eq!(state_name(true, Some(datetime!(2026-12-01 11:00 UTC)), 1, now), "half_open");
+        assert_eq!(
+            state_name(true, Some(datetime!(2026-12-01 13:00 UTC)), 1, now),
+            "open"
+        );
+        assert_eq!(
+            state_name(true, Some(datetime!(2026-12-01 11:00 UTC)), 1, now),
+            "half_open"
+        );
         assert_eq!(state_name(false, None, 5, now), "disabled");
     }
 }

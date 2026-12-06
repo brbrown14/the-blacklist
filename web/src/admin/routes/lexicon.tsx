@@ -305,7 +305,8 @@ export function LexiconScreen(): ReactElement {
     void queryClient.invalidateQueries({ queryKey: keys.lexiconAll });
   };
   const toggle = useMutation({
-    mutationFn: (term: LexiconTerm) => patchLexiconTerm(term.id, term.etag, { active: !term.active }),
+    mutationFn: (term: LexiconTerm) =>
+      patchLexiconTerm(term.id, term.etag, { active: !term.active }),
     onSuccess: refresh,
   });
   // The API has no dry run of a whole publish: `POST /lexicon/dry-run` takes one term.
@@ -487,13 +488,17 @@ export function LexiconScreen(): ReactElement {
                 <td className="tabular-nums">{term.weight.toFixed(2)}</td>
                 <td>{term.ambiguous ? "yes" : "no"}</td>
                 <td>
-                  <Badge tone={term.active ? "ok" : "neutral"}>{term.active ? "active" : "inactive"}</Badge>{" "}
+                  <Badge tone={term.active ? "ok" : "neutral"}>
+                    {term.active ? "active" : "inactive"}
+                  </Badge>{" "}
                   {term.proposal ? (
                     <Badge tone="info">
                       proposed{term.proposed_by ? ` by ${staffLabel(term.proposed_by)}` : ""}
                     </Badge>
                   ) : null}{" "}
-                  {term.draft && !term.proposal ? <Badge tone="warn">unpublished change</Badge> : null}
+                  {term.draft && !term.proposal ? (
+                    <Badge tone="warn">unpublished change</Badge>
+                  ) : null}
                 </td>
                 {/* The API has no per-term chunk-hit count; the dry run counts on demand. */}
                 <td>{term.updated_by_name ?? staffLabel(term.updated_by)}</td>

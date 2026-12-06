@@ -95,7 +95,9 @@ impl NameMatch {
     #[must_use]
     pub fn norm(&self) -> Option<&str> {
         match self {
-            Self::Exact { norm, .. } | Self::Close { norm, .. } | Self::Translit { norm } => Some(norm),
+            Self::Exact { norm, .. } | Self::Close { norm, .. } | Self::Translit { norm } => {
+                Some(norm)
+            }
             Self::None => None,
         }
     }
@@ -104,28 +106,44 @@ impl NameMatch {
 /// Best name match between two entities.
 #[must_use]
 pub fn name_match(a: &Side, b: &Side) -> NameMatch {
-    let real = |s: &Side| s.aliases.iter().filter(|x| !x.translit && !x.norm.is_empty()).cloned().collect::<Vec<_>>();
+    let real = |s: &Side| {
+        s.aliases
+            .iter()
+            .filter(|x| !x.translit && !x.norm.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     let (ra, rb) = (real(a), real(b));
     for x in &ra {
         if let Some(y) = rb.iter().find(|y| y.norm == x.norm) {
-            return NameMatch::Exact { norm: x.norm.clone(), ambiguous: x.ambiguous || y.ambiguous };
+            return NameMatch::Exact {
+                norm: x.norm.clone(),
+                ambiguous: x.ambiguous || y.ambiguous,
+            };
         }
     }
     let mut best: Option<(f64, &str)> = None;
     for x in &ra {
         for y in &rb {
             let sim = strsim::jaro_winkler(&x.norm, &y.norm);
-            if sim >= NAME_CLOSE_MIN && best.map_or(true, |(s, _)| sim > s) {
+            if sim >= NAME_CLOSE_MIN && best.is_none_or(|(s, _)| sim > s) {
                 best = Some((sim, x.norm.as_str()));
             }
         }
     }
     if let Some((similarity, norm)) = best {
-        return NameMatch::Close { similarity, norm: norm.to_owned() };
+        return NameMatch::Close {
+            similarity,
+            norm: norm.to_owned(),
+        };
     }
     // Transliteration: a generated or stored Latin key of one side equals a form of the other.
     let keys = |s: &Side| -> HashSet<String> {
-        s.aliases.iter().flat_map(|x| [x.norm.clone(), translit::fold(&x.norm)]).filter(|k| !k.is_empty()).collect()
+        s.aliases
+            .iter()
+            .flat_map(|x| [x.norm.clone(), translit::fold(&x.norm)])
+            .filter(|k| !k.is_empty())
+            .collect()
     };
     let (ka, kb) = (keys(a), keys(b));
     let mut shared: Vec<&String> = ka.intersection(&kb).collect();
@@ -141,8 +159,15 @@ pub fn name_match(a: &Side, b: &Side) -> NameMatch {
 pub fn trigram_similarity(a: &str, b: &str) -> f64 {
     fn grams(s: &str) -> HashSet<[char; 3]> {
         let mut out = HashSet::new();
-        for word in s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
-            let padded: Vec<char> = "  ".chars().chain(word.chars()).chain(" ".chars()).collect();
+        for word in s
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+        {
+            let padded: Vec<char> = "  "
+                .chars()
+                .chain(word.chars())
+                .chain(" ".chars())
+                .collect();
             for w in padded.windows(3) {
                 out.insert([w[0], w[1], w[2]]);
             }
@@ -191,7 +216,10 @@ impl Score {
     pub fn to_json(&self) -> Value {
         let mut m = Map::new();
         for f in &self.features {
-            m.insert(f.name.to_owned(), json!({ "value": f.value, "points": f.points }));
+            m.insert(
+                f.name.to_owned(),
+                json!({ "value": f.value, "points": f.points }),
+            );
         }
         m.insert("s".to_owned(), json!(self.s));
         m.insert("p".to_owned(), json!(self.p));
@@ -208,8 +236,16 @@ pub fn probability(s: f64) -> f64 {
 
 fn shared_member_count(a: &Side, b: &Side) -> usize {
     let ids: HashSet<Uuid> = b.members.iter().map(|m| m.0).collect();
-    let names: HashSet<&str> = b.members.iter().map(|m| m.1.as_str()).filter(|n| !n.is_empty()).collect();
-    a.members.iter().filter(|m| ids.contains(&m.0) || names.contains(m.1.as_str())).count()
+    let names: HashSet<&str> = b
+        .members
+        .iter()
+        .map(|m| m.1.as_str())
+        .filter(|n| !n.is_empty())
+        .collect();
+    a.members
+        .iter()
+        .filter(|m| ids.contains(&m.0) || names.contains(m.1.as_str()))
+        .count()
 }
 
 fn shared_release_count(a: &Side, b: &Side) -> usize {
@@ -242,7 +278,13 @@ fn shared_release_count(a: &Side, b: &Side) -> usize {
 #[allow(clippy::too_many_lines)]
 pub fn score(a: &Side, b: &Side, name: &NameMatch, rarity: Option<i64>, cross_link: bool) -> Score {
     let mut features: Vec<Feature> = Vec::new();
-    let mut add = |name: &'static str, value: Value, points: f64| features.push(Feature { name, value, points });
+    let mut add = |name: &'static str, value: Value, points: f64| {
+        features.push(Feature {
+            name,
+            value,
+            points,
+        });
+    };
 
     match name {
         NameMatch::Exact { norm, ambiguous } => {
@@ -284,7 +326,8 @@ pub fn score(a: &Side, b: &Side, name: &NameMatch, rarity: Option<i64>, cross_li
         };
         add("begin_year", json!(delta), points);
     }
-    let disjoint = |end: Option<i16>, begin: Option<i16>| matches!((end, begin), (Some(e), Some(s)) if e < s);
+    let disjoint =
+        |end: Option<i16>, begin: Option<i16>| matches!((end, begin), (Some(e), Some(s)) if e < s);
     if disjoint(a.end_year, b.begin_year) || disjoint(b.end_year, a.begin_year) {
         add("years_disjoint", json!(true), -3.0);
     }
@@ -296,10 +339,18 @@ pub fn score(a: &Side, b: &Side, name: &NameMatch, rarity: Option<i64>, cross_li
     } else if a.members.len() >= 3 && b.members.len() >= 3 {
         add("members_disjoint", json!(true), -2.5);
     }
-    let shared_labels: Vec<&(Uuid, i64)> = a.labels.iter().filter(|l| b.labels.iter().any(|m| m.0 == l.0)).collect();
+    let shared_labels: Vec<&(Uuid, i64)> = a
+        .labels
+        .iter()
+        .filter(|l| b.labels.iter().any(|m| m.0 == l.0))
+        .collect();
     if !shared_labels.is_empty() {
         let small = shared_labels.iter().any(|l| l.1 < 50);
-        add("shared_label", json!(shared_labels.len()), if small { 1.5 } else { 1.0 });
+        add(
+            "shared_label",
+            json!(shared_labels.len()),
+            if small { 1.5 } else { 1.0 },
+        );
     }
     let releases = shared_release_count(a, b);
     if releases >= 2 {
@@ -316,7 +367,13 @@ pub fn score(a: &Side, b: &Side, name: &NameMatch, rarity: Option<i64>, cross_li
     let s: f64 = features.iter().map(|f| f.points).sum();
     let strong = members >= 2 || releases >= 2 || cross_link;
     let negative = features.iter().any(|f| f.points < 0.0);
-    Score { features, s, p: probability(s), strong, negative }
+    Score {
+        features,
+        s,
+        p: probability(s),
+        strong,
+        negative,
+    }
 }
 
 /// Guards on merges that happen without a person (Stage 1 table). Returns
@@ -338,7 +395,11 @@ pub fn failed_guards(a: &Side, b: &Side, asserted_by: Option<&str>) -> Vec<&'sta
             failed.push("years");
         }
     }
-    let name_ok = a.aliases.iter().any(|x| b.aliases.iter().any(|y| trigram_similarity(&x.norm, &y.norm) >= NAME_GUARD_MIN));
+    let name_ok = a.aliases.iter().any(|x| {
+        b.aliases
+            .iter()
+            .any(|y| trigram_similarity(&x.norm, &y.norm) >= NAME_GUARD_MIN)
+    });
     if !name_ok {
         failed.push("name");
     }
@@ -359,7 +420,11 @@ pub fn failed_guards(a: &Side, b: &Side, asserted_by: Option<&str>) -> Vec<&'sta
 pub fn one_to_one_ok(a: &Side, b: &Side) -> bool {
     ONE_TO_ONE_SOURCES.iter().all(|source| {
         fn ids<'a>(s: &'a Side, source: &str) -> HashSet<&'a str> {
-            s.external_ids.iter().filter(|(src, _)| src == source).map(|(_, id)| id.as_str()).collect()
+            s.external_ids
+                .iter()
+                .filter(|(src, _)| src == source)
+                .map(|(_, id)| id.as_str())
+                .collect()
         }
         let (ia, ib) = (ids(a, source), ids(b, source));
         ia.is_empty() || ib.is_empty() || ia == ib
@@ -381,8 +446,17 @@ pub enum Decision {
 #[must_use]
 pub fn decide(score: &Score, a: &Side, b: &Side, cfg: &ErConfig) -> Decision {
     if score.p >= cfg.auto_merge_p {
-        let allowed = score.strong && !score.negative && !a.protected && !b.protected && one_to_one_ok(a, b) && a.kind == b.kind;
-        return if allowed { Decision::AutoMerge } else { Decision::Queue };
+        let allowed = score.strong
+            && !score.negative
+            && !a.protected
+            && !b.protected
+            && one_to_one_ok(a, b)
+            && a.kind == b.kind;
+        return if allowed {
+            Decision::AutoMerge
+        } else {
+            Decision::Queue
+        };
     }
     if score.p >= cfg.queue_p {
         Decision::Queue
@@ -396,23 +470,42 @@ mod tests {
     use super::*;
 
     fn alias(norm: &str) -> SideAlias {
-        SideAlias { norm: norm.to_owned(), ambiguous: false, translit: false }
+        SideAlias {
+            norm: norm.to_owned(),
+            ambiguous: false,
+            translit: false,
+        }
     }
 
     fn side(n: u128, name: &str) -> Side {
-        Side { id: Uuid::from_u128(n), kind: Some(EntityKind::Band), aliases: vec![alias(name)], ..Side::default() }
+        Side {
+            id: Uuid::from_u128(n),
+            kind: Some(EntityKind::Band),
+            aliases: vec![alias(name)],
+            ..Side::default()
+        }
     }
 
     fn members(names: &[&str]) -> Vec<(Uuid, String)> {
-        names.iter().map(|n| (Uuid::now_v7(), (*n).to_owned())).collect()
+        names
+            .iter()
+            .map(|n| (Uuid::now_v7(), (*n).to_owned()))
+            .collect()
     }
 
     fn releases(titles: &[(&str, i16)]) -> Vec<(String, Option<i16>)> {
-        titles.iter().map(|(t, y)| ((*t).to_owned(), Some(*y))).collect()
+        titles
+            .iter()
+            .map(|(t, y)| ((*t).to_owned(), Some(*y)))
+            .collect()
     }
 
     fn cfg() -> ErConfig {
-        ErConfig { auto_merge_p: 0.90, queue_p: 0.10, ..ErConfig::default() }
+        ErConfig {
+            auto_merge_p: 0.90,
+            queue_p: 0.10,
+            ..ErConfig::default()
+        }
     }
 
     fn run(a: &Side, b: &Side, rarity: i64) -> (Score, Decision) {
@@ -430,7 +523,12 @@ mod tests {
             s.country = Some("NO".to_owned());
             s.begin_year = Some(1991);
             s.members = members(&["a", "b", "c"]);
-            s.releases = releases(&[("one", 1992), ("two", 1994), ("three", 1996), ("four", 1999)]);
+            s.releases = releases(&[
+                ("one", 1992),
+                ("two", 1994),
+                ("three", 1996),
+                ("four", 1999),
+            ]);
         }
         let (s, d) = run(&a, &b, 2);
         assert!((s.s - 12.5).abs() < 1e-9, "s = {}", s.s);
@@ -510,7 +608,10 @@ mod tests {
         b.country = Some("SE".to_owned());
         a.country = Some("NO".to_owned());
         b.aliases = vec![alias("something else")];
-        assert_eq!(failed_guards(&a, &b, Some("discogs")), vec!["kind", "country", "name", "assertion_count"]);
+        assert_eq!(
+            failed_guards(&a, &b, Some("discogs")),
+            vec!["kind", "country", "name", "assertion_count"]
+        );
     }
 
     #[test]

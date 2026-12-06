@@ -31,12 +31,21 @@ pub struct OnnxTokenTagger {
 impl OnnxTokenTagger {
     /// Loads a model from a local directory holding the files of one
     /// `models/<stage>/<version>/` prefix.
-    pub fn load(dir: &Path, version: &str, provider: Provider, cpu_threads: usize, batch_size: usize) -> Result<Self> {
+    pub fn load(
+        dir: &Path,
+        version: &str,
+        provider: Provider,
+        cpu_threads: usize,
+        batch_size: usize,
+    ) -> Result<Self> {
         let calibration = Calibration::from_json(&std::fs::read(dir.join(files::CALIBRATION))?)?;
         if calibration.heads.len() != 1 {
-            return Err(Error::Invalid(format!("{version}: the tagger needs exactly one head")));
+            return Err(Error::Invalid(format!(
+                "{version}: the tagger needs exactly one head"
+            )));
         }
-        let session = OnnxSession::load(&dir.join(files::graph_for(provider)), provider, cpu_threads)?;
+        let session =
+            OnnxSession::load(&dir.join(files::graph_for(provider)), provider, cpu_threads)?;
         let encoder = TextEncoder::load(
             &dir.join(files::TOKENIZER),
             calibration.max_length,
@@ -45,7 +54,12 @@ impl OnnxTokenTagger {
             calibration.pad_token_id,
         )?;
         Ok(Self {
-            info: ModelInfo { role: StageRole::S2, version: version.to_owned(), provider, calibration },
+            info: ModelInfo {
+                role: StageRole::S2,
+                version: version.to_owned(),
+                provider,
+                calibration,
+            },
             session,
             encoder,
             batch_size: batch_size.max(1),
@@ -65,7 +79,7 @@ struct TokenTag {
 /// Turns per-token BIO decisions into spans. `labels[i]` is `O`, `B-X` or
 /// `I-X`. An `I-X` without a preceding span of type `X` opens one (lenient
 /// decoding).
-pub(crate) fn decode_bio(tokens: &[TokenTag], labels: &[String], text: &str) -> Vec<TagSpan> {
+fn decode_bio(tokens: &[TokenTag], labels: &[String], text: &str) -> Vec<TagSpan> {
     struct Open {
         kind: String,
         start: usize,
@@ -86,7 +100,12 @@ pub(crate) fn decode_bio(tokens: &[TokenTag], labels: &[String], text: &str) -> 
         start += lead;
         end -= trail.min(end - start);
         if start < end {
-            out.push(TagSpan { label: o.kind, start, end, score: o.sum / o.n.max(1) as f32 });
+            out.push(TagSpan {
+                label: o.kind,
+                start,
+                end,
+                score: o.sum / o.n.max(1) as f32,
+            });
         }
     }
 
@@ -104,7 +123,13 @@ pub(crate) fn decode_bio(tokens: &[TokenTag], labels: &[String], text: &str) -> 
         match prefix {
             "B" => {
                 close(open.take(), text, &mut out);
-                open = Some(Open { kind: kind.to_owned(), start: t.start, end: t.end, sum: t.prob, n: 1 });
+                open = Some(Open {
+                    kind: kind.to_owned(),
+                    start: t.start,
+                    end: t.end,
+                    sum: t.prob,
+                    n: 1,
+                });
             }
             "I" => match open.as_mut() {
                 Some(o) if o.kind == kind => {
@@ -114,7 +139,13 @@ pub(crate) fn decode_bio(tokens: &[TokenTag], labels: &[String], text: &str) -> 
                 }
                 _ => {
                     close(open.take(), text, &mut out);
-                    open = Some(Open { kind: kind.to_owned(), start: t.start, end: t.end, sum: t.prob, n: 1 });
+                    open = Some(Open {
+                        kind: kind.to_owned(),
+                        start: t.start,
+                        end: t.end,
+                        sum: t.prob,
+                        n: 1,
+                    });
                 }
             },
             _ => close(open.take(), text, &mut out),
@@ -127,7 +158,12 @@ pub(crate) fn decode_bio(tokens: &[TokenTag], labels: &[String], text: &str) -> 
 /// Merges spans of the same label that overlap (they come from overlapping
 /// windows) and sorts by start offset.
 pub(crate) fn merge_spans(mut spans: Vec<TagSpan>) -> Vec<TagSpan> {
-    spans.sort_by(|a, b| a.label.cmp(&b.label).then(a.start.cmp(&b.start)).then(a.end.cmp(&b.end)));
+    spans.sort_by(|a, b| {
+        a.label
+            .cmp(&b.label)
+            .then(a.start.cmp(&b.start))
+            .then(a.end.cmp(&b.end))
+    });
     let mut merged: Vec<TagSpan> = Vec::with_capacity(spans.len());
     for s in spans {
         match merged.last_mut() {
@@ -170,7 +206,12 @@ impl TokenTagger for OnnxTokenTagger {
                 for (j, (start, end)) in enc.offsets.iter().enumerate() {
                     let probs = softmax(logits.row2(row, j), head.temperature);
                     let (label, prob) = argmax(&probs).unwrap_or((0, 0.0));
-                    tokens.push(TokenTag { label, prob, start: *start, end: *end });
+                    tokens.push(TokenTag {
+                        label,
+                        prob,
+                        start: *start,
+                        end: *end,
+                    });
                 }
                 spans[*owner].extend(decode_bio(&tokens, &head.labels, &batch[*owner]));
             }
@@ -184,11 +225,19 @@ mod tests {
     use super::*;
 
     fn labels() -> Vec<String> {
-        ["O", "B-EVIDENCE", "I-EVIDENCE", "B-DATE", "I-DATE"].iter().map(|s| (*s).to_owned()).collect()
+        ["O", "B-EVIDENCE", "I-EVIDENCE", "B-DATE", "I-DATE"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect()
     }
 
     fn tok(label: usize, start: usize, end: usize) -> TokenTag {
-        TokenTag { label, prob: 0.9, start, end }
+        TokenTag {
+            label,
+            prob: 0.9,
+            start,
+            end,
+        }
     }
 
     #[test]
@@ -221,9 +270,24 @@ mod tests {
 
     #[test]
     fn overlapping_window_spans_merge() {
-        let a = TagSpan { label: "EVIDENCE".into(), start: 10, end: 30, score: 0.8 };
-        let b = TagSpan { label: "EVIDENCE".into(), start: 20, end: 40, score: 0.9 };
-        let c = TagSpan { label: "DATE".into(), start: 12, end: 16, score: 0.7 };
+        let a = TagSpan {
+            label: "EVIDENCE".into(),
+            start: 10,
+            end: 30,
+            score: 0.8,
+        };
+        let b = TagSpan {
+            label: "EVIDENCE".into(),
+            start: 20,
+            end: 40,
+            score: 0.9,
+        };
+        let c = TagSpan {
+            label: "DATE".into(),
+            start: 12,
+            end: 16,
+            score: 0.7,
+        };
         let m = merge_spans(vec![a, b, c]);
         assert_eq!(m.len(), 2);
         assert_eq!((m[0].start, m[0].end), (10, 40));

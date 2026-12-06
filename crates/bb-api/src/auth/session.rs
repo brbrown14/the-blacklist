@@ -55,7 +55,11 @@ pub fn cookie_name(https: bool) -> &'static str {
 /// margin; the exact idle and absolute limits are enforced by the guard with
 /// the application clock.
 #[must_use]
-pub fn layer(pool: bb_db::PgPool, https: bool, idle_minutes: u32) -> SessionManagerLayer<PostgresStore> {
+pub fn layer(
+    pool: bb_db::PgPool,
+    https: bool,
+    idle_minutes: u32,
+) -> SessionManagerLayer<PostgresStore> {
     let store = PostgresStore::new(pool);
     SessionManagerLayer::new(store)
         .with_name(cookie_name(https))
@@ -63,7 +67,9 @@ pub fn layer(pool: bb_db::PgPool, https: bool, idle_minutes: u32) -> SessionMana
         .with_http_only(true)
         .with_same_site(SameSite::Lax)
         .with_path("/")
-        .with_expiry(Expiry::OnInactivity(time::Duration::minutes(i64::from(idle_minutes) + 5)))
+        .with_expiry(Expiry::OnInactivity(time::Duration::minutes(
+            i64::from(idle_minutes) + 5,
+        )))
 }
 
 /// Decodes a configured key: hex when it is valid hex, else the raw bytes.
@@ -86,7 +92,9 @@ pub struct CookieSigner {
 
 impl std::fmt::Debug for CookieSigner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CookieSigner").field("name", &self.name).finish_non_exhaustive()
+        f.debug_struct("CookieSigner")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -187,9 +195,18 @@ impl CookieSigner {
 
 /// Middleware outside the session layer: verifies the cookie signature on
 /// the request and signs the cookie on the response.
-pub async fn sign_cookies(State(signer): State<Arc<CookieSigner>>, mut req: Request, next: Next) -> Response {
-    let incoming: Vec<String> =
-        req.headers().get_all(COOKIE).iter().filter_map(|v| v.to_str().ok()).map(str::to_owned).collect();
+pub async fn sign_cookies(
+    State(signer): State<Arc<CookieSigner>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let incoming: Vec<String> = req
+        .headers()
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(str::to_owned)
+        .collect();
     if !incoming.is_empty() {
         req.headers_mut().remove(COOKIE);
         for h in &incoming {
@@ -207,7 +224,11 @@ pub async fn sign_cookies(State(signer): State<Arc<CookieSigner>>, mut req: Requ
     if !outgoing.is_empty() {
         resp.headers_mut().remove(SET_COOKIE);
         for v in outgoing {
-            let replaced = v.to_str().ok().and_then(|s| signer.rewrite_set_cookie(s)).and_then(|s| HeaderValue::from_str(&s).ok());
+            let replaced = v
+                .to_str()
+                .ok()
+                .and_then(|s| signer.rewrite_set_cookie(s))
+                .and_then(|s| HeaderValue::from_str(&s).ok());
             resp.headers_mut().append(SET_COOKIE, replaced.unwrap_or(v));
         }
     }
@@ -247,14 +268,19 @@ mod tests {
         let s = signer();
         let good = format!("theme=dark; bb_admin={}", s.sign("sid"));
         assert_eq!(s.rewrite_cookie_header(&good), "theme=dark; bb_admin=sid");
-        assert_eq!(s.rewrite_cookie_header("bb_admin=sid; theme=dark"), "theme=dark");
+        assert_eq!(
+            s.rewrite_cookie_header("bb_admin=sid; theme=dark"),
+            "theme=dark"
+        );
         assert_eq!(s.rewrite_cookie_header("bb_admin=sid.bogus"), "");
     }
 
     #[test]
     fn set_cookie_is_signed_once() {
         let s = signer();
-        let out = s.rewrite_set_cookie("bb_admin=sid; HttpOnly; Path=/").unwrap_or_default();
+        let out = s
+            .rewrite_set_cookie("bb_admin=sid; HttpOnly; Path=/")
+            .unwrap_or_default();
         assert!(out.starts_with("bb_admin=sid."));
         assert!(out.ends_with("; HttpOnly; Path=/"));
         assert_eq!(s.rewrite_set_cookie("bb_admin=; Max-Age=0"), None);

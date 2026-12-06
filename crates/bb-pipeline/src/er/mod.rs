@@ -20,7 +20,10 @@ use bb_core::version::ER_RULESET_VERSION;
 use bb_core::{Error, Result};
 use bb_db::queue::{self, JobCtx, NewJob};
 use bb_db::repo::alias::{self, NewAlias};
-use bb_db::repo::er::{self as repo, Candidate, ErProfile, MergeOpts, SplitAssignment, SplitResult, UndoReport, SYSTEM_ACTOR};
+use bb_db::repo::er::{
+    self as repo, Candidate, ErProfile, MergeOpts, SplitAssignment, SplitResult, UndoReport,
+    SYSTEM_ACTOR,
+};
 use bb_db::{channels, Env};
 use serde_json::json;
 use uuid::Uuid;
@@ -68,12 +71,20 @@ pub fn side_of(p: &ErProfile) -> Side {
         aliases: p
             .aliases
             .iter()
-            .map(|a| SideAlias { norm: a.alias_norm.clone(), ambiguous: a.ambiguous, translit: a.kind == "transliteration" })
+            .map(|a| SideAlias {
+                norm: a.alias_norm.clone(),
+                ambiguous: a.ambiguous,
+                translit: a.kind == "transliteration",
+            })
             .collect(),
         members: p.members.clone(),
         labels: p.labels.clone(),
         releases: p.releases.clone(),
-        external_ids: p.external_ids.iter().map(|x| (x.source.clone(), x.external_id.clone())).collect(),
+        external_ids: p
+            .external_ids
+            .iter()
+            .map(|x| (x.source.clone(), x.external_id.clone()))
+            .collect(),
         protected: p.published_serious || p.approved_claim,
     }
 }
@@ -81,12 +92,23 @@ pub fn side_of(p: &ErProfile) -> Side {
 /// Adds Latin transliteration aliases for names in other scripts or with
 /// diacritics that the matching form does not already cover.
 async fn add_translit_aliases(env: &Env, profile: &ErProfile) -> Result<usize> {
-    let existing: HashSet<&str> = profile.aliases.iter().map(|a| a.alias_norm.as_str()).collect();
+    let existing: HashSet<&str> = profile
+        .aliases
+        .iter()
+        .map(|a| a.alias_norm.as_str())
+        .collect();
     let mut wanted: Vec<String> = Vec::new();
-    for a in profile.aliases.iter().filter(|a| a.kind != "transliteration") {
+    for a in profile
+        .aliases
+        .iter()
+        .filter(|a| a.kind != "transliteration")
+    {
         if let Some(t) = translit::transliteration(&a.alias) {
             let norm = match_form(&t);
-            if !norm.is_empty() && !existing.contains(norm.as_str()) && !wanted.iter().any(|w| match_form(w) == norm) {
+            if !norm.is_empty()
+                && !existing.contains(norm.as_str())
+                && !wanted.iter().any(|w| match_form(w) == norm)
+            {
                 wanted.push(t);
             }
         }
@@ -115,7 +137,12 @@ async fn add_translit_aliases(env: &Env, profile: &ErProfile) -> Result<usize> {
 
 /// Merges a pair in its own transaction. Returns the survivor, or `None`
 /// when the pair could no longer be merged (one side changed meanwhile).
-async fn merge_pair(env: &Env, a: EntityId, b: EntityId, opts: &MergeOpts) -> Result<Option<EntityId>> {
+async fn merge_pair(
+    env: &Env,
+    a: EntityId,
+    b: EntityId,
+    opts: &MergeOpts,
+) -> Result<Option<EntityId>> {
     let mut tx = bb_db::begin(&env.pool).await?;
     let (survivor, merged) = repo::choose_survivor(&mut tx, a, b).await?;
     match repo::merge_entities_with(&mut tx, survivor, merged, SYSTEM_ACTOR, opts).await {
@@ -144,7 +171,10 @@ fn other_of(c: &Candidate, me: EntityId) -> EntityId {
 #[allow(clippy::too_many_lines)]
 pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveReport> {
     let cfg = &env.cfg.pipeline.er;
-    let mut report = ResolveReport { entity_id: Some(entity_id), ..ResolveReport::default() };
+    let mut report = ResolveReport {
+        entity_id: Some(entity_id),
+        ..ResolveReport::default()
+    };
     let mut conn = bb_db::acquire(&env.pool).await?;
     let Some(mut profile) = repo::load_profile(&mut conn, entity_id).await? else {
         return Ok(report);
@@ -165,7 +195,9 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
     // Stage 1: ID assertions waiting for a decision.
     for cand in repo::pending_id_assertions(&mut conn, entity_id).await? {
         let other = other_of(&cand, entity_id);
-        let Some(other_profile) = repo::load_profile(&mut conn, other).await? else { continue };
+        let Some(other_profile) = repo::load_profile(&mut conn, other).await? else {
+            continue;
+        };
         if other_profile.entity.status != EntityStatus::Active {
             continue;
         }
@@ -176,7 +208,9 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
             let opts = MergeOpts {
                 reason: "auto:id".to_owned(),
                 score: Some(1.0),
-                features: Some(json!({ "reason": "id_assertion", "er_ruleset_version": ER_RULESET_VERSION })),
+                features: Some(
+                    json!({ "reason": "id_assertion", "er_ruleset_version": ER_RULESET_VERSION }),
+                ),
             };
             if let Some(survivor) = merge_pair(env, entity_id, other, &opts).await? {
                 report.merged_by_id += 1;
@@ -215,7 +249,9 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
     let limit = i64::try_from(cfg.max_candidates.max(1)).unwrap_or(50);
     let blocked: Vec<EntityId> = match profile.entity.kind {
         EntityKind::Person => repo::block_persons_of_same_band(&mut conn, entity_id, 500).await?,
-        EntityKind::Release => repo::block_releases_of_same_band(&mut conn, entity_id, 2000).await?,
+        EntityKind::Release => {
+            repo::block_releases_of_same_band(&mut conn, entity_id, 2000).await?
+        }
         _ => {
             let mut fuzzy: Vec<String> = Vec::new();
             let mut exact: Vec<String> = Vec::new();
@@ -236,8 +272,16 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
             exact.dedup();
             // `SET LOCAL` needs a transaction.
             let mut tx = bb_db::begin(&env.pool).await?;
-            let ids =
-                repo::block_candidates(&mut tx, entity_id, profile.entity.kind, &fuzzy, &exact, cfg.trgm_threshold, limit).await?;
+            let ids = repo::block_candidates(
+                &mut tx,
+                entity_id,
+                profile.entity.kind,
+                &fuzzy,
+                &exact,
+                cfg.trgm_threshold,
+                limit,
+            )
+            .await?;
             bb_db::commit(tx).await?;
             ids
         }
@@ -252,9 +296,17 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
         .filter(|c| match c.status {
             MergeStatus::Merged | MergeStatus::Deferred => true,
             MergeStatus::Distinct => {
-                c.features.get("er_ruleset_version").and_then(serde_json::Value::as_i64) == Some(i64::from(ER_RULESET_VERSION))
+                c.features
+                    .get("er_ruleset_version")
+                    .and_then(serde_json::Value::as_i64)
+                    == Some(i64::from(ER_RULESET_VERSION))
             }
-            MergeStatus::Pending => c.features.get("id_conflict").and_then(serde_json::Value::as_bool) == Some(true),
+            MergeStatus::Pending => {
+                c.features
+                    .get("id_conflict")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true)
+            }
         })
         .map(|c| other_of(&c, entity_id))
         .collect();
@@ -264,8 +316,12 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
         if decided.contains(&other) || other == entity_id {
             continue;
         }
-        let Some(other_profile) = repo::load_profile(&mut conn, other).await? else { continue };
-        if other_profile.entity.status != EntityStatus::Active || other_profile.entity.kind != profile.entity.kind {
+        let Some(other_profile) = repo::load_profile(&mut conn, other).await? else {
+            continue;
+        };
+        if other_profile.entity.status != EntityStatus::Active
+            || other_profile.entity.kind != profile.entity.kind
+        {
             continue;
         }
         let them = side_of(&other_profile);
@@ -293,9 +349,14 @@ pub async fn resolve_entity(env: &Env, entity_id: EntityId) -> Result<ResolveRep
             Decision::Queue => {
                 let mut features = scored.to_json();
                 if let (Some(m), NameMatch::Translit { .. }) = (features.as_object_mut(), &name) {
-                    m.insert("note".to_owned(), json!("names match through transliteration only"));
+                    m.insert(
+                        "note".to_owned(),
+                        json!("names match through transliteration only"),
+                    );
                 }
-                if repo::upsert_candidate(&mut conn, entity_id, other, scored.p as f32, &features).await? {
+                if repo::upsert_candidate(&mut conn, entity_id, other, scored.p as f32, &features)
+                    .await?
+                {
                     report.queued += 1;
                     metrics::counter!("bb_er_candidates_total", "outcome" => "queue").increment(1);
                 }
@@ -375,10 +436,16 @@ pub async fn resolve_batch(env: &Env, ctx: &JobCtx, batch: &ErBatch) -> Result<B
                 NewJob {
                     queue: queues::CPU.to_owned(),
                     kind: kind::ER_RESOLVE.to_owned(),
-                    payload: serde_json::to_value(&next).map_err(|e| Error::internal(format!("er.resolve payload: {e}")))?,
+                    payload: serde_json::to_value(&next)
+                        .map_err(|e| Error::internal(format!("er.resolve payload: {e}")))?,
                     priority: ctx.priority.min(priority::BACKFILL_MAX),
                     run_at: None,
-                    dedup_key: Some(format!("{}:batch:{}:{}:{a}", kind::ER_RESOLVE, batch.connector, batch.import_id)),
+                    dedup_key: Some(format!(
+                        "{}:batch:{}:{}:{a}",
+                        kind::ER_RESOLVE,
+                        batch.connector,
+                        batch.import_id
+                    )),
                     max_attempts: ctx.max_attempts,
                     trace_parent: ctx.trace_parent.clone(),
                 },
@@ -408,7 +475,12 @@ pub async fn undo_merge(env: &Env, merge_log_id: Uuid, actor: &str) -> Result<Un
 }
 
 /// Splits an entity in one transaction.
-pub async fn split(env: &Env, entity_id: EntityId, assignment: &SplitAssignment, actor: &str) -> Result<SplitResult> {
+pub async fn split(
+    env: &Env,
+    entity_id: EntityId,
+    assignment: &SplitAssignment,
+    actor: &str,
+) -> Result<SplitResult> {
     let mut tx = bb_db::begin(&env.pool).await?;
     let result = repo::split_entity(&mut tx, entity_id, assignment, actor).await?;
     bb_db::commit(tx).await?;

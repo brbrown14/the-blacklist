@@ -57,7 +57,7 @@ class Context:
         """A new connection: the first one may have sat idle for hours of training."""
         try:
             self.conn.close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         self.conn = db.connect(self.settings.database_url)
         return self.conn
@@ -77,7 +77,7 @@ def _clean(obj: Any) -> Any:
     if hasattr(obj, "item") and not isinstance(obj, (str, bytes)):
         try:
             obj = obj.item()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return str(obj)
     if isinstance(obj, float) and not math.isfinite(obj):
         return None
@@ -239,7 +239,13 @@ def train_chain(ctx: Context) -> str | None:
     }
     document, summary = build_manifest(
         stage,
-        {**params, "seed": seed, "click_weight": click_weight, "input_format": fmt, "teacher_version": teacher_version},
+        {
+            **params,
+            "seed": seed,
+            "click_weight": click_weight,
+            "input_format": fmt,
+            "teacher_version": teacher_version,
+        },
         base_name,
         teacher_train=teacher_train,
         teacher_tune=teacher_tune,
@@ -249,7 +255,12 @@ def train_chain(ctx: Context) -> str | None:
     )
     primary = L.HEADS[stage][0][0]
     data_report = {
-        "rows": {"teacher_train": len(teacher_train), "teacher_tune": len(teacher_tune), "clicks_train": len(clicks_train), "clicks_val": len(clicks_val)},
+        "rows": {
+            "teacher_train": len(teacher_train),
+            "teacher_tune": len(teacher_tune),
+            "clicks_train": len(clicks_train),
+            "clicks_val": len(clicks_val),
+        },
         "examples": n_examples,
         "classes_train": class_counts(train_examples, primary),
         "classes_val": class_counts(calib_examples, primary),
@@ -262,7 +273,11 @@ def train_chain(ctx: Context) -> str | None:
         "teacher_versions": dict(Counter(str(r.get("teacher_version")) for r in teacher_train)),
     }
     if ctx.dry_run:
-        print(json.dumps(_clean({"stage": stage, "data": data_report, "fingerprint": summary["fingerprint"]}), indent=2))
+        print(
+            json.dumps(
+                _clean({"stage": stage, "data": data_report, "fingerprint": summary["fingerprint"]}), indent=2
+            )
+        )
         return None
 
     if len(train_examples) < hyper.min_examples:
@@ -285,8 +300,13 @@ def train_chain(ctx: Context) -> str | None:
     train_feats, train_stats = featurize(stage, train_examples, encoder, for_eval=False)
     stop_feats, _ = featurize(stage, stop_examples, encoder, for_eval=False)
     calib_feats, calib_stats = featurize(stage, calib_examples, encoder, for_eval=True)
-    log.info("%s: %d training windows, %d early-stopping windows, %d calibration windows",
-             stage, len(train_feats), len(stop_feats), len(calib_feats))
+    log.info(
+        "%s: %d training windows, %d early-stopping windows, %d calibration windows",
+        stage,
+        len(train_feats),
+        len(stop_feats),
+        len(calib_feats),
+    )
     if not train_feats:
         raise Skip("not enough data: no supervised training window")
 
@@ -296,8 +316,17 @@ def train_chain(ctx: Context) -> str | None:
     scratch = Path(ctx.settings.workdir) / "scratch"
     scratch.mkdir(parents=True, exist_ok=True)
     fit_report = chain.fit(
-        model, stage, train_feats, stop_feats, encoder.pad_id, hyper, seed, device,
-        scratch / f"{stage}-best.pt", ctx.train_deadline, ctx.check_stop,
+        model,
+        stage,
+        train_feats,
+        stop_feats,
+        encoder.pad_id,
+        hyper,
+        seed,
+        device,
+        scratch / f"{stage}-best.pt",
+        ctx.train_deadline,
+        ctx.check_stop,
     )
 
     ctx.check_stop()
@@ -313,7 +342,9 @@ def train_chain(ctx: Context) -> str | None:
     directory = _artefact_dir(ctx)
     fp32, int8 = directory / export.FP32_NAME, directory / export.INT8_NAME
     ctx.check_stop()
-    export.export_fp32(model, stage, max(parity_feats, key=lambda f: len(f["ids"])), encoder.pad_id, fp32, hyper.opset)
+    export.export_fp32(
+        model, stage, max(parity_feats, key=lambda f: len(f["ids"])), encoder.pad_id, fp32, hyper.opset
+    )
     del model
     ctx.check_stop()
     export.quantize_int8(fp32, int8)
@@ -336,8 +367,14 @@ def train_chain(ctx: Context) -> str | None:
     )
     metrics = {
         "train": {**fit_report, "n_windows": len(train_feats), "encoding": dict(train_stats)},
-        "val": {**val_metrics, "n_windows": len(calib_feats), "encoding": dict(calib_stats),
-                "early_stopping_on": "val_clicks" if stop_examples is b_val.examples else "teacher_tune+val_clicks"},
+        "val": {
+            **val_metrics,
+            "n_windows": len(calib_feats),
+            "encoding": dict(calib_stats),
+            "early_stopping_on": "val_clicks"
+            if stop_examples is b_val.examples
+            else "teacher_tune+val_clicks",
+        },
         "parity": parity,
         "data": data_report,
         "hyper": {k: v for k, v in hyper.__dict__.items() if not k.startswith("scorer_")},
@@ -365,8 +402,12 @@ def train_scorer(ctx: Context) -> str | None:
     tiers_va = np.array([int(r["tier"]) for r in val], dtype=np.int64)
     n_serious, n_other = int((tiers_tr >= 3).sum()), int((tiers_tr < 3).sum())
     document, summary = build_manifest(
-        "scorer", {**params, "seed": seed}, L.BASE_CHECKPOINT["scorer"], bands=rows,
-        n_examples={"train_bands": len(train), "val_bands": len(val)}, train_run=ctx.run_id,
+        "scorer",
+        {**params, "seed": seed},
+        L.BASE_CHECKPOINT["scorer"],
+        bands=rows,
+        n_examples={"train_bands": len(train), "val_bands": len(val)},
+        train_run=ctx.run_id,
     )
     data_report = {
         "train_bands": len(train),
@@ -375,7 +416,12 @@ def train_scorer(ctx: Context) -> str | None:
         "tiers_val": {str(t): int((tiers_va == t).sum()) for t in range(5)},
     }
     if ctx.dry_run:
-        print(json.dumps(_clean({"stage": "scorer", "data": data_report, "fingerprint": summary["fingerprint"]}), indent=2))
+        print(
+            json.dumps(
+                _clean({"stage": "scorer", "data": data_report, "fingerprint": summary["fingerprint"]}),
+                indent=2,
+            )
+        )
         return None
     if n_serious < hyper.scorer_min_serious or n_other < hyper.scorer_min_other:
         raise Skip(
@@ -406,13 +452,18 @@ def train_scorer(ctx: Context) -> str | None:
         y = y_tr[head][rows_used]
         if len(np.unique(y)) < 2:
             raise Skip(f"not enough data: scorer head {head} has one class only")
-        booster, head_oof, report = S.fit_head(head, x_tr[rows_used], y, [groups[i] for i in rows_used], names, seed)
+        booster, head_oof, report = S.fit_head(
+            head, x_tr[rows_used], y, [groups[i] for i in rows_used], names, seed
+        )
         boosters[head] = booster
         full = S.predict_head(head, booster, x_tr, names)
         full[rows_used] = head_oof  # out-of-fold where the row was trained on
         oof[head] = full
-        reports[head] = {**report, "monotone_constraints": dict(zip(names, S.monotone_constraints(head, names))),
-                         "hidden_features": [names[j] for j in S.hidden_columns(head, names)]}
+        reports[head] = {
+            **report,
+            "monotone_constraints": dict(zip(names, S.monotone_constraints(head, names))),
+            "hidden_features": [names[j] for j in S.hidden_columns(head, names)],
+        }
 
     p_va = {f"p_{h}": S.predict_head(h, boosters[h], x_va, names) for h in S.HEADS}
     tiers_all = np.concatenate([tiers_tr, tiers_va])
@@ -455,16 +506,23 @@ def train_scorer(ctx: Context) -> str | None:
     exported = S.onnx_predict(directory / "scorer.onnx", x_parity)
     max_diff = max(float(np.max(np.abs(source[n] - exported[n]))) for n in L.SCORER_OUTPUTS)
     if max_diff > S.PARITY_TOLERANCE:
-        raise RuntimeError(f"scorer ONNX parity failed: max |dp| = {max_diff:.3g} (limit {S.PARITY_TOLERANCE})")
+        raise RuntimeError(
+            f"scorer ONNX parity failed: max |dp| = {max_diff:.3g} (limit {S.PARITY_TOLERANCE})"
+        )
     S.write_parity(directory / "parity.jsonl", x_parity, source)
 
     write_json(directory / "feature_spec.json", S.feature_spec(names))
-    write_json(directory / "calibration.json", scorer_calibration(thresholds, {"targets": {
-        "p_serious": "tier in {3,4}", "p_explicit": "tier == 4", "p_concern": "tier >= 1"}}))
+    write_json(
+        directory / "calibration.json",
+        scorer_calibration(
+            thresholds,
+            {"targets": {"p_serious": "tier in {3,4}", "p_explicit": "tier == 4", "p_concern": "tier >= 1"}},
+        ),
+    )
     metrics = {
         "train": {"heads": reports, "n_features": len(names), "model": "lightgbm"},
         "val": S.validation_metrics(tiers_va, p_va, thresholds) if len(val) else {"n": 0},
-        "parity": {"n_rows": int(len(x_parity)), "max_abs_diff": max_diff, "passed": True},
+        "parity": {"n_rows": len(x_parity), "max_abs_diff": max_diff, "passed": True},
         "data": data_report,
         "thresholds": thresholds,
     }
@@ -476,7 +534,9 @@ def train_scorer(ctx: Context) -> str | None:
 # ------------------------------------------------------------------------ run
 
 
-def run(stage: str, settings: Settings, standalone: bool = False, dry_run: bool = False, force: bool = False) -> int:
+def run(
+    stage: str, settings: Settings, standalone: bool = False, dry_run: bool = False, force: bool = False
+) -> int:
     """Runs one stage. Exit code 0 for succeeded / skipped / nothing to do, 1 for failed."""
     if not settings.database_url:
         log.error("no database URL (BB_DATABASE_URL, or database.url in the file BB_SECRETS_FILE points at)")
@@ -515,7 +575,7 @@ def run(stage: str, settings: Settings, standalone: bool = False, dry_run: bool 
         try:
             if not db.finish_run(ctx.fresh_conn(), run_id, status, message):
                 log.warning("train_run %s was not running any more; left as it is", run_id)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log.error("could not close train_run %s as %s: %s", run_id, status, e)
 
     try:
@@ -544,7 +604,7 @@ def run(stage: str, settings: Settings, standalone: bool = False, dry_run: bool 
             heartbeat.stop()
         try:
             ctx.conn.close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
 
 

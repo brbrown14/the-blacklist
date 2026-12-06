@@ -9,7 +9,10 @@ use bb_core::inference::embed::HttpEmbedder;
 use bb_core::inference::fake::{fake_chain, FakeEmbedder, FakeReranker};
 use bb_core::inference::rerank::HttpReranker;
 use bb_core::inference::teacher::{HttpTeacher, RecordedTeacher};
-use bb_core::inference::{ChainHandle, ChainModels, CpuModelGate, Embedder, ModelHttp, Reranker, ScorerHandle, TeacherModel};
+use bb_core::inference::{
+    ChainHandle, ChainModels, CpuModelGate, Embedder, ModelHttp, Reranker, ScorerHandle,
+    TeacherModel,
+};
 use bb_core::objects::Buckets;
 use bb_core::taxonomy::Wording;
 use bb_core::time::{Clock, SystemClock};
@@ -70,27 +73,57 @@ impl Env {
         let buckets = Buckets::from_config(&cfg.object_store, &cfg.secrets)?;
         let wording = Wording::load(&Self::config_dir())?;
 
-        let mut bases: Vec<&str> = vec![&cfg.inference.embed.base_url, &cfg.inference.rerank.base_url];
+        let mut bases: Vec<&str> = vec![
+            &cfg.inference.embed.base_url,
+            &cfg.inference.rerank.base_url,
+        ];
         if !cfg.teacher.base_url.is_empty() {
             bases.push(&cfg.teacher.base_url);
         }
         let (embedder, reranker): (Arc<dyn Embedder>, Arc<dyn Reranker>) = if cfg.inference.fake {
-            (Arc::new(FakeEmbedder::new(cfg.inference.embed_dim)), Arc::new(FakeReranker))
-        } else {
-            let embed_http = ModelHttp::new(&bases, Duration::from_secs(cfg.inference.embed.timeout_secs.max(1)))?;
-            let rerank_http = ModelHttp::new(&bases, Duration::from_secs(cfg.inference.rerank.timeout_secs.max(1)))?;
             (
-                Arc::new(HttpEmbedder::new(embed_http, &cfg.inference.embed, cfg.inference.embed_dim)),
+                Arc::new(FakeEmbedder::new(cfg.inference.embed_dim)),
+                Arc::new(FakeReranker),
+            )
+        } else {
+            let embed_http = ModelHttp::new(
+                &bases,
+                Duration::from_secs(cfg.inference.embed.timeout_secs.max(1)),
+            )?;
+            let rerank_http = ModelHttp::new(
+                &bases,
+                Duration::from_secs(cfg.inference.rerank.timeout_secs.max(1)),
+            )?;
+            (
+                Arc::new(HttpEmbedder::new(
+                    embed_http,
+                    &cfg.inference.embed,
+                    cfg.inference.embed_dim,
+                )),
                 Arc::new(HttpReranker::new(rerank_http, &cfg.inference.rerank)),
             )
         };
-        let teacher: Arc<dyn TeacherModel> = if cfg.teacher.stub || cfg.teacher.base_url.is_empty() {
-            Arc::new(RecordedTeacher::new(format!("{}@stub", cfg.teacher.model), None))
+        let teacher: Arc<dyn TeacherModel> = if cfg.teacher.stub || cfg.teacher.base_url.is_empty()
+        {
+            Arc::new(RecordedTeacher::new(
+                format!("{}@stub", cfg.teacher.model),
+                None,
+            ))
         } else {
-            let http = ModelHttp::new(&bases, Duration::from_secs(cfg.teacher.timeout_secs.max(1)))?;
-            Arc::new(HttpTeacher::new(http, &cfg.teacher.base_url, &cfg.teacher.model, &cfg.teacher.sha256))
+            let http =
+                ModelHttp::new(&bases, Duration::from_secs(cfg.teacher.timeout_secs.max(1)))?;
+            Arc::new(HttpTeacher::new(
+                http,
+                &cfg.teacher.base_url,
+                &cfg.teacher.model,
+                &cfg.teacher.sha256,
+            ))
         };
-        let chain = ChainHandle::new(if cfg.chain.fake { fake_chain() } else { ChainModels::default() });
+        let chain = ChainHandle::new(if cfg.chain.fake {
+            fake_chain()
+        } else {
+            ChainModels::default()
+        });
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
 
         Ok(Self {

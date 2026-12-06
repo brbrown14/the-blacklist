@@ -141,13 +141,22 @@ impl Thresholds {
             theta_tr: over(labels::theta::S6_FAITHFUL, d.theta_tr),
         };
         if let Some(m) = &chain.s1 {
-            t.theta_1 = m.info().calibration.threshold(labels::theta::S1, overrides, d.theta_1);
+            t.theta_1 = m
+                .info()
+                .calibration
+                .threshold(labels::theta::S1, overrides, d.theta_1);
         }
         if let Some(m) = &chain.s3 {
-            t.theta_type = m.info().calibration.threshold(labels::theta::S3_TYPE, overrides, d.theta_type);
+            t.theta_type =
+                m.info()
+                    .calibration
+                    .threshold(labels::theta::S3_TYPE, overrides, d.theta_type);
         }
         if let Some(m) = &chain.s4 {
-            t.theta_subject = m.info().calibration.threshold(labels::theta::S4_YES, overrides, d.theta_subject);
+            t.theta_subject =
+                m.info()
+                    .calibration
+                    .threshold(labels::theta::S4_YES, overrides, d.theta_subject);
         }
         if let Some(m) = &chain.s5 {
             let c = &m.info().calibration;
@@ -418,7 +427,11 @@ pub fn apply_reuse(mut cached: StageOutputs, reuse: Reuse) -> StageOutputs {
     }
     if level < 5 {
         for span in &mut cached.spans {
-            if span.dropped.as_deref().is_some_and(|r| dropped::stage(r) <= level) {
+            if span
+                .dropped
+                .as_deref()
+                .is_some_and(|r| dropped::stage(r) <= level)
+            {
                 continue;
             }
             span.dropped = None;
@@ -500,7 +513,11 @@ pub fn chars_per_token(text: &str, token_count: i16) -> f32 {
 pub fn token_budget_chars(text: &str, token_count: i16, tokens: usize) -> usize {
     let per = chars_per_token(text, token_count);
     // Truncation is intended: a budget in whole characters.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
     let n = (per * tokens as f32).floor() as usize;
     n.max(1)
 }
@@ -512,14 +529,21 @@ pub fn back_chars(text: &str, idx: usize, n: usize) -> usize {
     if n == 0 {
         return idx;
     }
-    text[..idx].char_indices().rev().nth(n - 1).map_or(0, |(i, _)| i)
+    text[..idx]
+        .char_indices()
+        .rev()
+        .nth(n - 1)
+        .map_or(0, |(i, _)| i)
 }
 
 /// Byte index `n` characters after `idx` (the text length when shorter).
 #[must_use]
 pub fn fwd_chars(text: &str, idx: usize, n: usize) -> usize {
     let idx = ceil_char_boundary(text, idx);
-    text[idx..].char_indices().nth(n).map_or(text.len(), |(i, _)| idx + i)
+    text[idx..]
+        .char_indices()
+        .nth(n)
+        .map_or(text.len(), |(i, _)| idx + i)
 }
 
 /// The last `n` characters of a text.
@@ -532,7 +556,13 @@ pub fn tail_chars(text: &str, n: usize) -> &str {
 /// characters of context from the same text. Offsets that do not fall on a
 /// character boundary are snapped outward.
 #[must_use]
-pub fn marked_window(text: &str, start: usize, end: usize, left_chars: usize, right_chars: usize) -> String {
+pub fn marked_window(
+    text: &str,
+    start: usize,
+    end: usize,
+    left_chars: usize,
+    right_chars: usize,
+) -> String {
     let start = floor_char_boundary(text, start.min(text.len()));
     let end = ceil_char_boundary(text, end.min(text.len())).max(start);
     let from = back_chars(text, start, left_chars);
@@ -631,14 +661,28 @@ mod tests {
             types: BTreeMap::new(),
             polarities: BTreeMap::new(),
         });
-        span.s4 = Some(S4Out { yes: 0.9, no: 0.05, cannot_tell: 0.05, alias_in_sentence: true });
-        span.s5 = Some(S5Out { entail: 0.95, neutral: 0.03, contra: 0.02, hypothesis: "h".into(), verdict: "supported".into() });
+        span.s4 = Some(S4Out {
+            yes: 0.9,
+            no: 0.05,
+            cannot_tell: 0.05,
+            alias_in_sentence: true,
+        });
+        span.s5 = Some(S5Out {
+            entail: 0.95,
+            neutral: 0.03,
+            contra: 0.02,
+            hypothesis: "h".into(),
+            verdict: "supported".into(),
+        });
         let mut short = SpanOut::evidence(30, 35, 0.5);
         short.dropped = Some(dropped::TOO_SHORT.to_owned());
         let mut none = SpanOut::evidence(40, 80, 0.5);
         none.dropped = Some(dropped::TYPE_NONE.to_owned());
         StageOutputs {
-            s1: Some(S1Out { p: 0.9, version: "s1@a".into() }),
+            s1: Some(S1Out {
+                p: 0.9,
+                version: "s1@a".into(),
+            }),
             spans: vec![span, short, none],
             min_margin: Some(0.05),
             aux_spans: Vec::new(),
@@ -661,7 +705,10 @@ mod tests {
         let mut v6 = v.clone();
         v6.set(StageRole::S6, "s6@new");
         assert_eq!(reuse_level(&c, &v6, "card"), Reuse::All);
-        assert_eq!(reuse_level(&StageOutputs::default(), &v, "card"), Reuse::None);
+        assert_eq!(
+            reuse_level(&StageOutputs::default(), &v, "card"),
+            Reuse::None
+        );
     }
 
     #[test]
@@ -671,15 +718,26 @@ mod tests {
         assert!(after_s3_promotion.s1.is_some());
         assert!(after_s3_promotion.s2_done);
         assert_eq!(after_s3_promotion.spans.len(), 3);
-        assert!(after_s3_promotion.spans[0].s3.is_none() && after_s3_promotion.spans[0].s5.is_none());
+        assert!(
+            after_s3_promotion.spans[0].s3.is_none() && after_s3_promotion.spans[0].s5.is_none()
+        );
         // The S2 drop stays, the S3 drop is undone.
-        assert_eq!(after_s3_promotion.spans[1].dropped.as_deref(), Some(dropped::TOO_SHORT));
+        assert_eq!(
+            after_s3_promotion.spans[1].dropped.as_deref(),
+            Some(dropped::TOO_SHORT)
+        );
         assert!(after_s3_promotion.spans[2].dropped.is_none());
 
         let after_template_change = apply_reuse(cached(&v), Reuse::S4);
-        assert!(after_template_change.spans[0].s3.is_some() && after_template_change.spans[0].s4.is_some());
+        assert!(
+            after_template_change.spans[0].s3.is_some()
+                && after_template_change.spans[0].s4.is_some()
+        );
         assert!(after_template_change.spans[0].s5.is_none());
-        assert_eq!(after_template_change.spans[2].dropped.as_deref(), Some(dropped::TYPE_NONE));
+        assert_eq!(
+            after_template_change.spans[2].dropped.as_deref(),
+            Some(dropped::TYPE_NONE)
+        );
 
         let nothing = apply_reuse(cached(&v), Reuse::None);
         assert!(nothing.s1.is_none() && nothing.spans.is_empty() && !nothing.s2_done);

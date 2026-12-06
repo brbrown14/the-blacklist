@@ -47,7 +47,12 @@ pub struct EmbedStats {
 /// the title or the path.
 #[must_use]
 pub fn embed_input(title: Option<&str>, heading_path: Option<&str>, text: &str) -> String {
-    format!("{}\n{}\n\n{}", title.unwrap_or("").trim(), heading_path.unwrap_or("").trim(), text)
+    format!(
+        "{}\n{}\n\n{}",
+        title.unwrap_or("").trim(),
+        heading_path.unwrap_or("").trim(),
+        text
+    )
 }
 
 /// Validates and converts a vector: right dimension, finite, non-zero;
@@ -68,9 +73,12 @@ pub fn to_half(mut v: Vec<f32>, dim: usize) -> std::result::Result<Vec<f16>, &'s
 fn needs_embedding(row: &EmbedRow, target: EmbedTarget, stamp: &str) -> bool {
     match target {
         EmbedTarget::Current => {
-            row.embed_status == "pending" || (row.embed_status == "done" && row.embed_model.as_deref() != Some(stamp))
+            row.embed_status == "pending"
+                || (row.embed_status == "done" && row.embed_model.as_deref() != Some(stamp))
         }
-        EmbedTarget::Next => row.embed_status != "deferred" && row.embed_model_next.as_deref() != Some(stamp),
+        EmbedTarget::Next => {
+            row.embed_status != "deferred" && row.embed_model_next.as_deref() != Some(stamp)
+        }
     }
 }
 
@@ -82,13 +90,21 @@ struct S1Result {
 /// S1 for the newly embedded chunks, or the pre-chain rule when no S1 model
 /// is active.
 async fn relevance(env: &Env, embedded: &[&EmbedRow]) -> Result<S1Result> {
-    let mut out = S1Result { rows: Vec::new(), triggers: BTreeSet::new() };
+    let mut out = S1Result {
+        rows: Vec::new(),
+        triggers: BTreeSet::new(),
+    };
     if embedded.is_empty() {
         return Ok(out);
     }
     let ids: Vec<ChunkId> = embedded.iter().map(|r| ChunkId(r.id)).collect();
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let min_conf = env.cfg.pipeline.embed.s1_min_mention_confidence.max(DOC_ENTITY_MIN_CONFIDENCE);
+    let min_conf = env
+        .cfg
+        .pipeline
+        .embed
+        .s1_min_mention_confidence
+        .max(DOC_ENTITY_MIN_CONFIDENCE);
     let mentions = repo::mentions_for_s1(&mut conn, &ids, min_conf).await?;
     let chain = env.chain.current();
 
@@ -131,7 +147,11 @@ async fn relevance(env: &Env, embedded: &[&EmbedRow]) -> Result<S1Result> {
 
     let info = s1.info();
     let relevant = info.calibration.label_index(0, "relevant").unwrap_or(1);
-    let theta = info.calibration.threshold(labels::theta::S1, &env.cfg.chain.thresholds, DEFAULT_THETA_1);
+    let theta = info.calibration.threshold(
+        labels::theta::S1,
+        &env.cfg.chain.thresholds,
+        DEFAULT_THETA_1,
+    );
     let version = info.version.clone();
     let provider = info.provider.as_str().to_owned();
     for part in pairs.chunks(env.cfg.chain.batch_size.max(1)) {
@@ -146,7 +166,9 @@ async fn relevance(env: &Env, embedded: &[&EmbedRow]) -> Result<S1Result> {
             .collect();
         let outputs = s1.classify(&inputs).await?;
         if outputs.len() != inputs.len() {
-            return Err(Error::internal("S1 returned a different number of outputs than inputs"));
+            return Err(Error::internal(
+                "S1 returned a different number of outputs than inputs",
+            ));
         }
         for ((chunk, entity), o) in part.iter().zip(outputs.iter()) {
             let p = o.p(0, relevant);
@@ -174,7 +196,10 @@ pub async fn run(env: &Env, ctx: &JobCtx, job: &ChunkEmbed) -> Result<EmbedStats
     if dim != env.cfg.inference.embed_dim {
         return Err(Error::upstream_fatal(
             "embed",
-            format!("embedder dimension {dim} does not match inference.embed_dim {}", env.cfg.inference.embed_dim),
+            format!(
+                "embedder dimension {dim} does not match inference.embed_dim {}",
+                env.cfg.inference.embed_dim
+            ),
         ));
     }
     let mut stats = EmbedStats::default();
@@ -199,15 +224,23 @@ pub async fn run(env: &Env, ctx: &JobCtx, job: &ChunkEmbed) -> Result<EmbedStats
             break;
         }
         if yields {
-            let waited = env.cpu_gate.wait_clear(Duration::from_secs(cfg.gate_wait_secs)).await;
+            let waited = env
+                .cpu_gate
+                .wait_clear(Duration::from_secs(cfg.gate_wait_secs))
+                .await;
             metrics::histogram!("bb_embed_gate_wait_seconds").record(waited.as_secs_f64());
         }
         state::heartbeat(env, ctx).await;
-        let inputs: Vec<String> =
-            part.iter().map(|r| embed_input(r.title.as_deref(), r.heading_path.as_deref(), &r.text)).collect();
+        let inputs: Vec<String> = part
+            .iter()
+            .map(|r| embed_input(r.title.as_deref(), r.heading_path.as_deref(), &r.text))
+            .collect();
         let result = env.embedder.embed(&inputs).await?;
         if result.len() != inputs.len() {
-            return Err(Error::upstream("embed", format!("{} vectors for {} inputs", result.len(), inputs.len())));
+            return Err(Error::upstream(
+                "embed",
+                format!("{} vectors for {} inputs", result.len(), inputs.len()),
+            ));
         }
         for (k, v) in result.into_iter().enumerate() {
             match to_half(v, dim) {
@@ -220,10 +253,17 @@ pub async fn run(env: &Env, ctx: &JobCtx, job: &ChunkEmbed) -> Result<EmbedStats
 
     // S1 only for chunks that enter the index now.
     let s1 = if job.target == EmbedTarget::Current {
-        let embedded: Vec<&EmbedRow> = vectors.iter().filter_map(|(i, _)| rows.get(*i)).filter(|r| r.embed_status == "pending").collect();
+        let embedded: Vec<&EmbedRow> = vectors
+            .iter()
+            .filter_map(|(i, _)| rows.get(*i))
+            .filter(|r| r.embed_status == "pending")
+            .collect();
         relevance(env, &embedded).await?
     } else {
-        S1Result { rows: Vec::new(), triggers: BTreeSet::new() }
+        S1Result {
+            rows: Vec::new(),
+            triggers: BTreeSet::new(),
+        }
     };
 
     let now = ctx.clock.now();
@@ -252,8 +292,17 @@ pub async fn run(env: &Env, ctx: &JobCtx, job: &ChunkEmbed) -> Result<EmbedStats
     stats.relevance = repo::insert_relevance(&mut tx, &s1.rows, now).await?;
     let debounce = Duration::from_secs(env.cfg.pipeline.trigger.debounce_secs);
     for entity in &s1.triggers {
-        let opts = EnqueueOpts::priority(priority::NEW_EVIDENCE).at(now + debounce).trace(ctx.trace_parent.clone());
-        if queue::enqueue(&mut tx, &AnalysisRun::new(*entity, AnalysisTrigger::NewEvidence), opts).await?.is_some() {
+        let opts = EnqueueOpts::priority(priority::NEW_EVIDENCE)
+            .at(now + debounce)
+            .trace(ctx.trace_parent.clone());
+        if queue::enqueue(
+            &mut tx,
+            &AnalysisRun::new(*entity, AnalysisTrigger::NewEvidence),
+            opts,
+        )
+        .await?
+        .is_some()
+        {
             stats.triggers += 1;
         }
     }
@@ -276,7 +325,10 @@ mod tests {
 
     #[test]
     fn input_format_i1() {
-        assert_eq!(embed_input(Some("Band"), Some("History > 1994"), "Text."), "Band\nHistory > 1994\n\nText.");
+        assert_eq!(
+            embed_input(Some("Band"), Some("History > 1994"), "Text."),
+            "Band\nHistory > 1994\n\nText."
+        );
         assert_eq!(embed_input(None, None, "Text."), "\n\n\nText.");
     }
 
@@ -304,11 +356,35 @@ mod tests {
             embed_model_next: next.map(str::to_owned),
             title: None,
         };
-        assert!(needs_embedding(&row("pending", None, None), EmbedTarget::Current, "m"));
-        assert!(!needs_embedding(&row("done", Some("m"), None), EmbedTarget::Current, "m"));
-        assert!(needs_embedding(&row("done", Some("old"), None), EmbedTarget::Current, "m"));
-        assert!(!needs_embedding(&row("deferred", None, None), EmbedTarget::Current, "m"));
-        assert!(needs_embedding(&row("done", Some("old"), None), EmbedTarget::Next, "m"));
-        assert!(!needs_embedding(&row("done", Some("old"), Some("m")), EmbedTarget::Next, "m"));
+        assert!(needs_embedding(
+            &row("pending", None, None),
+            EmbedTarget::Current,
+            "m"
+        ));
+        assert!(!needs_embedding(
+            &row("done", Some("m"), None),
+            EmbedTarget::Current,
+            "m"
+        ));
+        assert!(needs_embedding(
+            &row("done", Some("old"), None),
+            EmbedTarget::Current,
+            "m"
+        ));
+        assert!(!needs_embedding(
+            &row("deferred", None, None),
+            EmbedTarget::Current,
+            "m"
+        ));
+        assert!(needs_embedding(
+            &row("done", Some("old"), None),
+            EmbedTarget::Next,
+            "m"
+        ));
+        assert!(!needs_embedding(
+            &row("done", Some("old"), Some("m")),
+            EmbedTarget::Next,
+            "m"
+        ));
     }
 }

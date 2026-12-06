@@ -54,8 +54,12 @@ fn has_credentials(cfg: &Config, secret: Option<&'static str>) -> bool {
         None => true,
         Some("discogs_token") => !s.discogs_token.is_placeholder(),
         Some("lastfm_key") => !s.lastfm_key.is_placeholder(),
-        Some("reddit") => !s.reddit_client_id.is_placeholder() && !s.reddit_client_secret.is_placeholder(),
-        Some("bluesky") => !s.bluesky_handle.is_placeholder() && !s.bluesky_app_password.is_placeholder(),
+        Some("reddit") => {
+            !s.reddit_client_id.is_placeholder() && !s.reddit_client_secret.is_placeholder()
+        }
+        Some("bluesky") => {
+            !s.bluesky_handle.is_placeholder() && !s.bluesky_app_password.is_placeholder()
+        }
         Some(_) => false,
     }
 }
@@ -77,7 +81,12 @@ impl Ingest {
             })
             .collect();
         let fetcher = Arc::new(Fetcher::new(env, access)?);
-        Ok(Self { env: env.clone(), registry, fetcher, terms })
+        Ok(Self {
+            env: env.clone(),
+            registry,
+            fetcher,
+            terms,
+        })
     }
 
     /// The process-wide instance, built on first use. Handlers, the
@@ -96,15 +105,42 @@ impl Ingest {
 /// Registers the handlers of every job kind this crate owns.
 pub fn register_handlers(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
     let ingest = Ingest::shared(env)?;
-    reg.register(kind::CRAWL_DISCOVER, handlers::discover::DiscoverHandler::new(Arc::clone(&ingest)));
-    reg.register(kind::CRAWL_FETCH, handlers::fetch::FetchHandler::new(Arc::clone(&ingest)));
-    reg.register(kind::DOC_PARSE, handlers::parse::ParseHandler::new(Arc::clone(&ingest)));
-    reg.register(kind::MAINT_CRAWL_PRIORITY, handlers::maint::CrawlPriority::new(Arc::clone(&ingest)));
-    reg.register(kind::MAINT_DEMAND_DECAY, handlers::maint::DemandDecay::new(Arc::clone(&ingest)));
-    reg.register(kind::MAINT_ROBOTS_REFRESH, handlers::maint::RobotsRefresh::new(Arc::clone(&ingest)));
-    reg.register(kind::MAINT_DRIFT_CANARY, handlers::maint::DriftCanary::new(Arc::clone(&ingest)));
-    reg.register(kind::MAINT_SNAPSHOT_EVICT, handlers::maint::SnapshotEvict::new(Arc::clone(&ingest)));
-    reg.register(kind::MAINT_SNAPSHOT_GC, handlers::maint::SnapshotGc::new(ingest));
+    reg.register(
+        kind::CRAWL_DISCOVER,
+        handlers::discover::DiscoverHandler::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::CRAWL_FETCH,
+        handlers::fetch::FetchHandler::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::DOC_PARSE,
+        handlers::parse::ParseHandler::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::MAINT_CRAWL_PRIORITY,
+        handlers::maint::CrawlPriority::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::MAINT_DEMAND_DECAY,
+        handlers::maint::DemandDecay::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::MAINT_ROBOTS_REFRESH,
+        handlers::maint::RobotsRefresh::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::MAINT_DRIFT_CANARY,
+        handlers::maint::DriftCanary::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::MAINT_SNAPSHOT_EVICT,
+        handlers::maint::SnapshotEvict::new(Arc::clone(&ingest)),
+    );
+    reg.register(
+        kind::MAINT_SNAPSHOT_GC,
+        handlers::maint::SnapshotGc::new(ingest),
+    );
     Ok(())
 }
 

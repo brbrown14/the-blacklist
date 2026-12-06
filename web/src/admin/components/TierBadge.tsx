@@ -79,7 +79,11 @@ export function TierBadge({
       <TierIcon tier={tier} />
       {prefix ? <span className="font-normal">{prefix}</span> : null}
       <span>T{tier}</span>
-      {compact ? <span className="sr-only">{label}</span> : <span className="font-normal">{label}</span>}
+      {compact ? (
+        <span className="sr-only">{label}</span>
+      ) : (
+        <span className="font-normal">{label}</span>
+      )}
     </span>
   );
 }

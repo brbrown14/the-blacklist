@@ -30,14 +30,32 @@ pub enum DbRole {
 pub async fn connect(cfg: &DatabaseConfig, role: DbRole, app_name: &str) -> Result<PgPool> {
     let (url, max, statement_ms) = match role {
         DbRole::Worker => (&cfg.url, cfg.max_connections, cfg.statement_timeout_ms),
-        DbRole::ApiPublic => (&cfg.public_url, cfg.public_max_connections, cfg.api_statement_timeout_ms),
-        DbRole::ApiAdmin => (&cfg.admin_url, cfg.admin_max_connections, cfg.api_statement_timeout_ms.max(15_000)),
+        DbRole::ApiPublic => (
+            &cfg.public_url,
+            cfg.public_max_connections,
+            cfg.api_statement_timeout_ms,
+        ),
+        DbRole::ApiAdmin => (
+            &cfg.admin_url,
+            cfg.admin_max_connections,
+            cfg.api_statement_timeout_ms.max(15_000),
+        ),
         DbRole::Owner => (&cfg.owner_url, 2, 0),
     };
     if url.is_empty() {
-        return Err(Error::Invalid(format!("[database] has no URL for role {role:?}")));
+        return Err(Error::Invalid(format!(
+            "[database] has no URL for role {role:?}"
+        )));
     }
-    connect_url(url.expose(), max, statement_ms, cfg.idle_in_tx_timeout_ms, cfg.acquire_timeout_secs, app_name).await
+    connect_url(
+        url.expose(),
+        max,
+        statement_ms,
+        cfg.idle_in_tx_timeout_ms,
+        cfg.acquire_timeout_secs,
+        app_name,
+    )
+    .await
 }
 
 /// Opens a pool from explicit settings (tests, tools).
@@ -57,7 +75,10 @@ pub async fn connect_url(
         settings.push(("statement_timeout".into(), statement_timeout_ms.to_string()));
     }
     if idle_in_tx_timeout_ms > 0 {
-        settings.push(("idle_in_transaction_session_timeout".into(), idle_in_tx_timeout_ms.to_string()));
+        settings.push((
+            "idle_in_transaction_session_timeout".into(),
+            idle_in_tx_timeout_ms.to_string(),
+        ));
     }
     options = options.options(settings);
     PgPoolOptions::new()
@@ -85,17 +106,19 @@ pub fn embedded_version() -> i64 {
 
 /// Latest migration version applied to the database (0 when none).
 pub async fn applied_version(pool: &PgPool) -> Result<i64> {
-    let exists: bool = sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
-        .fetch_one(pool)
-        .await
-        .db()?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
+            .fetch_one(pool)
+            .await
+            .db()?;
     if !exists {
         return Ok(0);
     }
-    let v: Option<i64> = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
-        .fetch_one(pool)
-        .await
-        .db()?;
+    let v: Option<i64> =
+        sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
+            .fetch_one(pool)
+            .await
+            .db()?;
     Ok(v.unwrap_or(0))
 }
 

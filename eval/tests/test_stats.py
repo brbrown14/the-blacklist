@@ -37,7 +37,7 @@ def test_exact_bounds_at_the_edges() -> None:
     assert stats.clopper_pearson_upper(3, 3) == 1.0
     assert stats.clopper_pearson_lower(0, 3) == 0.0
     # all successes: lower bound is 0.05^(1/n)
-    assert stats.clopper_pearson_lower(2, 2) == pytest.approx(0.05 ** 0.5)
+    assert stats.clopper_pearson_lower(2, 2) == pytest.approx(0.05**0.5)
 
 
 def test_trials_needed() -> None:

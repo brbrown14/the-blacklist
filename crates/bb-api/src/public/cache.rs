@@ -1,6 +1,6 @@
 //! The in-process response cache (ADR W-05) and conditional GET.
 //!
-//! Finished response bodies are cached with their ETag. Keys of per-entity
+//! Finished response bodies are cached with their `ETag`. Keys of per-entity
 //! responses carry an *epoch* of that entity; `NOTIFY bb_public_invalidate`
 //! bumps the epoch, which makes every cached response of the entity
 //! unreachable at once (the old entries age out by TTL). An empty payload,
@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use super::crypto::sha256;
 
-/// Bumped when the shape of any cached response changes, so that ETags of
+/// Bumped when the shape of any cached response changes, so that `ETags` of
 /// an old build never validate against a new one.
 pub const SHAPE_VERSION: &str = "1";
 
@@ -46,16 +46,16 @@ const MAX_EPOCHS: usize = 100_000;
 pub struct Cached {
     /// The body.
     pub body: Bytes,
-    /// Strong ETag, with quotes.
+    /// Strong `ETag`, with quotes.
     pub etag: String,
     /// `Content-Type`.
     pub content_type: &'static str,
 }
 
 impl Cached {
-    /// Wraps a body; the ETag is a hash of the body and [`SHAPE_VERSION`].
+    /// Wraps a body; the `ETag` is a hash of the body and [`SHAPE_VERSION`].
     ///
-    /// DEVIATION: `architecture.md` derives the ETag from the assessment ID,
+    /// DEVIATION: `architecture.md` derives the `ETag` from the assessment ID,
     /// its `published_at`, the dispute flag and the shape version. Hashing
     /// the finished body covers all of those and everything else in the
     /// response, and needs no per-endpoint rule.
@@ -63,7 +63,11 @@ impl Cached {
     pub fn new(body: impl Into<Bytes>, content_type: &'static str) -> Self {
         let body: Bytes = body.into();
         let etag = etag_for(&body);
-        Self { body, etag, content_type }
+        Self {
+            body,
+            etag,
+            content_type,
+        }
     }
 
     /// A JSON body.
@@ -73,7 +77,7 @@ impl Cached {
     }
 }
 
-/// The strong ETag of a body.
+/// The strong `ETag` of a body.
 #[must_use]
 pub fn etag_for(body: &[u8]) -> String {
     let mut input = Vec::with_capacity(body.len() + 8);
@@ -93,13 +97,19 @@ pub fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
         .map(str::trim)
-        .any(|candidate| candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag)
+        .any(|candidate| {
+            candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == etag
+        })
 }
 
 /// Builds the response for a cached body: 304 when the client already has
 /// it, else 200 with `ETag` and `Cache-Control`.
 #[must_use]
-pub fn respond(request_headers: &HeaderMap, cached: &Cached, cache_control: &'static str) -> Response {
+pub fn respond(
+    request_headers: &HeaderMap,
+    cached: &Cached,
+    cache_control: &'static str,
+) -> Response {
     let not_modified = if_none_match(request_headers, &cached.etag);
     let mut resp = if not_modified {
         let mut r = Response::new(Body::empty());
@@ -107,14 +117,20 @@ pub fn respond(request_headers: &HeaderMap, cached: &Cached, cache_control: &'st
         r
     } else {
         let mut r = Response::new(Body::from(cached.body.clone()));
-        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(cached.content_type));
+        r.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static(cached.content_type),
+        );
         r
     };
     let headers = resp.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&cached.etag) {
         headers.insert(header::ETAG, v);
     }
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache_control));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(cache_control),
+    );
     resp
 }
 
@@ -140,26 +156,39 @@ impl ResponseCache {
         let ttl = api.cache_ttl_secs.max(1);
         let cap = api.cache_max_entries.max(16);
         Self {
-            main: Cache::builder().max_capacity(cap).time_to_live(Duration::from_secs(ttl)).build(),
+            main: Cache::builder()
+                .max_capacity(cap)
+                .time_to_live(Duration::from_secs(ttl))
+                .build(),
             search: Cache::builder()
                 .max_capacity(cap)
                 .time_to_live(Duration::from_secs(ttl.min(SEARCH_TTL_SECS)))
                 .build(),
-            sitemap: Cache::builder().max_capacity(64).time_to_live(Duration::from_secs(SITEMAP_TTL_SECS)).build(),
+            sitemap: Cache::builder()
+                .max_capacity(64)
+                .time_to_live(Duration::from_secs(SITEMAP_TTL_SECS))
+                .build(),
             global_epoch: AtomicU64::new(0),
             epochs: Mutex::new(HashMap::new()),
         }
     }
 
     fn epoch_of(&self, entity: Uuid) -> u64 {
-        self.epochs.lock().ok().and_then(|m| m.get(&entity).copied()).unwrap_or(0)
+        self.epochs
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&entity).copied())
+            .unwrap_or(0)
     }
 
     /// The cache key of a per-entity response: `<prefix>:<id>:<epochs>:<rest>`.
     #[must_use]
     pub fn entity_key(&self, prefix: &str, entity: Uuid, rest: &str) -> String {
         let global = self.global_epoch.load(Ordering::Relaxed);
-        format!("{prefix}:{entity}:{global}.{}:{rest}", self.epoch_of(entity))
+        format!(
+            "{prefix}:{entity}:{global}.{}:{rest}",
+            self.epoch_of(entity)
+        )
     }
 
     /// A per-entity or site-wide response, if cached.
@@ -257,7 +286,10 @@ mod tests {
         let etag = etag_for(b"x");
         let mut h = HeaderMap::new();
         assert!(!if_none_match(&h, &etag));
-        h.insert(header::IF_NONE_MATCH, HeaderValue::from_str(&format!("\"other\", W/{etag}")).unwrap());
+        h.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_str(&format!("\"other\", W/{etag}")).unwrap(),
+        );
         assert!(if_none_match(&h, &etag));
         h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
         assert!(if_none_match(&h, &etag));
@@ -271,9 +303,18 @@ mod tests {
         let mut h = HeaderMap::new();
         let ok = respond(&h, &cached, "public, max-age=60");
         assert_eq!(ok.status(), StatusCode::OK);
-        assert_eq!(ok.headers().get(header::ETAG).unwrap().to_str().unwrap(), cached.etag);
-        assert_eq!(ok.headers().get(header::CACHE_CONTROL).unwrap(), "public, max-age=60");
-        h.insert(header::IF_NONE_MATCH, HeaderValue::from_str(&cached.etag).unwrap());
+        assert_eq!(
+            ok.headers().get(header::ETAG).unwrap().to_str().unwrap(),
+            cached.etag
+        );
+        assert_eq!(
+            ok.headers().get(header::CACHE_CONTROL).unwrap(),
+            "public, max-age=60"
+        );
+        h.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_str(&cached.etag).unwrap(),
+        );
         let not_modified = respond(&h, &cached, "public, max-age=60");
         assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
         assert!(not_modified.headers().contains_key(header::ETAG));
@@ -283,7 +324,10 @@ mod tests {
     fn invalidating_an_entity_changes_its_keys_only() {
         let cache = ResponseCache::new(&ApiConfig::default());
         let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
-        let (ka, kb) = (cache.entity_key("band", a, ""), cache.entity_key("band", b, ""));
+        let (ka, kb) = (
+            cache.entity_key("band", a, ""),
+            cache.entity_key("band", b, ""),
+        );
         cache.apply_notification(&a.to_string());
         assert_ne!(cache.entity_key("band", a, ""), ka);
         assert_eq!(cache.entity_key("band", b, ""), kb);

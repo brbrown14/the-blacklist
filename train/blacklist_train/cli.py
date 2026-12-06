@@ -59,7 +59,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     from .config import load_settings
     from .pipeline import run
 
-    return run(args.stage, load_settings(), standalone=args.standalone, dry_run=args.dry_run, force=args.force)
+    return run(
+        args.stage, load_settings(), standalone=args.standalone, dry_run=args.dry_run, force=args.force
+    )
 
 
 if __name__ == "__main__":

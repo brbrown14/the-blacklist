@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactElement } from "react";
 
-import { getDispute, listDisputes, revealDisputeContact, transitionDispute } from "../api/endpoints";
+import {
+  getDispute,
+  listDisputes,
+  revealDisputeContact,
+  transitionDispute,
+} from "../api/endpoints";
 import { keys } from "../api/keys";
 import { needsStepUp } from "../api/session";
 import { staffLabel } from "../api/types";
@@ -46,7 +51,12 @@ import { useCan, useMe } from "../lib/me";
 import type { DisputesSearch } from "../lib/search";
 import { disputeTransitionError } from "../lib/validators";
 
-const SLA_TONE: Record<SlaLevel, Tone> = { ok: "neutral", amber: "warn", red: "danger", done: "ok" };
+const SLA_TONE: Record<SlaLevel, Tone> = {
+  ok: "neutral",
+  amber: "warn",
+  red: "danger",
+  done: "ok",
+};
 
 const STATUSES: readonly DisputeStatus[] = [
   "open",
@@ -69,7 +79,10 @@ function SlaBadge({
   const level = slaLevel(dispute.sla_state);
   const label = dispute.overdue && clock.level !== "red" ? "Overdue" : clock.label;
   return (
-    <Badge tone={SLA_TONE[level]} title={`Opened ${clock.ageDays} days ago; amber at 10 days, red at 14`}>
+    <Badge
+      tone={SLA_TONE[level]}
+      title={`Opened ${clock.ageDays} days ago; amber at 10 days, red at 14`}
+    >
       {label} · day {clock.ageDays}
     </Badge>
   );
@@ -174,7 +187,9 @@ export function DisputesScreen({
                     {dispute.public_ref}
                   </Link>
                   {dispute.category ? (
-                    <div className="text-xs text-slate-600">{dispute.category.replaceAll("_", " ")}</div>
+                    <div className="text-xs text-slate-600">
+                      {dispute.category.replaceAll("_", " ")}
+                    </div>
                   ) : null}
                 </td>
                 <td>
@@ -213,7 +228,11 @@ function ContactReveal({ dispute }: { dispute: DisputeDetail }): ReactElement {
   const handlesIt = me.role === "admin" || dispute.handled_by === me.id;
 
   if (!dispute.has_contact) {
-    return <p className="text-slate-700">No contact address was given (or it was deleted 90 days after closing).</p>;
+    return (
+      <p className="text-slate-700">
+        No contact address was given (or it was deleted 90 days after closing).
+      </p>
+    );
   }
   return (
     <div>
@@ -230,7 +249,9 @@ function ContactReveal({ dispute }: { dispute: DisputeDetail }): ReactElement {
           </Button>
         </p>
       ) : (
-        <p className="text-slate-700">The contact address is encrypted and shown only on request.</p>
+        <p className="text-slate-700">
+          The contact address is encrypted and shown only on request.
+        </p>
       )}
       {canReveal && email === null ? (
         handlesIt ? (
@@ -278,7 +299,13 @@ function ContactReveal({ dispute }: { dispute: DisputeDetail }): ReactElement {
   );
 }
 
-function Transitions({ dispute, onChanged }: { dispute: DisputeDetail; onChanged: () => void }): ReactElement | null {
+function Transitions({
+  dispute,
+  onChanged,
+}: {
+  dispute: DisputeDetail;
+  onChanged: () => void;
+}): ReactElement | null {
   const canResolve = useCan("resolve_dispute");
   const options = allowedTransitions(dispute.status);
   const [to, setTo] = useState<DisputeStatus | "">("");
@@ -290,7 +317,8 @@ function Transitions({ dispute, onChanged }: { dispute: DisputeDetail; onChanged
 
   const transition = useMutation({
     mutationFn: (target: DisputeStatus) => {
-      const resolves = target === "upheld" || target === "partially_upheld" || target === "rejected";
+      const resolves =
+        target === "upheld" || target === "partially_upheld" || target === "rejected";
       return transitionDispute(dispute.id, dispute.etag, {
         to: target,
         resolution: resolves ? resolution.trim() : undefined,
@@ -390,7 +418,11 @@ function Transitions({ dispute, onChanged }: { dispute: DisputeDetail; onChanged
       {closing ? (
         <Checkbox
           className="mb-3"
-          label={dispute.has_contact ? "Reply sent from the project mailbox" : "Reply sent (no contact was given)"}
+          label={
+            dispute.has_contact
+              ? "Reply sent from the project mailbox"
+              : "Reply sent (no contact was given)"
+          }
           checked={replySent}
           onChange={(event) => {
             setReplySent(event.target.checked);
@@ -426,7 +458,10 @@ function Transitions({ dispute, onChanged }: { dispute: DisputeDetail; onChanged
 export function DisputeDetailScreen({ disputeId }: { disputeId: string }): ReactElement {
   const now = useNow();
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: keys.dispute(disputeId), queryFn: () => getDispute(disputeId) });
+  const query = useQuery({
+    queryKey: keys.dispute(disputeId),
+    queryFn: () => getDispute(disputeId),
+  });
 
   if (query.isPending) return <Loading />;
   if (query.isError) {
@@ -476,7 +511,9 @@ export function DisputeDetailScreen({ disputeId }: { disputeId: string }): React
             </Fact>
             <Fact label="Opened">{formatDateTime(dispute.created_at)}</Fact>
             <Fact label="Submitted by">{CLAIMANT_ROLE_LABELS[dispute.claimant_role]}</Fact>
-            <Fact label="Category">{dispute.category ? dispute.category.replaceAll("_", " ") : "—"}</Fact>
+            <Fact label="Category">
+              {dispute.category ? dispute.category.replaceAll("_", " ") : "—"}
+            </Fact>
             <Fact label="Handled by">
               {dispute.handled_by ? staffLabel(dispute.handled_by) : "nobody yet"}
             </Fact>
@@ -501,7 +538,9 @@ export function DisputeDetailScreen({ disputeId }: { disputeId: string }): React
               <Fact label="Reply sent">{formatDateTime(dispute.reply_sent_at)}</Fact>
             ) : null}
           </dl>
-          <h3 className="mt-3 mb-1 text-sm font-semibold">Objection (from the public; untrusted text)</h3>
+          <h3 className="mt-3 mb-1 text-sm font-semibold">
+            Objection (from the public; untrusted text)
+          </h3>
           <p className="bb-evidence whitespace-pre-wrap break-words rounded border border-slate-300 bg-slate-50 p-2">
             {dispute.body}
           </p>

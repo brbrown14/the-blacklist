@@ -36,13 +36,43 @@ export interface RejectReason {
 }
 
 export const REJECT_REASONS: readonly RejectReason[] = [
-  { code: "wrong_subject", label: "Wrong subject (about another entity)", noteRequired: false, countsAsModelError: true },
-  { code: "quote_out_of_context", label: "Quote out of context", noteRequired: false, countsAsModelError: true },
-  { code: "not_supported", label: "Not supported by the quote", noteRequired: false, countsAsModelError: true },
-  { code: "satire_or_fiction", label: "Satire or fiction", noteRequired: false, countsAsModelError: true },
-  { code: "source_unreliable", label: "Source unreliable", noteRequired: false, countsAsModelError: false },
+  {
+    code: "wrong_subject",
+    label: "Wrong subject (about another entity)",
+    noteRequired: false,
+    countsAsModelError: true,
+  },
+  {
+    code: "quote_out_of_context",
+    label: "Quote out of context",
+    noteRequired: false,
+    countsAsModelError: true,
+  },
+  {
+    code: "not_supported",
+    label: "Not supported by the quote",
+    noteRequired: false,
+    countsAsModelError: true,
+  },
+  {
+    code: "satire_or_fiction",
+    label: "Satire or fiction",
+    noteRequired: false,
+    countsAsModelError: true,
+  },
+  {
+    code: "source_unreliable",
+    label: "Source unreliable",
+    noteRequired: false,
+    countsAsModelError: false,
+  },
   { code: "duplicate", label: "Duplicate", noteRequired: false, countsAsModelError: false },
-  { code: "stale", label: "Stale (no longer relevant to the band)", noteRequired: true, countsAsModelError: false },
+  {
+    code: "stale",
+    label: "Stale (no longer relevant to the band)",
+    noteRequired: true,
+    countsAsModelError: false,
+  },
   { code: "other", label: "Other", noteRequired: true, countsAsModelError: false },
 ];
 

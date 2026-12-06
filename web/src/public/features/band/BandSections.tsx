@@ -34,23 +34,35 @@ export function CoveragePanel({ coverage }: { coverage: Coverage }): ReactElemen
           <caption className="mb-2 text-left font-semibold">{t("coverage.checkedCaption")}</caption>
           <thead>
             <tr>
-              <th scope="col" className={head}>{t("coverage.colSource")}</th>
-              <th scope="col" className={head}>{t("coverage.colDocuments")}</th>
-              <th scope="col" className={head}>{t("coverage.colLanguages")}</th>
-              <th scope="col" className={head}>{t("coverage.colLastFetched")}</th>
+              <th scope="col" className={head}>
+                {t("coverage.colSource")}
+              </th>
+              <th scope="col" className={head}>
+                {t("coverage.colDocuments")}
+              </th>
+              <th scope="col" className={head}>
+                {t("coverage.colLanguages")}
+              </th>
+              <th scope="col" className={head}>
+                {t("coverage.colLastFetched")}
+              </th>
             </tr>
           </thead>
           <tbody>
             {checked.map((entry) => (
               <tr key={entry.source}>
-                <th scope="row" className={`${cell} font-semibold`}>{sourceName(entry.source)}</th>
+                <th scope="row" className={`${cell} font-semibold`}>
+                  {sourceName(entry.source)}
+                </th>
                 <td className={cell}>{formatNumber(entry.documents)}</td>
                 <td className={cell}>
                   {list(entry.languages).length > 0
                     ? formatList(list(entry.languages).map((tag) => languageName(tag) ?? tag))
                     : t("graph.none")}
                 </td>
-                <td className={cell}>{formatTimestampDate(entry.last_fetched_at) ?? t("date.unknown")}</td>
+                <td className={cell}>
+                  {formatTimestampDate(entry.last_fetched_at) ?? t("date.unknown")}
+                </td>
               </tr>
             ))}
           </tbody>

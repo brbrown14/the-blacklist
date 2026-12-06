@@ -5,12 +5,7 @@ import { fetchGraph, queryKeys } from "@/shared/api/public-queries";
 import type { Graph, GraphNode } from "@/shared/api/types";
 import { t, tn } from "@/shared/i18n";
 import { list } from "@/shared/lib/misc";
-import {
-  BUTTON_SECONDARY_CLASS,
-  ErrorNotice,
-  Loading,
-  Notice,
-} from "@/shared/ui/basics";
+import { BUTTON_SECONDARY_CLASS, ErrorNotice, Loading, Notice } from "@/shared/ui/basics";
 import { TierBadge } from "@/shared/ui/TierBadge";
 import { badgeWording, fixed } from "@/shared/wording";
 
@@ -27,7 +22,8 @@ import {
 const GraphCanvas = lazy(() => import("./GraphCanvas"));
 
 function NodeCell({ node, centerId }: { node: GraphNode; centerId: string }): ReactElement {
-  const rated = node.analysis_state === "published" && node.tier !== null && node.tier !== undefined;
+  const rated =
+    node.analysis_state === "published" && node.tier !== null && node.tier !== undefined;
   return (
     <div>
       {node.kind === "band" && node.id !== centerId ? (
@@ -55,7 +51,13 @@ function NodeCell({ node, centerId }: { node: GraphNode; centerId: string }): Re
   );
 }
 
-function AssociationTable({ rows, centerId }: { rows: AssociationRow[]; centerId: string }): ReactElement {
+function AssociationTable({
+  rows,
+  centerId,
+}: {
+  rows: AssociationRow[];
+  centerId: string;
+}): ReactElement {
   const cell = "border-b border-line px-2 py-2 align-top";
   const head = "border-b-2 border-line-strong px-2 py-1.5";
   return (
@@ -64,21 +66,39 @@ function AssociationTable({ rows, centerId }: { rows: AssociationRow[]; centerId
         <caption className="mb-2 text-left font-semibold">{t("graph.tableCaption")}</caption>
         <thead>
           <tr>
-            <th scope="col" className={head}>{t("graph.colFrom")}</th>
-            <th scope="col" className={head}>{t("graph.colLink")}</th>
-            <th scope="col" className={head}>{t("graph.colTo")}</th>
-            <th scope="col" className={head}>{t("graph.colDetail")}</th>
-            <th scope="col" className={head}>{t("graph.colYears")}</th>
-            <th scope="col" className={head}>{t("graph.colSource")}</th>
+            <th scope="col" className={head}>
+              {t("graph.colFrom")}
+            </th>
+            <th scope="col" className={head}>
+              {t("graph.colLink")}
+            </th>
+            <th scope="col" className={head}>
+              {t("graph.colTo")}
+            </th>
+            <th scope="col" className={head}>
+              {t("graph.colDetail")}
+            </th>
+            <th scope="col" className={head}>
+              {t("graph.colYears")}
+            </th>
+            <th scope="col" className={head}>
+              {t("graph.colSource")}
+            </th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.key}>
-              <td className={cell}><NodeCell node={row.from} centerId={centerId} /></td>
+              <td className={cell}>
+                <NodeCell node={row.from} centerId={centerId} />
+              </td>
               <td className={cell}>{row.kindLabel}</td>
-              <td className={cell}><NodeCell node={row.to} centerId={centerId} /></td>
-              <td className={cell} dir="auto">{row.detail ?? t("graph.none")}</td>
+              <td className={cell}>
+                <NodeCell node={row.to} centerId={centerId} />
+              </td>
+              <td className={cell} dir="auto">
+                {row.detail ?? t("graph.none")}
+              </td>
               <td className={cell}>{row.years ?? t("graph.none")}</td>
               <td className={cell}>{row.source ? sourceName(row.source) : t("graph.none")}</td>
             </tr>
@@ -89,7 +109,15 @@ function AssociationTable({ rows, centerId }: { rows: AssociationRow[]; centerId
   );
 }
 
-function SelectedNode({ graph, rows, nodeId }: { graph: Graph; rows: AssociationRow[]; nodeId: string | null }): ReactElement {
+function SelectedNode({
+  graph,
+  rows,
+  nodeId,
+}: {
+  graph: Graph;
+  rows: AssociationRow[];
+  nodeId: string | null;
+}): ReactElement {
   const node = nodeId === null ? undefined : list(graph.nodes).find((entry) => entry.id === nodeId);
   if (!node) {
     return <p className="text-sm text-muted">{t("graph.selectHint")}</p>;
@@ -146,7 +174,9 @@ export function Associations({ bandId, depth, onDepthChange }: AssociationsProps
       </Notice>
 
       {query.isPending ? <Loading label={t("graph.loading")} /> : null}
-      {query.isError ? <ErrorNotice error={query.error} onRetry={() => void query.refetch()} /> : null}
+      {query.isError ? (
+        <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
+      ) : null}
 
       {graph ? (
         <>
@@ -194,7 +224,11 @@ export function Associations({ bandId, depth, onDepthChange }: AssociationsProps
             </button>
           </div>
 
-          {rows.length === 0 ? <p>{t("graph.empty")}</p> : <AssociationTable rows={rows} centerId={graph.center} />}
+          {rows.length === 0 ? (
+            <p>{t("graph.empty")}</p>
+          ) : (
+            <AssociationTable rows={rows} centerId={graph.center} />
+          )}
 
           {showGraph && rows.length > 0 ? (
             <section aria-labelledby="graph-title" className="mt-6">
@@ -203,7 +237,11 @@ export function Associations({ bandId, depth, onDepthChange }: AssociationsProps
               </h3>
               <p className="mb-2 text-sm text-muted">{t("graph.legend")}</p>
               <Suspense fallback={<Loading label={t("graph.loading")} />}>
-                <GraphCanvas graph={graph} describedById="graph-summary" onSelectNode={setSelected} />
+                <GraphCanvas
+                  graph={graph}
+                  describedById="graph-summary"
+                  onSelectNode={setSelected}
+                />
               </Suspense>
               <div aria-live="polite" className="mt-3 rounded-sm border border-line p-3">
                 <SelectedNode graph={graph} rows={rows} nodeId={selected} />

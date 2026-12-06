@@ -48,15 +48,28 @@ pub fn common_words() -> &'static HashSet<String> {
 /// Music cue words in matching form (rule R4).
 pub fn music_cues() -> &'static HashSet<String> {
     static CUES: OnceLock<HashSet<String>> = OnceLock::new();
-    CUES.get_or_init(|| cue_file().cues.iter().map(|c| match_form(c)).filter(|c| !c.is_empty()).collect())
+    CUES.get_or_init(|| {
+        cue_file()
+            .cues
+            .iter()
+            .map(|c| match_form(c))
+            .filter(|c| !c.is_empty())
+            .collect()
+    })
 }
 
 /// Whether a domain is on the music-press list (the domain itself or a
 /// parent domain).
 #[must_use]
 pub fn is_music_press(domain: &str) -> bool {
-    let d = domain.trim().trim_start_matches("www.").to_ascii_lowercase();
-    cue_file().press_domains.iter().any(|p| d == *p || d.ends_with(&format!(".{p}")))
+    let d = domain
+        .trim()
+        .trim_start_matches("www.")
+        .to_ascii_lowercase();
+    cue_file()
+        .press_domains
+        .iter()
+        .any(|p| d == *p || d.ends_with(&format!(".{p}")))
 }
 
 #[cfg(test)]

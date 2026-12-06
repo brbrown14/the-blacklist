@@ -13,15 +13,21 @@ use bb_core::ids::{EntityId, LexiconTermId, StaffId};
 use bb_core::jobs::{kind, priority, queue as queues};
 use bb_db::queue;
 use bb_db::repo::audit::{self, AuditEntry};
-use bb_db::repo::review::{self, AuditFilter, LexiconPatch, NewLexiconTerm, SourceDomainPatch, Versioned, LEXICON_CATEGORIES};
-use bb_db::repo::staff::{self, NewStaff};
+use bb_db::repo::review::{
+    self, AuditFilter, LexiconPatch, NewLexiconTerm, SourceDomainPatch, Versioned,
+    LEXICON_CATEGORIES,
+};
 use bb_db::repo::settings as db_settings;
+use bb_db::repo::staff::{self, NewStaff};
 use bb_db::PgPool;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 
-use super::ctx::{check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_id, read_json, record, required_text, Params, Rec};
+use super::ctx::{
+    check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_id, read_json, record,
+    required_text, Params, Rec,
+};
 use super::{enqueue_rescore, AdminState};
 use crate::auth::{Actor, Permission};
 use crate::error::{ApiError, ApiResult};
@@ -50,16 +56,34 @@ struct LexiconBody {
 }
 
 fn check_lexicon_fields(b: &LexiconBody) -> ApiResult<()> {
-    if b.term.as_deref().is_some_and(|t| t.trim().is_empty() || t.chars().count() > 200) {
+    if b.term
+        .as_deref()
+        .is_some_and(|t| t.trim().is_empty() || t.chars().count() > 200)
+    {
         return Err(invalid("term", "length", "Between 1 and 200 characters."));
     }
-    if b.lang.as_deref().is_some_and(|l| l.is_empty() || l.len() > 16 || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
-        return Err(invalid("lang", "invalid", "Use a BCP 47 language tag or und."));
+    if b.lang.as_deref().is_some_and(|l| {
+        l.is_empty() || l.len() > 16 || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }) {
+        return Err(invalid(
+            "lang",
+            "invalid",
+            "Use a BCP 47 language tag or und.",
+        ));
     }
-    if b.category.as_deref().is_some_and(|c| !LEXICON_CATEGORIES.contains(&c)) {
-        return Err(invalid("category", "invalid", "Choose a category from the list."));
+    if b.category
+        .as_deref()
+        .is_some_and(|c| !LEXICON_CATEGORIES.contains(&c))
+    {
+        return Err(invalid(
+            "category",
+            "invalid",
+            "Choose a category from the list.",
+        ));
     }
-    if b.weight.is_some_and(|w| !w.is_finite() || !(0.0..=1.0).contains(&w)) {
+    if b.weight
+        .is_some_and(|w| !w.is_finite() || !(0.0..=1.0).contains(&w))
+    {
         return Err(invalid("weight", "range", "Between 0 and 1."));
     }
     Ok(())
@@ -75,7 +99,15 @@ pub async fn lexicon(
     let p = Params(q);
     let (limit, offset) = p.page()?;
     let mut conn = st.conn().await?;
-    let items = review::lexicon_json(&mut conn, p.get("lang"), p.get("category"), p.bool("active")?, limit + 1, offset).await?;
+    let items = review::lexicon_json(
+        &mut conn,
+        p.get("lang"),
+        p.get("category"),
+        p.bool("active")?,
+        limit + 1,
+        offset,
+    )
+    .await?;
     let mut body = page_body(items, limit, offset);
     if offset == 0 {
         let version = db_settings::lexicon_version(&mut conn).await?;
@@ -90,12 +122,20 @@ pub async fn lexicon(
 }
 
 /// `POST /lexicon`: admins create a term; reviewers propose one (inactive).
-pub async fn lexicon_create(State(st): State<AdminState>, Extension(actor): Extension<Actor>, body: Bytes) -> ApiResult<Response> {
+pub async fn lexicon_create(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    body: Bytes,
+) -> ApiResult<Response> {
     actor.require(Permission::ProposeLexicon)?;
     let input: LexiconBody = read_json(&body)?;
     check_lexicon_fields(&input)?;
-    let term = clean(input.term.as_deref()).ok_or_else(|| invalid("term", "required", "This field is required."))?;
-    let category = input.category.clone().ok_or_else(|| invalid("category", "required", "This field is required."))?;
+    let term = clean(input.term.as_deref())
+        .ok_or_else(|| invalid("term", "required", "This field is required."))?;
+    let category = input
+        .category
+        .clone()
+        .ok_or_else(|| invalid("category", "required", "This field is required."))?;
     let editor = actor.can(Permission::EditLexicon);
     let new = NewLexiconTerm {
         id: LexiconTermId::new(),
@@ -116,13 +156,24 @@ pub async fn lexicon_create(State(st): State<AdminState>, Extension(actor): Exte
         &mut tx,
         &actor,
         now,
-        Rec::new(if editor { "lexicon.create" } else { "lexicon.propose" }, "lexicon_term").id(new.id.0).after(json!({
+        Rec::new(
+            if editor {
+                "lexicon.create"
+            } else {
+                "lexicon.propose"
+            },
+            "lexicon_term",
+        )
+        .id(new.id.0)
+        .after(json!({
             "term": new.term, "lang": new.lang, "category": new.category, "weight": new.weight,
             "ambiguous": new.ambiguous, "is_prefix": new.is_prefix, "active": new.active,
         })),
     )
     .await?;
-    let created = review::lexicon_term_json(&mut tx, new.id).await?.unwrap_or(Value::Null);
+    let created = review::lexicon_term_json(&mut tx, new.id)
+        .await?
+        .unwrap_or(Value::Null);
     bb_db::commit(tx).await?;
     Ok(json_with_etag(StatusCode::CREATED, created))
 }
@@ -141,10 +192,13 @@ pub async fn lexicon_patch(
     check_lexicon_fields(&input)?;
     let now = st.now();
     let mut tx = st.begin().await?;
-    let etag =
-        review::lock_etag(&mut tx, Versioned::LexiconTerm, id.0).await?.ok_or_else(|| ApiError::not_found("No lexicon term has this ID."))?;
+    let etag = review::lock_etag(&mut tx, Versioned::LexiconTerm, id.0)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No lexicon term has this ID."))?;
     check_etag(&headers, &etag)?;
-    let before = review::lexicon_term_json(&mut tx, id).await?.unwrap_or(Value::Null);
+    let before = review::lexicon_term_json(&mut tx, id)
+        .await?
+        .unwrap_or(Value::Null);
     let patch = LexiconPatch {
         term: clean(input.term.as_deref()),
         lang: input.lang.clone(),
@@ -159,24 +213,41 @@ pub async fn lexicon_patch(
         return Err(invalid("body", "empty", "Nothing to change."));
     }
     review::update_lexicon_term(&mut tx, id, &patch, actor.id()).await?;
-    let after = review::lexicon_term_json(&mut tx, id).await?.unwrap_or(Value::Null);
+    let after = review::lexicon_term_json(&mut tx, id)
+        .await?
+        .unwrap_or(Value::Null);
     let pick = |v: &Value| {
         json!({ "term": v.get("term"), "lang": v.get("lang"), "category": v.get("category"), "weight": v.get("weight"),
                 "ambiguous": v.get("ambiguous"), "is_prefix": v.get("is_prefix"), "active": v.get("active") })
     };
-    record(&mut tx, &actor, now, Rec::new("lexicon.update", "lexicon_term").id(id.0).before(pick(&before)).after(pick(&after))).await?;
+    record(
+        &mut tx,
+        &actor,
+        now,
+        Rec::new("lexicon.update", "lexicon_term")
+            .id(id.0)
+            .before(pick(&before))
+            .after(pick(&after)),
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(json_with_etag(StatusCode::OK, after))
 }
 
 /// `POST /lexicon/publish`: publishes every draft as the next lexicon
 /// version; workers reload on the notification and the recount job runs.
-pub async fn lexicon_publish(State(st): State<AdminState>, Extension(actor): Extension<Actor>) -> ApiResult<Json<Value>> {
+pub async fn lexicon_publish(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::EditLexicon)?;
     let now = st.now();
     let mut tx = st.begin().await?;
     if review::lexicon_draft_count(&mut tx).await? == 0 {
-        return Err(conflict("no_drafts", "There are no unpublished lexicon changes."));
+        return Err(conflict(
+            "no_drafts",
+            "There are no unpublished lexicon changes.",
+        ));
     }
     let version = db_settings::bump_lexicon_version(&mut tx).await?;
     let terms = review::publish_lexicon_drafts(&mut tx, version).await?;
@@ -192,11 +263,15 @@ pub async fn lexicon_publish(State(st): State<AdminState>, Extension(actor): Ext
         &mut tx,
         &actor,
         now,
-        Rec::new("lexicon.publish", "lexicon").key(&version.to_string()).after(json!({ "version": version, "terms": terms, "job_id": job })),
+        Rec::new("lexicon.publish", "lexicon")
+            .key(&version.to_string())
+            .after(json!({ "version": version, "terms": terms, "job_id": job })),
     )
     .await?;
     bb_db::commit(tx).await?;
-    Ok(Json(json!({ "version": version, "terms": terms, "job_id": job })))
+    Ok(Json(
+        json!({ "version": version, "terms": terms, "job_id": job }),
+    ))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -206,7 +281,11 @@ struct DryRunBody {
 
 /// `POST /lexicon/dry-run`: how many chunks a term would match, with
 /// samples. Reads only.
-pub async fn lexicon_dry_run(State(st): State<AdminState>, Extension(actor): Extension<Actor>, body: Bytes) -> ApiResult<Json<Value>> {
+pub async fn lexicon_dry_run(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    body: Bytes,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::ProposeLexicon)?;
     let input: DryRunBody = read_json(&body)?;
     let term = required_text("term", input.term.as_deref(), 2)?;
@@ -229,7 +308,8 @@ pub async fn source_domains(
     let (limit, offset) = p.page()?;
     let reputation = p.parse::<ReputationTier>("reputation")?;
     let mut conn = st.conn().await?;
-    let items = review::source_domains_json(&mut conn, reputation, p.get("q"), limit + 1, offset).await?;
+    let items =
+        review::source_domains_json(&mut conn, reputation, p.get("q"), limit + 1, offset).await?;
     Ok(Json(page_body(items, limit, offset)))
 }
 
@@ -256,12 +336,24 @@ pub async fn source_domain_patch(
     let input: DomainBody = read_json(&body)?;
     let reputation = match input.reputation.as_deref() {
         None => None,
-        Some(r) => Some(r.parse::<ReputationTier>().map_err(|_| invalid("reputation", "invalid", "Choose a reputation tier from the list."))?),
+        Some(r) => Some(r.parse::<ReputationTier>().map_err(|_| {
+            invalid(
+                "reputation",
+                "invalid",
+                "Choose a reputation tier from the list.",
+            )
+        })?),
     };
-    if input.weight.is_some_and(|w| !w.is_finite() || !(0.0..=1.0).contains(&w)) {
+    if input
+        .weight
+        .is_some_and(|w| !w.is_finite() || !(0.0..=1.0).contains(&w))
+    {
         return Err(invalid("weight", "range", "Between 0 and 1."));
     }
-    if input.min_delay_ms.is_some_and(|d| !(0..=600_000).contains(&d)) {
+    if input
+        .min_delay_ms
+        .is_some_and(|d| !(0..=600_000).contains(&d))
+    {
         return Err(invalid("min_delay_ms", "range", "Between 0 and 600000."));
     }
     let patch = SourceDomainPatch {
@@ -277,11 +369,17 @@ pub async fn source_domain_patch(
     }
     let now = st.now();
     let mut tx = st.begin().await?;
-    let etag = review::source_domain_lock(&mut tx, &domain).await?.ok_or_else(|| ApiError::not_found("No such source domain."))?;
+    let etag = review::source_domain_lock(&mut tx, &domain)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No such source domain."))?;
     check_etag(&headers, &etag)?;
-    let before = review::source_domain_json(&mut tx, &domain).await?.unwrap_or(Value::Null);
+    let before = review::source_domain_json(&mut tx, &domain)
+        .await?
+        .unwrap_or(Value::Null);
     review::update_source_domain(&mut tx, &domain, &patch).await?;
-    let mut after = review::source_domain_json(&mut tx, &domain).await?.unwrap_or(Value::Null);
+    let mut after = review::source_domain_json(&mut tx, &domain)
+        .await?
+        .unwrap_or(Value::Null);
     let (affected, published) = review::source_domain_impact(&mut tx, &domain).await?;
     let pick = |v: &Value| {
         json!({ "reputation": v.get("reputation"), "weight": v.get("weight"), "independence_group": v.get("independence_group"),
@@ -291,7 +389,10 @@ pub async fn source_domain_patch(
         &mut tx,
         &actor,
         now,
-        Rec::new("source_domain.update", "source_domain").key(&domain).before(pick(&before)).after(pick(&after)),
+        Rec::new("source_domain.update", "source_domain")
+            .key(&domain)
+            .before(pick(&before))
+            .after(pick(&after)),
     )
     .await?;
     bb_db::commit(tx).await?;
@@ -313,7 +414,10 @@ pub async fn source_domain_rescore(
     let domain = domain.trim().to_ascii_lowercase();
     let now = st.now();
     let mut tx = st.begin().await?;
-    if review::source_domain_lock(&mut tx, &domain).await?.is_none() {
+    if review::source_domain_lock(&mut tx, &domain)
+        .await?
+        .is_none()
+    {
         return Err(ApiError::not_found("No such source domain."));
     }
     let mut after: Option<EntityId> = None;
@@ -324,7 +428,10 @@ pub async fn source_domain_rescore(
             break;
         };
         for e in &page {
-            if enqueue_rescore(&mut tx, *e, "source_reputation_change", RESCORE_PRIORITY).await?.is_some() {
+            if enqueue_rescore(&mut tx, *e, "source_reputation_change", RESCORE_PRIORITY)
+                .await?
+                .is_some()
+            {
                 enqueued += 1;
             }
         }
@@ -338,11 +445,17 @@ pub async fn source_domain_rescore(
         &mut tx,
         &actor,
         now,
-        Rec::new("source_domain.rescore", "source_domain").key(&domain).after(json!({ "entities": seen, "enqueued": enqueued })),
+        Rec::new("source_domain.rescore", "source_domain")
+            .key(&domain)
+            .after(json!({ "entities": seen, "enqueued": enqueued })),
     )
     .await?;
     bb_db::commit(tx).await?;
-    Ok((StatusCode::ACCEPTED, Json(json!({ "entities": seen, "enqueued": enqueued, "capped": seen >= RESCORE_CAP }))).into_response())
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "entities": seen, "enqueued": enqueued, "capped": seen >= RESCORE_CAP })),
+    )
+        .into_response())
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +463,10 @@ pub async fn source_domain_rescore(
 // ---------------------------------------------------------------------------
 
 /// `GET /staff`
-pub async fn staff_list(State(st): State<AdminState>, Extension(actor): Extension<Actor>) -> ApiResult<Json<Value>> {
+pub async fn staff_list(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::ManageStaff)?;
     let mut conn = st.conn().await?;
     let items = staff::list(&mut conn).await?;
@@ -369,17 +485,25 @@ struct StaffBody {
 fn parse_role(raw: Option<&str>) -> ApiResult<Option<StaffRole>> {
     match raw {
         None => Ok(None),
-        Some(r) => r.parse::<StaffRole>().map(Some).map_err(|_| invalid("role", "invalid", "Use admin, reviewer or viewer.")),
+        Some(r) => r
+            .parse::<StaffRole>()
+            .map(Some)
+            .map_err(|_| invalid("role", "invalid", "Use admin, reviewer or viewer.")),
     }
 }
 
 /// `POST /staff`
-pub async fn staff_create(State(st): State<AdminState>, Extension(actor): Extension<Actor>, body: Bytes) -> ApiResult<Response> {
+pub async fn staff_create(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    body: Bytes,
+) -> ApiResult<Response> {
     actor.require(Permission::ManageStaff)?;
     let input: StaffBody = read_json(&body)?;
     let now = st.now();
     actor.require_step_up(now)?;
-    let role = parse_role(input.role.as_deref())?.ok_or_else(|| invalid("role", "required", "This field is required."))?;
+    let role = parse_role(input.role.as_deref())?
+        .ok_or_else(|| invalid("role", "required", "This field is required."))?;
     let new = NewStaff {
         oidc_sub: required_text("oidc_sub", input.oidc_sub.as_deref(), 1)?,
         email: clean(input.email.as_deref()),
@@ -388,7 +512,15 @@ pub async fn staff_create(State(st): State<AdminState>, Extension(actor): Extens
     };
     let mut tx = st.begin().await?;
     let created = staff::insert(&mut tx, &new).await?;
-    record(&mut tx, &actor, now, Rec::new("staff.create", "staff_user").id(created.id.0).after(json!({ "role": role.as_str() }))).await?;
+    record(
+        &mut tx,
+        &actor,
+        now,
+        Rec::new("staff.create", "staff_user")
+            .id(created.id.0)
+            .after(json!({ "role": role.as_str() })),
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(json_with_etag(StatusCode::CREATED, json!(created)))
 }
@@ -443,15 +575,32 @@ pub async fn staff_patch(
     let now = st.now();
     actor.require_step_up(now)?;
     let mut tx = st.begin().await?;
-    let target = staff::lock(&mut tx, id).await?.ok_or_else(|| ApiError::not_found("No staff user has this ID."))?;
+    let target = staff::lock(&mut tx, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No staff user has this ID."))?;
     check_etag(&headers, &target.etag)?;
     let others = staff::count_other_active_admins(&mut tx, id).await?;
-    match check_staff_change(id == actor.id(), target.role, target.active, role, input.active, others) {
+    match check_staff_change(
+        id == actor.id(),
+        target.role,
+        target.active,
+        role,
+        input.active,
+        others,
+    ) {
         Ok(()) => {}
         Err(StaffChangeError::OwnAccount) => {
-            return Err(ApiError::forbidden("You cannot demote or deactivate your own account.").with_extra(json!({ "code": "own_account" })))
+            return Err(
+                ApiError::forbidden("You cannot demote or deactivate your own account.")
+                    .with_extra(json!({ "code": "own_account" })),
+            )
         }
-        Err(StaffChangeError::LastAdmin) => return Err(conflict("last_admin", "The last active admin cannot be removed.")),
+        Err(StaffChangeError::LastAdmin) => {
+            return Err(conflict(
+                "last_admin",
+                "The last active admin cannot be removed.",
+            ))
+        }
     }
     let updated = staff::set_role_active(&mut tx, id, role, input.active).await?;
     record(
@@ -500,17 +649,33 @@ pub async fn audit_list(
     let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
     let more = items.len() > limit_usize;
     items.truncate(limit_usize);
-    let next = if more { items.last().and_then(|v| v.get("id")).and_then(Value::as_i64).map(|id| id.to_string()) } else { None };
+    let next = if more {
+        items
+            .last()
+            .and_then(|v| v.get("id"))
+            .and_then(Value::as_i64)
+            .map(|id| id.to_string())
+    } else {
+        None
+    };
     Ok(Json(json!({ "items": items, "next_cursor": next })))
 }
 
 /// `GET /audit/verify`: re-computes the hash chain over the newest rows.
-pub async fn audit_verify(State(st): State<AdminState>, Extension(actor): Extension<Actor>) -> ApiResult<Json<Value>> {
+pub async fn audit_verify(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::ExportAudit)?;
     let mut conn = st.conn().await?;
     let head_id = audit::head(&mut conn).await?.map_or(0, |(id, _)| id);
     let from_id = (head_id - VERIFY_WINDOW).max(0);
-    let report = audit::verify(&mut conn, from_id, u64::try_from(VERIFY_WINDOW).unwrap_or(10_000)).await?;
+    let report = audit::verify(
+        &mut conn,
+        from_id,
+        u64::try_from(VERIFY_WINDOW).unwrap_or(10_000),
+    )
+    .await?;
     let ok = report.first_bad_id.is_none();
     audit::append(
         &mut conn,
@@ -522,7 +687,9 @@ pub async fn audit_verify(State(st): State<AdminState>, Extension(actor): Extens
         tracing::error!(first_bad_id = ?report.first_bad_id, "audit chain verification failed");
         metrics::counter!("bb_audit_verify_failures_total").increment(1);
     }
-    Ok(Json(json!({ "checked": report.rows, "ok": ok, "first_bad_id": report.first_bad_id, "from_id": from_id, "last_id": report.last_id })))
+    Ok(Json(
+        json!({ "checked": report.rows, "ok": ok, "first_bad_id": report.first_bad_id, "from_id": from_id, "last_id": report.last_id }),
+    ))
 }
 
 struct ExportState {
@@ -600,11 +767,24 @@ pub async fn audit_export(
         )
         .await?;
     }
-    let state = ExportState { pool: st.app.admin_pool.clone(), from, to, after_id: 0, rows: 0, done: false };
+    let state = ExportState {
+        pool: st.app.admin_pool.clone(),
+        from,
+        to,
+        after_id: 0,
+        rows: 0,
+        done: false,
+    };
     let body = Body::from_stream(futures::stream::unfold(state, export_step));
     let mut resp = body.into_response();
-    resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-ndjson"));
-    resp.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"audit-export.jsonl\""));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-ndjson"),
+    );
+    resp.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"audit-export.jsonl\""),
+    );
     Ok(resp)
 }
 
@@ -643,7 +823,9 @@ pub async fn jobs(
                     "finished_at": j.finished_at.map(bb_core::time::rfc3339) })
         })
         .collect();
-    Ok(Json(json!({ "queues": stats, "status": status.as_str(), "jobs": listed })))
+    Ok(Json(
+        json!({ "queues": stats, "status": status.as_str(), "jobs": listed }),
+    ))
 }
 
 #[cfg(test)]
@@ -653,26 +835,68 @@ mod tests {
 
     #[test]
     fn own_account_is_protected() {
-        assert_eq!(check_staff_change(true, Admin, true, Some(Reviewer), None, 3), Err(StaffChangeError::OwnAccount));
-        assert_eq!(check_staff_change(true, Admin, true, None, Some(false), 3), Err(StaffChangeError::OwnAccount));
-        assert_eq!(check_staff_change(true, Admin, true, Some(Admin), Some(true), 0), Ok(()));
+        assert_eq!(
+            check_staff_change(true, Admin, true, Some(Reviewer), None, 3),
+            Err(StaffChangeError::OwnAccount)
+        );
+        assert_eq!(
+            check_staff_change(true, Admin, true, None, Some(false), 3),
+            Err(StaffChangeError::OwnAccount)
+        );
+        assert_eq!(
+            check_staff_change(true, Admin, true, Some(Admin), Some(true), 0),
+            Ok(())
+        );
     }
 
     #[test]
     fn last_admin_is_protected() {
-        assert_eq!(check_staff_change(false, Admin, true, Some(Viewer), None, 0), Err(StaffChangeError::LastAdmin));
-        assert_eq!(check_staff_change(false, Admin, true, None, Some(false), 0), Err(StaffChangeError::LastAdmin));
-        assert_eq!(check_staff_change(false, Admin, true, Some(Viewer), None, 1), Ok(()));
-        assert_eq!(check_staff_change(false, Reviewer, true, Some(Viewer), None, 0), Ok(()));
-        assert_eq!(check_staff_change(false, Admin, false, Some(Viewer), None, 0), Ok(()));
+        assert_eq!(
+            check_staff_change(false, Admin, true, Some(Viewer), None, 0),
+            Err(StaffChangeError::LastAdmin)
+        );
+        assert_eq!(
+            check_staff_change(false, Admin, true, None, Some(false), 0),
+            Err(StaffChangeError::LastAdmin)
+        );
+        assert_eq!(
+            check_staff_change(false, Admin, true, Some(Viewer), None, 1),
+            Ok(())
+        );
+        assert_eq!(
+            check_staff_change(false, Reviewer, true, Some(Viewer), None, 0),
+            Ok(())
+        );
+        assert_eq!(
+            check_staff_change(false, Admin, false, Some(Viewer), None, 0),
+            Ok(())
+        );
     }
 
     #[test]
     fn lexicon_field_checks() {
-        let ok = LexiconBody { term: Some("blood and soil".into()), lang: Some("en".into()), category: Some("ideology".into()), weight: Some(0.8), ..LexiconBody::default() };
+        let ok = LexiconBody {
+            term: Some("blood and soil".into()),
+            lang: Some("en".into()),
+            category: Some("ideology".into()),
+            weight: Some(0.8),
+            ..LexiconBody::default()
+        };
         assert!(check_lexicon_fields(&ok).is_ok());
-        assert!(check_lexicon_fields(&LexiconBody { category: Some("misc".into()), ..LexiconBody::default() }).is_err());
-        assert!(check_lexicon_fields(&LexiconBody { weight: Some(1.5), ..LexiconBody::default() }).is_err());
-        assert!(check_lexicon_fields(&LexiconBody { lang: Some("en us".into()), ..LexiconBody::default() }).is_err());
+        assert!(check_lexicon_fields(&LexiconBody {
+            category: Some("misc".into()),
+            ..LexiconBody::default()
+        })
+        .is_err());
+        assert!(check_lexicon_fields(&LexiconBody {
+            weight: Some(1.5),
+            ..LexiconBody::default()
+        })
+        .is_err());
+        assert!(check_lexicon_fields(&LexiconBody {
+            lang: Some("en us".into()),
+            ..LexiconBody::default()
+        })
+        .is_err());
     }
 }

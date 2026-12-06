@@ -18,7 +18,9 @@ use bb_db::repo::crawl::CrawlState;
 use bb_db::repo::source::{DocInsert, NewDoc, SourceDoc};
 use serde::Serialize;
 
-use crate::connector::{Connector, DocRelation, FetchRequest, KnownIds, RawDoc, RequestRole, SnapshotPolicy};
+use crate::connector::{
+    Connector, DocRelation, FetchRequest, KnownIds, RawDoc, RequestRole, SnapshotPolicy,
+};
 use crate::fetch::snapshot::{self, Sidecar};
 use crate::fetch::{canon, Conditional, FetchOutcome, Fetched};
 use crate::handlers::{outcome_of, parse};
@@ -75,26 +77,51 @@ impl JobHandler for FetchHandler {
 }
 
 /// Runs one fetch. Also used by `bb-cli crawl url` / `crawl fetch --now`.
-pub async fn run(ingest: &Arc<Ingest>, p: &CrawlFetch, priority: i16, ctx: Option<&JobCtx>) -> Result<FetchSummary> {
+pub async fn run(
+    ingest: &Arc<Ingest>,
+    p: &CrawlFetch,
+    priority: i16,
+    ctx: Option<&JobCtx>,
+) -> Result<FetchSummary> {
     let env = &ingest.env;
     let connector = ingest.registry.enabled(&p.connector)?;
     let (known, tier) = {
         let mut conn = bb_db::acquire(&env.pool).await?;
         match p.entity_id {
-            Some(id) => (KnownIds::load(&mut conn, id).await?, repo::crawl::published_tier(&mut conn, id).await?),
+            Some(id) => (
+                KnownIds::load(&mut conn, id).await?,
+                repo::crawl::published_tier(&mut conn, id).await?,
+            ),
             None => (KnownIds::default(), None),
         }
     };
     if let Some(kind) = known.kind {
-        if p.fetch_ref.external_id.is_none() && p.fetch_ref.url.is_none() && !connector.applies_to(kind) {
-            return Err(Error::invalid(format!("connector {} does not apply to a {kind}", connector.name())));
+        if p.fetch_ref.external_id.is_none()
+            && p.fetch_ref.url.is_none()
+            && !connector.applies_to(kind)
+        {
+            return Err(Error::invalid(format!(
+                "connector {} does not apply to a {kind}",
+                connector.name()
+            )));
         }
     }
     let requests = connector.plan(&p.fetch_ref, &known)?;
-    let mut summary = FetchSummary { planned: requests.len(), ..FetchSummary::default() };
+    let mut summary = FetchSummary {
+        planned: requests.len(),
+        ..FetchSummary::default()
+    };
     if requests.is_empty() {
         // Nothing to ask this source about this entity (no usable ID).
-        record_state(ingest, connector.as_ref(), p.entity_id, tier, "no_request", false).await?;
+        record_state(
+            ingest,
+            connector.as_ref(),
+            p.entity_id,
+            tier,
+            "no_request",
+            false,
+        )
+        .await?;
         return Ok(summary);
     }
     let mut result: Result<()> = Ok(());
@@ -103,7 +130,17 @@ pub async fn run(ingest: &Arc<Ingest>, p: &CrawlFetch, priority: i16, ctx: Optio
             result = Err(Error::upstream("worker", "shutting down"));
             break;
         }
-        if let Err(e) = one_request(ingest, connector.as_ref(), p, req, priority, tier, &mut summary).await {
+        if let Err(e) = one_request(
+            ingest,
+            connector.as_ref(),
+            p,
+            req,
+            priority,
+            tier,
+            &mut summary,
+        )
+        .await
+        {
             result = Err(e);
             break;
         }
@@ -119,7 +156,15 @@ pub async fn run(ingest: &Arc<Ingest>, p: &CrawlFetch, priority: i16, ctx: Optio
             } else {
                 "unchanged"
             };
-            record_state(ingest, connector.as_ref(), p.entity_id, tier, status, summary.gone).await?;
+            record_state(
+                ingest,
+                connector.as_ref(),
+                p.entity_id,
+                tier,
+                status,
+                summary.gone,
+            )
+            .await?;
             Ok(summary)
         }
         Err(e) => {
@@ -152,17 +197,35 @@ async fn one_request(
     };
     let cond = match (&latest, req.conditional) {
         (Some(doc), true) if doc.etag.is_some() || doc.last_modified.is_some() => {
-            Some(Conditional { etag: doc.etag.clone(), last_modified: doc.last_modified.clone() })
+            Some(Conditional {
+                etag: doc.etag.clone(),
+                last_modified: doc.last_modified.clone(),
+            })
         }
         _ => None,
     };
-    match ingest.fetcher.get(connector.name(), req, cond.as_ref()).await? {
+    match ingest
+        .fetcher
+        .get(connector.name(), req, cond.as_ref())
+        .await?
+    {
         FetchOutcome::Fetched(fetched) => {
             if connector.snapshot_policy() == SnapshotPolicy::Ephemeral {
                 summary.leads += ephemeral(ingest, connector, p, req, &fetched).await?;
                 return Ok(());
             }
-            store(ingest, connector, p, req, *fetched, latest.as_ref(), priority, tier, summary).await
+            store(
+                ingest,
+                connector,
+                p,
+                req,
+                *fetched,
+                latest.as_ref(),
+                priority,
+                tier,
+                summary,
+            )
+            .await
         }
         FetchOutcome::NotModified => {
             summary.unchanged += 1;
@@ -187,7 +250,13 @@ async fn one_request(
 }
 
 /// Ephemeral connectors: parse in memory, keep only leads (ADR I-08).
-async fn ephemeral(ingest: &Arc<Ingest>, connector: &dyn Connector, p: &CrawlFetch, req: &FetchRequest, fetched: &Fetched) -> Result<usize> {
+async fn ephemeral(
+    ingest: &Arc<Ingest>,
+    connector: &dyn Connector,
+    p: &CrawlFetch,
+    req: &FetchRequest,
+    fetched: &Fetched,
+) -> Result<usize> {
     let raw = RawDoc {
         doc_id: DocId::new(),
         url: fetched.final_url.as_str().to_owned(),
@@ -199,7 +268,9 @@ async fn ephemeral(ingest: &Arc<Ingest>, connector: &dyn Connector, p: &CrawlFet
         tag: req.tag.clone(),
         fetch_ref: Some(p.fetch_ref.clone()),
     };
-    let recs = connector.parse(&raw).map_err(|e| Error::upstream_fatal(connector.name(), e))?;
+    let recs = connector
+        .parse(&raw)
+        .map_err(|e| Error::upstream_fatal(connector.name(), e))?;
     let mut conn = bb_db::acquire(&ingest.env.pool).await?;
     parse::write_leads(&mut conn, connector.name(), &recs.leads, p.entity_id).await
 }
@@ -246,7 +317,17 @@ async fn store(
         summary.unchanged += 1;
         if req.follow_unchanged {
             if let Some(doc) = latest {
-                follow_body(ingest, connector, p, req, doc, fetched.body.clone(), priority, tier).await?;
+                follow_body(
+                    ingest,
+                    connector,
+                    p,
+                    req,
+                    doc,
+                    fetched.body.clone(),
+                    priority,
+                    tier,
+                )
+                .await?;
             }
         }
         return Ok(());
@@ -256,8 +337,14 @@ async fn store(
     snapshot::put_sidecar(env.buckets.snapshots.as_ref(), doc_id, &sidecar).await?;
     let new = NewDoc {
         id: doc_id,
-        url: req.store_url.clone().unwrap_or_else(|| fetched.final_url.as_str().to_owned()),
-        url_canonical: req.store_canonical.clone().unwrap_or_else(|| fetched.canonical.clone()),
+        url: req
+            .store_url
+            .clone()
+            .unwrap_or_else(|| fetched.final_url.as_str().to_owned()),
+        url_canonical: req
+            .store_canonical
+            .clone()
+            .unwrap_or_else(|| fetched.canonical.clone()),
         domain: fetched.domain.clone(),
         connector: connector.name().to_owned(),
         fetched_at: fetched.fetched_at,
@@ -280,7 +367,13 @@ async fn store(
     let inserted = repo::source::insert_doc(&mut tx, &new).await?;
     let id = inserted.doc_id();
     if let Some(entity) = p.entity_id {
-        repo::source::link_doc_entity(&mut tx, id, entity, connector.doc_relation() == DocRelation::About).await?;
+        repo::source::link_doc_entity(
+            &mut tx,
+            id,
+            entity,
+            connector.doc_relation() == DocRelation::About,
+        )
+        .await?;
     }
     match inserted {
         DocInsert::Inserted(_) | DocInsert::Reverted(_) => {
@@ -305,7 +398,12 @@ async fn follow_stored(
     priority: i16,
     tier: Option<i16>,
 ) -> Result<()> {
-    let body = snapshot::load(ingest.env.buckets.snapshots.as_ref(), &doc.snapshot_key, &doc.content_hash).await?;
+    let body = snapshot::load(
+        ingest.env.buckets.snapshots.as_ref(),
+        &doc.snapshot_key,
+        &doc.content_hash,
+    )
+    .await?;
     follow_body(ingest, connector, p, req, doc, body, priority, tier).await
 }
 
@@ -339,7 +437,16 @@ async fn follow_body(
         }
     };
     let mut tx = bb_db::begin(&ingest.env.pool).await?;
-    parse::enqueue_follow_ups(&mut tx, ingest, &recs.follow, p.entity_id, tier, priority, false).await?;
+    parse::enqueue_follow_ups(
+        &mut tx,
+        ingest,
+        &recs.follow,
+        p.entity_id,
+        tier,
+        priority,
+        false,
+    )
+    .await?;
     bb_db::commit(tx).await
 }
 
@@ -371,7 +478,9 @@ async fn record_state(
     let now = env.clock.now();
     let interval = scheduler::recrawl_interval(connector, tier);
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let mut state = repo::crawl::get_state(&mut conn, entity, connector.name()).await?.unwrap_or_else(|| fresh_state(entity, connector.name()));
+    let mut state = repo::crawl::get_state(&mut conn, entity, connector.name())
+        .await?
+        .unwrap_or_else(|| fresh_state(entity, connector.name()));
     state.last_fetched_at = Some(now);
     state.last_status = Some(status.to_owned());
     if gone_now {
@@ -380,7 +489,8 @@ async fn record_state(
             state.gone = true;
             state.next_due_at = None;
         } else {
-            state.next_due_at = interval.map(|i| now + scheduler::failure_backoff(i, state.consecutive_failures));
+            state.next_due_at =
+                interval.map(|i| now + scheduler::failure_backoff(i, state.consecutive_failures));
         }
     } else {
         state.consecutive_failures = 0;
@@ -392,18 +502,26 @@ async fn record_state(
 }
 
 /// Backs a pair off after a failed fetch.
-async fn record_failure(ingest: &Arc<Ingest>, connector: &dyn Connector, entity: Option<EntityId>, tier: Option<i16>) -> Result<()> {
+async fn record_failure(
+    ingest: &Arc<Ingest>,
+    connector: &dyn Connector,
+    entity: Option<EntityId>,
+    tier: Option<i16>,
+) -> Result<()> {
     let Some(entity) = entity else {
         return Ok(());
     };
     let env = &ingest.env;
     let now = env.clock.now();
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let mut state = repo::crawl::get_state(&mut conn, entity, connector.name()).await?.unwrap_or_else(|| fresh_state(entity, connector.name()));
+    let mut state = repo::crawl::get_state(&mut conn, entity, connector.name())
+        .await?
+        .unwrap_or_else(|| fresh_state(entity, connector.name()));
     state.consecutive_failures = state.consecutive_failures.saturating_add(1);
     state.last_status = Some("error".to_owned());
     if let Some(interval) = scheduler::recrawl_interval(connector, tier) {
-        state.next_due_at = Some(now + scheduler::failure_backoff(interval, state.consecutive_failures));
+        state.next_due_at =
+            Some(now + scheduler::failure_backoff(interval, state.consecutive_failures));
     }
     repo::crawl::upsert_state(&mut conn, &state).await
 }

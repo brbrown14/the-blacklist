@@ -35,58 +35,215 @@ const MIN_PREFIX_CHARS: usize = 7;
 /// matching form at first use, so they are written here as people write them.
 const MONTH_NAMES: &[(&str, u8)] = &[
     // English
-    ("january", 1), ("february", 2), ("march", 3), ("april", 4), ("may", 5), ("june", 6),
-    ("july", 7), ("august", 8), ("september", 9), ("october", 10), ("november", 11), ("december", 12),
-    ("jan", 1), ("feb", 2), ("mar", 3), ("apr", 4), ("jun", 6), ("jul", 7), ("aug", 8),
-    ("sep", 9), ("sept", 9), ("oct", 10), ("nov", 11), ("dec", 12),
+    ("january", 1),
+    ("february", 2),
+    ("march", 3),
+    ("april", 4),
+    ("may", 5),
+    ("june", 6),
+    ("july", 7),
+    ("august", 8),
+    ("september", 9),
+    ("october", 10),
+    ("november", 11),
+    ("december", 12),
+    ("jan", 1),
+    ("feb", 2),
+    ("mar", 3),
+    ("apr", 4),
+    ("jun", 6),
+    ("jul", 7),
+    ("aug", 8),
+    ("sep", 9),
+    ("sept", 9),
+    ("oct", 10),
+    ("nov", 11),
+    ("dec", 12),
     // German
-    ("januar", 1), ("jänner", 1), ("februar", 2), ("märz", 3), ("mai", 5), ("juni", 6), ("juli", 7),
-    ("oktober", 10), ("dezember", 12), ("okt", 10), ("dez", 12),
+    ("januar", 1),
+    ("jänner", 1),
+    ("februar", 2),
+    ("märz", 3),
+    ("mai", 5),
+    ("juni", 6),
+    ("juli", 7),
+    ("oktober", 10),
+    ("dezember", 12),
+    ("okt", 10),
+    ("dez", 12),
     // Polish (nominative, genitive)
-    ("styczeń", 1), ("stycznia", 1), ("luty", 2), ("lutego", 2), ("marzec", 3), ("marca", 3),
-    ("kwiecień", 4), ("kwietnia", 4), ("maj", 5), ("maja", 5), ("czerwiec", 6), ("czerwca", 6),
-    ("lipiec", 7), ("lipca", 7), ("sierpień", 8), ("sierpnia", 8), ("wrzesień", 9), ("września", 9),
-    ("październik", 10), ("października", 10), ("listopad", 11), ("listopada", 11),
-    ("grudzień", 12), ("grudnia", 12),
+    ("styczeń", 1),
+    ("stycznia", 1),
+    ("luty", 2),
+    ("lutego", 2),
+    ("marzec", 3),
+    ("marca", 3),
+    ("kwiecień", 4),
+    ("kwietnia", 4),
+    ("maj", 5),
+    ("maja", 5),
+    ("czerwiec", 6),
+    ("czerwca", 6),
+    ("lipiec", 7),
+    ("lipca", 7),
+    ("sierpień", 8),
+    ("sierpnia", 8),
+    ("wrzesień", 9),
+    ("września", 9),
+    ("październik", 10),
+    ("października", 10),
+    ("listopad", 11),
+    ("listopada", 11),
+    ("grudzień", 12),
+    ("grudnia", 12),
     // Russian (nominative, genitive)
-    ("январь", 1), ("января", 1), ("февраль", 2), ("февраля", 2), ("март", 3), ("марта", 3),
-    ("апрель", 4), ("апреля", 4), ("май", 5), ("мая", 5), ("июнь", 6), ("июня", 6),
-    ("июль", 7), ("июля", 7), ("август", 8), ("августа", 8), ("сентябрь", 9), ("сентября", 9),
-    ("октябрь", 10), ("октября", 10), ("ноябрь", 11), ("ноября", 11), ("декабрь", 12), ("декабря", 12),
+    ("январь", 1),
+    ("января", 1),
+    ("февраль", 2),
+    ("февраля", 2),
+    ("март", 3),
+    ("марта", 3),
+    ("апрель", 4),
+    ("апреля", 4),
+    ("май", 5),
+    ("мая", 5),
+    ("июнь", 6),
+    ("июня", 6),
+    ("июль", 7),
+    ("июля", 7),
+    ("август", 8),
+    ("августа", 8),
+    ("сентябрь", 9),
+    ("сентября", 9),
+    ("октябрь", 10),
+    ("октября", 10),
+    ("ноябрь", 11),
+    ("ноября", 11),
+    ("декабрь", 12),
+    ("декабря", 12),
     // Ukrainian (nominative, genitive)
-    ("січень", 1), ("січня", 1), ("лютий", 2), ("лютого", 2), ("березень", 3), ("березня", 3),
-    ("квітень", 4), ("квітня", 4), ("травень", 5), ("травня", 5), ("червень", 6), ("червня", 6),
-    ("липень", 7), ("липня", 7), ("серпень", 8), ("серпня", 8), ("вересень", 9), ("вересня", 9),
-    ("жовтень", 10), ("жовтня", 10), ("листопад", 11), ("листопада", 11), ("грудень", 12), ("грудня", 12),
+    ("січень", 1),
+    ("січня", 1),
+    ("лютий", 2),
+    ("лютого", 2),
+    ("березень", 3),
+    ("березня", 3),
+    ("квітень", 4),
+    ("квітня", 4),
+    ("травень", 5),
+    ("травня", 5),
+    ("червень", 6),
+    ("червня", 6),
+    ("липень", 7),
+    ("липня", 7),
+    ("серпень", 8),
+    ("серпня", 8),
+    ("вересень", 9),
+    ("вересня", 9),
+    ("жовтень", 10),
+    ("жовтня", 10),
+    ("листопад", 11),
+    ("листопада", 11),
+    ("грудень", 12),
+    ("грудня", 12),
     // Finnish (inflected forms match by prefix)
-    ("tammikuu", 1), ("helmikuu", 2), ("maaliskuu", 3), ("huhtikuu", 4), ("toukokuu", 5), ("kesäkuu", 6),
-    ("heinäkuu", 7), ("elokuu", 8), ("syyskuu", 9), ("lokakuu", 10), ("marraskuu", 11), ("joulukuu", 12),
+    ("tammikuu", 1),
+    ("helmikuu", 2),
+    ("maaliskuu", 3),
+    ("huhtikuu", 4),
+    ("toukokuu", 5),
+    ("kesäkuu", 6),
+    ("heinäkuu", 7),
+    ("elokuu", 8),
+    ("syyskuu", 9),
+    ("lokakuu", 10),
+    ("marraskuu", 11),
+    ("joulukuu", 12),
     // Swedish
-    ("januari", 1), ("februari", 2), ("mars", 3), ("augusti", 8),
+    ("januari", 1),
+    ("februari", 2),
+    ("mars", 3),
+    ("augusti", 8),
     // Norwegian
     ("desember", 12),
     // French
-    ("janvier", 1), ("février", 2), ("avril", 4), ("juin", 6), ("juillet", 7), ("août", 8),
-    ("septembre", 9), ("octobre", 10), ("novembre", 11), ("décembre", 12),
+    ("janvier", 1),
+    ("février", 2),
+    ("avril", 4),
+    ("juin", 6),
+    ("juillet", 7),
+    ("août", 8),
+    ("septembre", 9),
+    ("octobre", 10),
+    ("novembre", 11),
+    ("décembre", 12),
     // Spanish
-    ("enero", 1), ("febrero", 2), ("marzo", 3), ("abril", 4), ("mayo", 5), ("junio", 6), ("julio", 7),
-    ("agosto", 8), ("septiembre", 9), ("setiembre", 9), ("octubre", 10), ("noviembre", 11), ("diciembre", 12),
+    ("enero", 1),
+    ("febrero", 2),
+    ("marzo", 3),
+    ("abril", 4),
+    ("mayo", 5),
+    ("junio", 6),
+    ("julio", 7),
+    ("agosto", 8),
+    ("septiembre", 9),
+    ("setiembre", 9),
+    ("octubre", 10),
+    ("noviembre", 11),
+    ("diciembre", 12),
     // Portuguese
-    ("janeiro", 1), ("fevereiro", 2), ("março", 3), ("maio", 5), ("junho", 6), ("julho", 7),
-    ("setembro", 9), ("outubro", 10), ("novembro", 11), ("dezembro", 12),
+    ("janeiro", 1),
+    ("fevereiro", 2),
+    ("março", 3),
+    ("maio", 5),
+    ("junho", 6),
+    ("julho", 7),
+    ("setembro", 9),
+    ("outubro", 10),
+    ("novembro", 11),
+    ("dezembro", 12),
     // Italian
-    ("gennaio", 1), ("febbraio", 2), ("aprile", 4), ("maggio", 5), ("giugno", 6), ("luglio", 7),
-    ("settembre", 9), ("ottobre", 10), ("dicembre", 12),
+    ("gennaio", 1),
+    ("febbraio", 2),
+    ("aprile", 4),
+    ("maggio", 5),
+    ("giugno", 6),
+    ("luglio", 7),
+    ("settembre", 9),
+    ("ottobre", 10),
+    ("dicembre", 12),
     // Greek (nominative, genitive)
-    ("Ιανουάριος", 1), ("Ιανουαρίου", 1), ("Φεβρουάριος", 2), ("Φεβρουαρίου", 2), ("Μάρτιος", 3), ("Μαρτίου", 3),
-    ("Απρίλιος", 4), ("Απριλίου", 4), ("Μάιος", 5), ("Μαΐου", 5), ("Ιούνιος", 6), ("Ιουνίου", 6),
-    ("Ιούλιος", 7), ("Ιουλίου", 7), ("Αύγουστος", 8), ("Αυγούστου", 8), ("Σεπτέμβριος", 9), ("Σεπτεμβρίου", 9),
-    ("Οκτώβριος", 10), ("Οκτωβρίου", 10), ("Νοέμβριος", 11), ("Νοεμβρίου", 11), ("Δεκέμβριος", 12), ("Δεκεμβρίου", 12),
+    ("Ιανουάριος", 1),
+    ("Ιανουαρίου", 1),
+    ("Φεβρουάριος", 2),
+    ("Φεβρουαρίου", 2),
+    ("Μάρτιος", 3),
+    ("Μαρτίου", 3),
+    ("Απρίλιος", 4),
+    ("Απριλίου", 4),
+    ("Μάιος", 5),
+    ("Μαΐου", 5),
+    ("Ιούνιος", 6),
+    ("Ιουνίου", 6),
+    ("Ιούλιος", 7),
+    ("Ιουλίου", 7),
+    ("Αύγουστος", 8),
+    ("Αυγούστου", 8),
+    ("Σεπτέμβριος", 9),
+    ("Σεπτεμβρίου", 9),
+    ("Οκτώβριος", 10),
+    ("Οκτωβρίου", 10),
+    ("Νοέμβριος", 11),
+    ("Νοεμβρίου", 11),
+    ("Δεκέμβριος", 12),
+    ("Δεκεμβρίου", 12),
 ];
 
 /// Short words that may stand between a day number and a month name
 /// (`5 de mayo`, `5th of May`, `den 5. Mai`, `5 του Μαΐου`).
-const DAY_FILLERS: &[&str] = &["de", "of", "th", "st", "nd", "rd", "er", "den", "го", "του", "le", "el", "the", "del", "di"];
+const DAY_FILLERS: &[&str] = &[
+    "de", "of", "th", "st", "nd", "rd", "er", "den", "го", "του", "le", "el", "the", "del", "di",
+];
 
 /// Tokens that may directly follow a year without making it a decade
 /// (`2004r.`, `2004г.`, `2004р.`).
@@ -100,7 +257,12 @@ fn fold(s: &str) -> String {
 
 fn month_table() -> &'static [(String, u8)] {
     static TABLE: OnceLock<Vec<(String, u8)>> = OnceLock::new();
-    TABLE.get_or_init(|| MONTH_NAMES.iter().map(|(name, m)| (fold(name), *m)).collect())
+    TABLE.get_or_init(|| {
+        MONTH_NAMES
+            .iter()
+            .map(|(name, m)| (fold(name), *m))
+            .collect()
+    })
 }
 
 fn month_of(token: &str) -> Option<u8> {
@@ -110,7 +272,9 @@ fn month_of(token: &str) -> Option<u8> {
     }
     table
         .iter()
-        .find(|(name, _)| name.chars().count() >= MIN_PREFIX_CHARS && token.starts_with(name.as_str()))
+        .find(|(name, _)| {
+            name.chars().count() >= MIN_PREFIX_CHARS && token.starts_with(name.as_str())
+        })
         .map(|(_, m)| *m)
 }
 
@@ -169,7 +333,12 @@ fn tokenise(s: &str) -> Vec<Tok> {
                 last.text.push(c);
                 last.end = end;
             }
-            _ => out.push(Tok { kind, text: c.to_string(), start: i, end }),
+            _ => out.push(Tok {
+                kind,
+                text: c.to_string(),
+                start: i,
+                end,
+            }),
         }
     }
     out
@@ -220,7 +389,9 @@ fn is_plain_year(toks: &[Tok], idx: usize) -> bool {
 fn full_date(year: i32, month: u32, day: u32) -> Option<PartialDate> {
     let m = Month::try_from(u8::try_from(month).ok()?).ok()?;
     let d = u8::try_from(day).ok()?;
-    Date::from_calendar_date(year, m, d).ok().map(PartialDate::day)
+    Date::from_calendar_date(year, m, d)
+        .ok()
+        .map(PartialDate::day)
 }
 
 fn month_date(year: i32, month: u32) -> Option<PartialDate> {
@@ -245,7 +416,14 @@ fn parse_numeric(toks: &[Tok]) -> Option<PartialDate> {
             continue;
         }
         let third = match (toks.get(i + 3), toks.get(i + 4)) {
-            (Some(sep2), Some(c)) if c.kind == Kind::Num && glued(b, sep2) && glued(sep2, c) && sep2.text == sep1.text => Some(c),
+            (Some(sep2), Some(c))
+                if c.kind == Kind::Num
+                    && glued(b, sep2)
+                    && glued(sep2, c)
+                    && sep2.text == sep1.text =>
+            {
+                Some(c)
+            }
             _ => None,
         };
 
@@ -308,10 +486,13 @@ fn parse_numeric(toks: &[Tok]) -> Option<PartialDate> {
 
 /// `17 March 2004`, `March 17th, 2004`, `17. März 2004`, `marzec 2004`.
 fn parse_month_name(toks: &[Tok]) -> Option<PartialDate> {
-    let (m_idx, month) = toks
-        .iter()
-        .enumerate()
-        .find_map(|(i, t)| if t.kind == Kind::Alpha { month_of(&t.text).map(|m| (i, m)) } else { None })?;
+    let (m_idx, month) = toks.iter().enumerate().find_map(|(i, t)| {
+        if t.kind == Kind::Alpha {
+            month_of(&t.text).map(|m| (i, m))
+        } else {
+            None
+        }
+    })?;
 
     // The year: the nearest plain year after the month name, else before it.
     let after = (m_idx + 1..toks.len()).find(|i| is_plain_year(toks, *i));
@@ -321,7 +502,9 @@ fn parse_month_name(toks: &[Tok]) -> Option<PartialDate> {
 
     // The day: a 1–2 digit number just before the month name (fillers and
     // punctuation may stand between), else just after it.
-    let is_day = |t: &Tok| t.kind == Kind::Num && t.digits() <= 2 && t.num().is_some_and(|d| (1..=31).contains(&d));
+    let is_day = |t: &Tok| {
+        t.kind == Kind::Num && t.digits() <= 2 && t.num().is_some_and(|d| (1..=31).contains(&d))
+    };
     let mut day: Option<u32> = None;
     let mut j = m_idx;
     let mut steps = 0;
@@ -333,7 +516,8 @@ fn parse_month_name(toks: &[Tok]) -> Option<PartialDate> {
             day = t.num();
             break;
         }
-        let filler = t.kind == Kind::Punct || (t.kind == Kind::Alpha && DAY_FILLERS.contains(&t.text.as_str()));
+        let filler = t.kind == Kind::Punct
+            || (t.kind == Kind::Alpha && DAY_FILLERS.contains(&t.text.as_str()));
         if !filler {
             break;
         }
@@ -397,7 +581,11 @@ pub fn effective_date(
     if let Some(p) = published_at {
         return (p.date(), DatePrecision::Day, EffectiveSource::Published);
     }
-    (first_seen_at.date(), DatePrecision::Day, EffectiveSource::FirstSeen)
+    (
+        first_seen_at.date(),
+        DatePrecision::Day,
+        EffectiveSource::FirstSeen,
+    )
 }
 
 #[cfg(test)]
@@ -483,15 +671,27 @@ mod tests {
         let event = PartialDate::year(2009);
         assert_eq!(
             effective_date(event, Some(published), first_seen),
-            (date!(2009-01-01), DatePrecision::Year, EffectiveSource::Event)
+            (
+                date!(2009 - 01 - 01),
+                DatePrecision::Year,
+                EffectiveSource::Event
+            )
         );
         assert_eq!(
             effective_date(None, Some(published), first_seen),
-            (date!(2015-06-07), DatePrecision::Day, EffectiveSource::Published)
+            (
+                date!(2015 - 06 - 07),
+                DatePrecision::Day,
+                EffectiveSource::Published
+            )
         );
         assert_eq!(
             effective_date(None, None, first_seen),
-            (date!(2027-01-02), DatePrecision::Day, EffectiveSource::FirstSeen)
+            (
+                date!(2027 - 01 - 02),
+                DatePrecision::Day,
+                EffectiveSource::FirstSeen
+            )
         );
     }
 }

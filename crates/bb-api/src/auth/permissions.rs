@@ -126,7 +126,11 @@ pub const fn allowed(role: StaffRole, perm: Permission) -> bool {
 /// Names of the permissions a role holds.
 #[must_use]
 pub fn names(role: StaffRole) -> Vec<&'static str> {
-    Permission::ALL.iter().filter(|p| allowed(role, **p)).map(|p| p.as_str()).collect()
+    Permission::ALL
+        .iter()
+        .filter(|p| allowed(role, **p))
+        .map(|p| p.as_str())
+        .collect()
 }
 
 #[cfg(test)]
@@ -135,7 +139,9 @@ mod tests {
 
     #[test]
     fn admin_holds_everything() {
-        assert!(Permission::ALL.iter().all(|p| allowed(StaffRole::Admin, *p)));
+        assert!(Permission::ALL
+            .iter()
+            .all(|p| allowed(StaffRole::Admin, *p)));
     }
 
     #[test]
@@ -146,10 +152,24 @@ mod tests {
     #[test]
     fn reviewer_matrix() {
         let r = StaffRole::Reviewer;
-        for p in [Permission::Publish, Permission::ReviewClaim, Permission::UndoMerge, Permission::RevealContact, Permission::ProposeLexicon, Permission::ViewAudit] {
+        for p in [
+            Permission::Publish,
+            Permission::ReviewClaim,
+            Permission::UndoMerge,
+            Permission::RevealContact,
+            Permission::ProposeLexicon,
+            Permission::ViewAudit,
+        ] {
             assert!(allowed(r, p), "{p:?}");
         }
-        for p in [Permission::Republish, Permission::ApproveModel, Permission::EditLexicon, Permission::EditSources, Permission::ManageStaff, Permission::ExportAudit] {
+        for p in [
+            Permission::Republish,
+            Permission::ApproveModel,
+            Permission::EditLexicon,
+            Permission::EditSources,
+            Permission::ManageStaff,
+            Permission::ExportAudit,
+        ] {
             assert!(!allowed(r, p), "{p:?}");
         }
     }

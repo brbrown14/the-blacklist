@@ -13,8 +13,8 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    ApiEndpoint, Connector, DiscoverCtx, Discovery, FetchRef, FetchRequest, KnownIds, LeadRecord, ParseError, ParsedRecords, RawDoc, Seed,
-    SnapshotPolicy,
+    ApiEndpoint, Connector, DiscoverCtx, Discovery, FetchRef, FetchRequest, KnownIds, LeadRecord,
+    ParseError, ParsedRecords, RawDoc, Seed, SnapshotPolicy,
 };
 use crate::fetch::FetchOutcome;
 use crate::sources::{arr_at, str_at, url_with};
@@ -29,26 +29,41 @@ const SURFACE: &[ApiEndpoint] = &[ApiEndpoint::api("oauth.reddit.com", "/")];
 /// posts and links back into Reddit carry no lead.
 #[must_use]
 pub fn outbound_links(listing: &Value) -> Vec<(String, String, String)> {
-    let children = listing.get("data").map_or(&[][..], |d| arr_at(d, "children"));
+    let children = listing
+        .get("data")
+        .map_or(&[][..], |d| arr_at(d, "children"));
     let mut out = Vec::new();
     for child in children {
         let Some(data) = child.get("data") else {
             continue;
         };
-        if data.get("is_self").and_then(Value::as_bool).unwrap_or(false) {
+        if data
+            .get("is_self")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             continue;
         }
-        let (Some(link), Some(permalink)) = (str_at(data, &["url"]), str_at(data, &["permalink"])) else {
+        let (Some(link), Some(permalink)) = (str_at(data, &["url"]), str_at(data, &["permalink"]))
+        else {
             continue;
         };
         let host_is_reddit = url::Url::parse(link)
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
-            .is_none_or(|h| h.ends_with("reddit.com") || h.ends_with("redd.it") || h.ends_with("redditmedia.com"));
+            .is_none_or(|h| {
+                h.ends_with("reddit.com")
+                    || h.ends_with("redd.it")
+                    || h.ends_with("redditmedia.com")
+            });
         if host_is_reddit {
             continue;
         }
-        out.push((link.to_owned(), format!("https://www.reddit.com{permalink}"), str_at(data, &["title"]).unwrap_or("").to_owned()));
+        out.push((
+            link.to_owned(),
+            format!("https://www.reddit.com{permalink}"),
+            str_at(data, &["title"]).unwrap_or("").to_owned(),
+        ));
     }
     out
 }
@@ -85,11 +100,21 @@ impl Connector for Reddit {
         };
         let req_url = url_with(
             "https://oauth.reddit.com/search",
-            &[("q", text.as_str()), ("sort", "new"), ("t", "week"), ("limit", "50"), ("type", "link"), ("raw_json", "1")],
+            &[
+                ("q", text.as_str()),
+                ("sort", "new"),
+                ("t", "week"),
+                ("limit", "50"),
+                ("type", "link"),
+                ("raw_json", "1"),
+            ],
         )?;
         let listing: Value = match ctx.get(&FetchRequest::json(req_url).index()).await? {
-            FetchOutcome::Fetched(f) => serde_json::from_slice(&f.body).map_err(|e| Error::upstream("reddit", format!("listing: {e}")))?,
-            FetchOutcome::Denied { reason } => return Err(Error::forbidden(format!("reddit: {}", reason.as_str()))),
+            FetchOutcome::Fetched(f) => serde_json::from_slice(&f.body)
+                .map_err(|e| Error::upstream("reddit", format!("listing: {e}")))?,
+            FetchOutcome::Denied { reason } => {
+                return Err(Error::forbidden(format!("reddit: {}", reason.as_str())))
+            }
             _ => return Ok(Discovery::default()),
         };
         let links = outbound_links(&listing);
@@ -100,9 +125,16 @@ impl Connector for Reddit {
         let leads = links
             .into_iter()
             .zip(matched)
-            .map(|((link, permalink, _), entity_id)| LeadRecord { url: link, found_at: Some(permalink), entity_id })
+            .map(|((link, permalink, _), entity_id)| LeadRecord {
+                url: link,
+                found_at: Some(permalink),
+                entity_id,
+            })
             .collect();
-        Ok(Discovery { leads, ..Discovery::default() })
+        Ok(Discovery {
+            leads,
+            ..Discovery::default()
+        })
     }
 
     fn plan(&self, _r: &FetchRef, _known: &KnownIds) -> Result<Vec<FetchRequest>> {
@@ -111,8 +143,18 @@ impl Connector for Reddit {
 
     fn parse(&self, doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
         let listing = doc.json()?;
-        let leads = outbound_links(&listing).into_iter().map(|(link, permalink, _)| LeadRecord { url: link, found_at: Some(permalink), entity_id: None }).collect();
-        Ok(ParsedRecords { leads, ..ParsedRecords::default() })
+        let leads = outbound_links(&listing)
+            .into_iter()
+            .map(|(link, permalink, _)| LeadRecord {
+                url: link,
+                found_at: Some(permalink),
+                entity_id: None,
+            })
+            .collect();
+        Ok(ParsedRecords {
+            leads,
+            ..ParsedRecords::default()
+        })
     }
 }
 

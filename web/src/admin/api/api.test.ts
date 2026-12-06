@@ -8,7 +8,11 @@ import { auditExportUrl, loginUrl, sanitizeReturnTo } from "./urls";
 
 const BASE = "https://admin.test/admin/api/v1";
 
-function problemResponse(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
+function problemResponse(
+  status: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/problem+json", ...headers },
@@ -25,7 +29,10 @@ describe("etag", () => {
 
   it("lets the ETag header override the body field", () => {
     const item = { id: "1", etag: "body" };
-    expect(stampEtag(item, new Headers({ ETag: '"header"' }))).toEqual({ id: "1", etag: '"header"' });
+    expect(stampEtag(item, new Headers({ ETag: '"header"' }))).toEqual({
+      id: "1",
+      etag: '"header"',
+    });
     expect(stampEtag(item, new Headers())).toBe(item);
   });
 
@@ -50,12 +57,20 @@ describe("problem", () => {
       title: "Bad Gateway",
       detail: "gateway down",
     });
-    expect(toProblem({ title: "Nope" }, 409, "")).toMatchObject({ type: "about:blank", title: "Nope", status: 409 });
+    expect(toProblem({ title: "Nope" }, 409, "")).toMatchObject({
+      type: "about:blank",
+      title: "Nope",
+      status: 409,
+    });
   });
 
   it("reads Retry-After and classifies 401 and 412", async () => {
     const limited = await problemFromResponse(
-      problemResponse(429, { type: "/problems/rate-limited", title: "Slow down" }, { "Retry-After": "30" }),
+      problemResponse(
+        429,
+        { type: "/problems/rate-limited", title: "Slow down" },
+        { "Retry-After": "30" },
+      ),
     );
     expect(limited.retryAfter).toBe(30);
     const stale = new ProblemError({ type: "about:blank", title: "Stale", status: 412 });
@@ -63,7 +78,11 @@ describe("problem", () => {
     const expired = new ProblemError({ type: "about:blank", title: "No session", status: 401 });
     expect(expired.isUnauthenticated).toBe(true);
     expect(expired.isReauthRequired).toBe(false);
-    const reauth = new ProblemError({ type: "/problems/reauth-required", title: "Step up", status: 401 });
+    const reauth = new ProblemError({
+      type: "/problems/reauth-required",
+      title: "Step up",
+      status: 401,
+    });
     expect(reauth.isReauthRequired).toBe(true);
     expect(reauth.isUnauthenticated).toBe(false);
   });
@@ -95,13 +114,17 @@ describe("createAdminFetch", () => {
   });
 
   it("throws ProblemError and asks for sign-in on 401", async () => {
-    const { adminFetch, onSignInNeeded } = setup(() => problemResponse(401, { title: "No session" }));
+    const { adminFetch, onSignInNeeded } = setup(() =>
+      problemResponse(401, { title: "No session" }),
+    );
     await expect(adminFetch(`${BASE}/dashboard`)).rejects.toBeInstanceOf(ProblemError);
     expect(onSignInNeeded).toHaveBeenCalledWith("expired", expect.any(ProblemError));
   });
 
   it("does not prompt when the session probe itself answers 401", async () => {
-    const { adminFetch, onSignInNeeded } = setup(() => problemResponse(401, { title: "No session" }));
+    const { adminFetch, onSignInNeeded } = setup(() =>
+      problemResponse(401, { title: "No session" }),
+    );
     await expect(adminFetch(`${BASE}/auth/me`)).rejects.toBeInstanceOf(ProblemError);
     expect(onSignInNeeded).not.toHaveBeenCalled();
   });
@@ -110,7 +133,9 @@ describe("createAdminFetch", () => {
     const { adminFetch, onSignInNeeded } = setup(() =>
       problemResponse(401, { type: "/problems/reauth-required", title: "Step up" }),
     );
-    await expect(adminFetch(`${BASE}/staff/1`, { method: "PATCH", body: "{}" })).rejects.toMatchObject({
+    await expect(
+      adminFetch(`${BASE}/staff/1`, { method: "PATCH", body: "{}" }),
+    ).rejects.toMatchObject({
       code: "reauth_required",
     });
     expect(onSignInNeeded).toHaveBeenCalledWith("reauth", expect.any(ProblemError));
@@ -118,7 +143,9 @@ describe("createAdminFetch", () => {
 
   it("passes a 412 through as a stale problem without a sign-in prompt", async () => {
     const { adminFetch, onSignInNeeded } = setup(() => problemResponse(412, { title: "Changed" }));
-    await expect(adminFetch(`${BASE}/claims/1/review`, { method: "POST", body: "{}" })).rejects.toMatchObject({
+    await expect(
+      adminFetch(`${BASE}/claims/1/review`, { method: "POST", body: "{}" }),
+    ).rejects.toMatchObject({
       isStale: true,
     });
     expect(onSignInNeeded).not.toHaveBeenCalled();

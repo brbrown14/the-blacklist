@@ -111,7 +111,10 @@ export function fetchSource(docId: string, signal?: AbortSignal): Promise<Source
   );
 }
 
-export function fetchDisputeStatus(publicRef: string, signal?: AbortSignal): Promise<DisputeStatus> {
+export function fetchDisputeStatus(
+  publicRef: string,
+  signal?: AbortSignal,
+): Promise<DisputeStatus> {
   return unwrap(
     publicApi.GET("/disputes/{public_ref}", {
       params: { path: { public_ref: publicRef } },

@@ -47,8 +47,10 @@ export const STREAM_QUESTIONS: Record<SpotCheckStream, string> = {
   random_t0: "The system found nothing usable for this band. Is “no evidence found” right?",
   random_t2: "The system rated this band T2 from weak signals. Is that right?",
   hard_negative: "The system decided this text is not evidence about the band. Do you agree?",
-  teacher_disagreement: "The teacher's label and the model's label for this text differ. Which one is right?",
-  consistency_recheck: "This claim was reviewed before. Looking at it fresh, is the model's label right?",
+  teacher_disagreement:
+    "The teacher's label and the model's label for this text differ. Which one is right?",
+  consistency_recheck:
+    "This claim was reviewed before. Looking at it fresh, is the model's label right?",
 };
 
 /**
@@ -59,7 +61,11 @@ export const STREAM_QUESTIONS: Record<SpotCheckStream, string> = {
 export function offeredAnswers(stream: SpotCheckStream, allowed: readonly string[]): SpotAnswer[] {
   const known = SPOT_ANSWERS[stream];
   return allowed.map(
-    (value) => known.find((answer) => answer.value === value) ?? { value, label: value.replaceAll("_", " ") },
+    (value) =>
+      known.find((answer) => answer.value === value) ?? {
+        value,
+        label: value.replaceAll("_", " "),
+      },
   );
 }
 
@@ -86,6 +92,8 @@ export function progressLine(answered: number | undefined, offered: number | und
  * The current week of `GET /review-load` (weeks are oldest first); the
  * spot-check list itself carries no weekly counts.
  */
-export function currentWeek(weeks: readonly ReviewLoadWeek[] | undefined): ReviewLoadWeek | undefined {
+export function currentWeek(
+  weeks: readonly ReviewLoadWeek[] | undefined,
+): ReviewLoadWeek | undefined {
   return weeks === undefined || weeks.length === 0 ? undefined : weeks[weeks.length - 1];
 }

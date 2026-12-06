@@ -55,7 +55,9 @@ pub struct LangDetector {
 
 impl std::fmt::Debug for LangDetector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LangDetector").field("languages", &self.codes.len()).finish()
+        f.debug_struct("LangDetector")
+            .field("languages", &self.codes.len())
+            .finish()
     }
 }
 
@@ -73,18 +75,28 @@ impl LangDetector {
                         codes.push((lang, primary));
                     }
                 }
-                None => tracing::warn!(code = %code, "pipeline.lang.allow: language not supported by the detector"),
+                None => {
+                    tracing::warn!(code = %code, "pipeline.lang.allow: language not supported by the detector");
+                }
             }
         }
         // lingua needs at least two languages to build a detector.
         if codes.len() < 2 {
             let single = codes.first().map(|(_, c)| c.clone());
-            return Self { inner: None, codes, single };
+            return Self {
+                inner: None,
+                codes,
+                single,
+            };
         }
         let langs: Vec<Language> = codes.iter().map(|(l, _)| *l).collect();
         // UNVERIFIED: lingua 1.8 `LanguageDetectorBuilder::from_languages(&[Language]).build()`.
         let inner = LanguageDetectorBuilder::from_languages(&langs).build();
-        Self { inner: Some(inner), codes, single: None }
+        Self {
+            inner: Some(inner),
+            codes,
+            single: None,
+        }
     }
 
     /// The two best `(code, confidence)` values for a text, best first.
@@ -98,7 +110,12 @@ impl LangDetector {
         values
             .into_iter()
             .take(2)
-            .filter_map(|(l, p)| self.codes.iter().find(|(x, _)| *x == l).map(|(_, c)| (c.clone(), p)))
+            .filter_map(|(l, p)| {
+                self.codes
+                    .iter()
+                    .find(|(x, _)| *x == l)
+                    .map(|(_, c)| (c.clone(), p))
+            })
             .collect()
     }
 
@@ -109,7 +126,11 @@ impl LangDetector {
     #[must_use]
     pub fn detect(&self, text: &str, fallback: Option<&str>, cfg: &LangConfig) -> String {
         let chars = text.chars().filter(|c| c.is_alphabetic()).count();
-        let ranked = if chars >= cfg.min_chars { self.top_two(text) } else { Vec::new() };
+        let ranked = if chars >= cfg.min_chars {
+            self.top_two(text)
+        } else {
+            Vec::new()
+        };
         decide(&ranked, fallback, cfg)
     }
 }
@@ -134,7 +155,12 @@ mod tests {
     use super::*;
 
     fn cfg() -> LangConfig {
-        LangConfig { allow: vec!["en".into(), "de".into()], min_chars: 40, min_confidence: 0.70, min_margin: 0.15 }
+        LangConfig {
+            allow: vec!["en".into(), "de".into()],
+            min_chars: 40,
+            min_confidence: 0.70,
+            min_margin: 0.15,
+        }
     }
 
     #[test]

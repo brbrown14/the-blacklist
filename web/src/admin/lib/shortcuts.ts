@@ -54,12 +54,7 @@ export const RESULTS_SHORTCUTS: readonly ShortcutBinding<ResultsAction>[] = [
 ];
 
 export type SpotCheckAction =
-  | "answer.1"
-  | "answer.2"
-  | "answer.3"
-  | "card.next"
-  | "card.previous"
-  | "open.band";
+  "answer.1" | "answer.2" | "answer.3" | "card.next" | "card.previous" | "open.band";
 
 /** Spot checks: `1`–`3` answer, `j`/`k` move, `o` opens the band. */
 export const SPOT_CHECK_SHORTCUTS: readonly ShortcutBinding<SpotCheckAction>[] = [
@@ -104,38 +99,45 @@ export function createShortcutMatcher<A extends string>(
   let pendingAt = 0;
 
   function feed(input: KeyInput): A | null {
-      if (input.inEditable || input.ctrlKey || input.metaKey || input.altKey) {
-        pending = [];
-        return null;
-      }
-      // Modifier keys alone (Shift for "?") are not part of a sequence.
-      if (input.key === "Shift" || input.key === "Control" || input.key === "Alt" || input.key === "Meta") {
-        return null;
-      }
-      if (pending.length > 0 && input.time - pendingAt > SEQUENCE_TIMEOUT_MS) {
-        pending = [];
-      }
-
-      const attempt = [...pending, input.key];
-      const exact = bindings.find(
-        (b) => b.keys.length === attempt.length && startsWith(b.keys, attempt),
-      );
-      if (exact) {
-        pending = [];
-        return exact.action;
-      }
-      const isPrefix = bindings.some((b) => b.keys.length > attempt.length && startsWith(b.keys, attempt));
-      if (isPrefix) {
-        pending = attempt;
-        pendingAt = input.time;
-        return null;
-      }
-      if (pending.length > 0) {
-        // The sequence broke; the key may still start or be a binding by itself.
-        pending = [];
-        return feed(input);
-      }
+    if (input.inEditable || input.ctrlKey || input.metaKey || input.altKey) {
+      pending = [];
       return null;
+    }
+    // Modifier keys alone (Shift for "?") are not part of a sequence.
+    if (
+      input.key === "Shift" ||
+      input.key === "Control" ||
+      input.key === "Alt" ||
+      input.key === "Meta"
+    ) {
+      return null;
+    }
+    if (pending.length > 0 && input.time - pendingAt > SEQUENCE_TIMEOUT_MS) {
+      pending = [];
+    }
+
+    const attempt = [...pending, input.key];
+    const exact = bindings.find(
+      (b) => b.keys.length === attempt.length && startsWith(b.keys, attempt),
+    );
+    if (exact) {
+      pending = [];
+      return exact.action;
+    }
+    const isPrefix = bindings.some(
+      (b) => b.keys.length > attempt.length && startsWith(b.keys, attempt),
+    );
+    if (isPrefix) {
+      pending = attempt;
+      pendingAt = input.time;
+      return null;
+    }
+    if (pending.length > 0) {
+      // The sequence broke; the key may still start or be a binding by itself.
+      pending = [];
+      return feed(input);
+    }
+    return null;
   }
 
   return {

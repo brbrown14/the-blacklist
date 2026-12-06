@@ -165,13 +165,17 @@ describe("other dispute and tip fields", () => {
   });
 
   it("builds the tip body with either an ID or a name", () => {
-    expect(buildTipBody({ entityId: "e", entityName: "ignored", url: " https://a.example ", note: "" })).toEqual({
+    expect(
+      buildTipBody({ entityId: "e", entityName: "ignored", url: " https://a.example ", note: "" }),
+    ).toEqual({
       entity_id: "e",
       entity_name: null,
       url: "https://a.example",
       note: null,
     });
-    expect(buildTipBody({ entityId: null, entityName: " Band ", url: "https://a.example", note: " n " })).toEqual({
+    expect(
+      buildTipBody({ entityId: null, entityName: " Band ", url: "https://a.example", note: " n " }),
+    ).toEqual({
       entity_id: null,
       entity_name: "Band",
       url: "https://a.example",

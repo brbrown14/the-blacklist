@@ -66,6 +66,7 @@ impl Actor {
 
     /// Role.
     #[must_use]
+    #[allow(dead_code)] // part of the session API; no handler needs it yet
     pub fn role(&self) -> StaffRole {
         self.staff.role
     }
@@ -93,8 +94,13 @@ impl Actor {
         if self.can(perm) {
             Ok(())
         } else {
-            Err(ApiError::forbidden(format!("Your role does not include the permission \"{}\".", perm.as_str()))
-                .with_extra(serde_json::json!({ "code": "permission_denied", "permission": perm.as_str() })))
+            Err(ApiError::forbidden(format!(
+                "Your role does not include the permission \"{}\".",
+                perm.as_str()
+            ))
+            .with_extra(
+                serde_json::json!({ "code": "permission_denied", "permission": perm.as_str() }),
+            ))
         }
     }
 
@@ -103,8 +109,11 @@ impl Actor {
         if self.bypass || step_up_fresh(self.login_at, now) {
             Ok(())
         } else {
-            Err(ApiError::unauthorized("reauth-required", "This action needs a fresh login (within the last 15 minutes).")
-                .with_extra(serde_json::json!({ "code": "reauth_required" })))
+            Err(ApiError::unauthorized(
+                "reauth-required",
+                "This action needs a fresh login (within the last 15 minutes).",
+            )
+            .with_extra(serde_json::json!({ "code": "reauth_required" })))
         }
     }
 }
@@ -129,7 +138,13 @@ pub enum SessionExpiry {
 
 /// Applies the idle and absolute limits (all times in Unix seconds).
 #[must_use]
-pub fn session_expiry(login_at: i64, last_seen: i64, now: i64, idle_minutes: u32, max_hours: u32) -> SessionExpiry {
+pub fn session_expiry(
+    login_at: i64,
+    last_seen: i64,
+    now: i64,
+    idle_minutes: u32,
+    max_hours: u32,
+) -> SessionExpiry {
     if now - login_at > i64::from(max_hours) * 3600 {
         SessionExpiry::Absolute
     } else if now - last_seen > i64::from(idle_minutes) * 60 {
@@ -154,7 +169,12 @@ pub fn ip_hash(key: &[u8], ip: Option<IpAddr>) -> Option<String> {
 /// origin. A request with neither header is refused when `strict`.
 #[must_use]
 pub fn origin_ok(headers: &HeaderMap, admin_origin: &str, strict: bool) -> bool {
-    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::trim);
+    let get = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+    };
     if let Some(origin) = get("origin") {
         return origin.eq_ignore_ascii_case(admin_origin) || (!strict && origin != "null");
     }
@@ -203,7 +223,9 @@ impl LoginLimiter {
 }
 
 fn unauthenticated(slug: &'static str, detail: &str) -> Response {
-    ApiError::unauthorized(slug, detail).with_extra(serde_json::json!({ "code": slug.replace('-', "_") })).into_response()
+    ApiError::unauthorized(slug, detail)
+        .with_extra(serde_json::json!({ "code": slug.replace('-', "_") }))
+        .into_response()
 }
 
 fn store_error(e: &dyn std::fmt::Display) -> Response {
@@ -216,7 +238,12 @@ async fn bypass_staff(st: &AdminState, sub: &str) -> ApiResult<StaffUser> {
     if let Some(s) = staff::get_by_sub(&mut conn, sub).await? {
         return Ok(s);
     }
-    let new = NewStaff { oidc_sub: sub.to_owned(), email: None, display_name: Some("Development".to_owned()), role: StaffRole::Admin };
+    let new = NewStaff {
+        oidc_sub: sub.to_owned(),
+        email: None,
+        display_name: Some("Development".to_owned()),
+        role: StaffRole::Admin,
+    };
     match staff::insert(&mut conn, &new).await {
         Ok(s) => Ok(s),
         // Two first requests raced; the row exists now.
@@ -233,20 +260,40 @@ pub fn bypass_sub(st: &AdminState) -> Option<&str> {
     if st.app.cfg.profile.is_live() {
         return None;
     }
-    st.app.cfg.oidc.dev_bypass_sub.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    st.app
+        .cfg
+        .oidc
+        .dev_bypass_sub
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 /// Authentication middleware of the admin router. See the module docs.
-pub async fn guard(State(st): State<AdminState>, session: Session, mut req: Request, next: Next) -> Response {
+pub async fn guard(
+    State(st): State<AdminState>,
+    session: Session,
+    mut req: Request,
+    next: Next,
+) -> Response {
     let now = st.app.clock.now();
     let cfg = &st.app.cfg;
-    let ip = crate::clientip::client_ip(req.headers(), crate::clientip::peer_ip(&req), cfg.api.trusted_proxies);
+    let ip = crate::clientip::client_ip(
+        req.headers(),
+        crate::clientip::peer_ip(&req),
+        cfg.api.trusted_proxies,
+    );
     let ip_hash = ip_hash(&st.auth.ip_key, ip);
     let request_id = req
         .extensions()
         .get::<crate::middleware::RequestId>()
         .map(|r| r.0.clone())
-        .or_else(|| req.headers().get("x-request-id").and_then(|v| v.to_str().ok()).map(str::to_owned));
+        .or_else(|| {
+            req.headers()
+                .get("x-request-id")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        });
     let dispute_id = req
         .headers()
         .get("x-bb-dispute")
@@ -280,12 +327,32 @@ pub async fn guard(State(st): State<AdminState>, session: Session, mut req: Requ
     let Some(staff_id) = staff_id else {
         return unauthenticated("unauthenticated", "Log in to use the console.");
     };
-    let login_at: i64 = session.get(session::K_LOGIN_AT).await.ok().flatten().unwrap_or(0);
-    let last_seen: i64 = session.get(session::K_LAST_SEEN).await.ok().flatten().unwrap_or(0);
-    let csrf_token: String = session.get(session::K_CSRF).await.ok().flatten().unwrap_or_default();
+    let login_at: i64 = session
+        .get(session::K_LOGIN_AT)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+    let last_seen: i64 = session
+        .get(session::K_LAST_SEEN)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+    let csrf_token: String = session
+        .get(session::K_CSRF)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let now_unix = now.unix_timestamp();
-    if session_expiry(login_at, last_seen, now_unix, cfg.admin.session_idle_minutes, cfg.admin.session_max_hours)
-        != SessionExpiry::Valid
+    if session_expiry(
+        login_at,
+        last_seen,
+        now_unix,
+        cfg.admin.session_idle_minutes,
+        cfg.admin.session_max_hours,
+    ) != SessionExpiry::Valid
     {
         if let Err(e) = session.flush().await {
             tracing::warn!(error = %e, "could not delete an expired session");
@@ -318,7 +385,11 @@ pub async fn guard(State(st): State<AdminState>, session: Session, mut req: Requ
                 .with_extra(serde_json::json!({ "code": "bad_origin" }))
                 .into_response();
         }
-        let sent = req.headers().get("x-bb-csrf").and_then(|v| v.to_str().ok()).unwrap_or("");
+        let sent = req
+            .headers()
+            .get("x-bb-csrf")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
         if !tokens_equal(sent, &csrf_token) {
             metrics::counter!("bb_admin_csrf_rejected_total", "reason" => "token").increment(1);
             return ApiError::forbidden("The X-BB-CSRF header is missing or wrong.")
@@ -334,8 +405,17 @@ pub async fn guard(State(st): State<AdminState>, session: Session, mut req: Requ
         }
     }
 
-    let login_at = OffsetDateTime::from_unix_timestamp(login_at).unwrap_or(OffsetDateTime::UNIX_EPOCH);
-    req.extensions_mut().insert(Actor { staff, login_at, csrf_token, ip_hash, request_id, dispute_id, bypass: false });
+    let login_at =
+        OffsetDateTime::from_unix_timestamp(login_at).unwrap_or(OffsetDateTime::UNIX_EPOCH);
+    req.extensions_mut().insert(Actor {
+        staff,
+        login_at,
+        csrf_token,
+        ip_hash,
+        request_id,
+        dispute_id,
+        bypass: false,
+    });
     next.run(req).await
 }
 
@@ -348,7 +428,10 @@ mod tests {
     fn expiry_limits() {
         assert_eq!(session_expiry(0, 0, 10, 30, 8), SessionExpiry::Valid);
         assert_eq!(session_expiry(0, 0, 31 * 60, 30, 8), SessionExpiry::Idle);
-        assert_eq!(session_expiry(0, 8 * 3600, 8 * 3600 + 1, 30, 8), SessionExpiry::Absolute);
+        assert_eq!(
+            session_expiry(0, 8 * 3600, 8 * 3600 + 1, 30, 8),
+            SessionExpiry::Absolute
+        );
     }
 
     #[test]
@@ -364,14 +447,26 @@ mod tests {
         let mut h = HeaderMap::new();
         assert!(!origin_ok(&h, origin, true));
         assert!(origin_ok(&h, origin, false));
-        h.insert("origin", HeaderValue::from_static("https://admin.example.org"));
+        h.insert(
+            "origin",
+            HeaderValue::from_static("https://admin.example.org"),
+        );
         assert!(origin_ok(&h, origin, true));
-        h.insert("origin", HeaderValue::from_static("https://evil.example.org"));
+        h.insert(
+            "origin",
+            HeaderValue::from_static("https://evil.example.org"),
+        );
         assert!(!origin_ok(&h, origin, true));
         let mut r = HeaderMap::new();
-        r.insert("referer", HeaderValue::from_static("https://admin.example.org/queue"));
+        r.insert(
+            "referer",
+            HeaderValue::from_static("https://admin.example.org/queue"),
+        );
         assert!(origin_ok(&r, origin, true));
-        r.insert("referer", HeaderValue::from_static("https://admin.example.org.evil.test/"));
+        r.insert(
+            "referer",
+            HeaderValue::from_static("https://admin.example.org.evil.test/"),
+        );
         assert!(!origin_ok(&r, origin, true));
     }
 

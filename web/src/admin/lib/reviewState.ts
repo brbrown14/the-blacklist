@@ -178,8 +178,14 @@ export function markReviewedState(input: MarkReviewedInput): MarkReviewedState {
   const a = input.assessment;
   const applicable = a.status === "published" && a.reviewed_by === null;
   const needsConfirmation = a.effective_tier === 3 || a.effective_tier === 4;
-  if (!applicable) return { applicable, disabledReason: "Not an unreviewed published result.", needsConfirmation };
-  if (!input.canPublish) return { applicable, disabledReason: "Your role cannot mark results reviewed.", needsConfirmation };
+  if (!applicable)
+    return { applicable, disabledReason: "Not an unreviewed published result.", needsConfirmation };
+  if (!input.canPublish)
+    return {
+      applicable,
+      disabledReason: "Your role cannot mark results reviewed.",
+      needsConfirmation,
+    };
   const blocking = blockingReasons(a.rule_trace.review_reasons);
   if (blocking.length > 0) {
     return {

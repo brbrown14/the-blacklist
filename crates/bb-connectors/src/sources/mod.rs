@@ -111,7 +111,9 @@ pub fn partial_date(s: &str) -> Option<PartialDate> {
         return PartialDate::month(y, m);
     }
     let month = time::Month::try_from(m).ok()?;
-    time::Date::from_calendar_date(y, month, d).ok().map(PartialDate::day)
+    time::Date::from_calendar_date(y, month, d)
+        .ok()
+        .map(PartialDate::day)
 }
 
 /// A two-letter upper-case country code, or nothing.
@@ -136,10 +138,22 @@ mod tests {
         assert_eq!(year_of("1987-05-01"), Some(1987));
         assert_eq!(year_of("+1991-00-00T00:00:00Z"), Some(1991));
         assert_eq!(year_of("87"), None);
-        assert_eq!(partial_date("1987").map(|d| d.precision), Some(DatePrecision::Year));
-        assert_eq!(partial_date("1987-05").map(|d| d.precision), Some(DatePrecision::Month));
-        assert_eq!(partial_date("1987-05-17").map(|d| d.precision), Some(DatePrecision::Day));
-        assert_eq!(partial_date("+1987-00-00T00:00:00Z").map(|d| d.precision), Some(DatePrecision::Year));
+        assert_eq!(
+            partial_date("1987").map(|d| d.precision),
+            Some(DatePrecision::Year)
+        );
+        assert_eq!(
+            partial_date("1987-05").map(|d| d.precision),
+            Some(DatePrecision::Month)
+        );
+        assert_eq!(
+            partial_date("1987-05-17").map(|d| d.precision),
+            Some(DatePrecision::Day)
+        );
+        assert_eq!(
+            partial_date("+1987-00-00T00:00:00Z").map(|d| d.precision),
+            Some(DatePrecision::Year)
+        );
         assert!(partial_date("soon").is_none());
     }
 

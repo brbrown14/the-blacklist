@@ -86,7 +86,9 @@ pub async fn load_facts(conn: &mut Conn, entity_id: EntityId) -> Result<CardFact
             .into_iter()
             .map(|(name, country, begin_year, end_year)| Namesake {
                 name,
-                country: country.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()),
+                country: country
+                    .map(|c| c.trim().to_owned())
+                    .filter(|c| !c.is_empty()),
                 begin_year,
                 end_year,
             })

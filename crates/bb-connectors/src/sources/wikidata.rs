@@ -22,13 +22,17 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    AliasKind, AliasRecord, ApiEndpoint, Backfill, Connector, DiscoverCtx, DiscoveredRef, Discovery, EdgeEnd, EdgeRecord, EntityRecord, ExtRef,
-    FetchRef, FetchRequest, IdAssertion, KnownIds, ParseError, ParsedRecords, RawDoc, Seed, ACCEPT_SPARQL,
+    AliasKind, AliasRecord, ApiEndpoint, Backfill, Connector, DiscoverCtx, DiscoveredRef,
+    Discovery, EdgeEnd, EdgeRecord, EntityRecord, ExtRef, FetchRef, FetchRequest, IdAssertion,
+    KnownIds, ParseError, ParsedRecords, RawDoc, Seed, ACCEPT_SPARQL,
 };
 use crate::fetch::FetchOutcome;
 use crate::sources::{arr_at, drift, str_at, url_with, year_of};
 
-const SURFACE: &[ApiEndpoint] = &[ApiEndpoint::api("www.wikidata.org", "/w/api.php"), ApiEndpoint::api("query.wikidata.org", "/sparql")];
+const SURFACE: &[ApiEndpoint] = &[
+    ApiEndpoint::api("www.wikidata.org", "/w/api.php"),
+    ApiEndpoint::api("query.wikidata.org", "/sparql"),
+];
 const API: &str = "https://www.wikidata.org/w/api.php";
 const SPARQL: &str = "https://query.wikidata.org/sparql";
 /// IDs per `wbgetentities` request (the API's limit for anonymous clients).
@@ -38,7 +42,10 @@ const DEFAULT_LIMIT: u64 = 5000;
 /// Smallest page size tried before a timeout is reported as an error.
 const MIN_LIMIT: u64 = 250;
 /// Heavy metal and the sub-genres most often set directly on items.
-const METAL_GENRES: &[&str] = &["Q38848", "Q132438", "Q483251", "Q188450", "Q183862", "Q211756", "Q253918", "Q486415", "Q189045"];
+const METAL_GENRES: &[&str] = &[
+    "Q38848", "Q132438", "Q483251", "Q188450", "Q183862", "Q211756", "Q253918", "Q486415",
+    "Q189045",
+];
 // UNVERIFIED: the Wikidata property for a Bluesky handle. Overridable with
 // the `bluesky_property` option.
 const DEFAULT_BLUESKY_PROPERTY: &str = "P12361";
@@ -58,14 +65,23 @@ impl Wikidata {
         if languages.is_empty() {
             languages = vec!["en".to_owned(), "de".to_owned()];
         }
-        Self { languages, bluesky_property: cfg.str_opt("bluesky_property").unwrap_or(DEFAULT_BLUESKY_PROPERTY).to_owned() }
+        Self {
+            languages,
+            bluesky_property: cfg
+                .str_opt("bluesky_property")
+                .unwrap_or(DEFAULT_BLUESKY_PROPERTY)
+                .to_owned(),
+        }
     }
 }
 
 /// Whether a string is a Wikidata item ID.
 #[must_use]
 pub fn is_qid(s: &str) -> bool {
-    s.len() >= 2 && s.len() <= 12 && s.starts_with('Q') && s[1..].chars().all(|c| c.is_ascii_digit())
+    s.len() >= 2
+        && s.len() <= 12
+        && s.starts_with('Q')
+        && s[1..].chars().all(|c| c.is_ascii_digit())
 }
 
 /// ISO 3166-1 alpha-2 code of a country item. Only the countries that
@@ -150,7 +166,10 @@ fn claim_values<'a>(entity: &'a Value, property: &str) -> Vec<&'a str> {
             let value = c.get("mainsnak")?.get("datavalue")?.get("value")?;
             match value {
                 Value::String(s) => Some(s.as_str()),
-                Value::Object(_) => value.get("id").and_then(Value::as_str).or_else(|| value.get("time").and_then(Value::as_str)),
+                Value::Object(_) => value
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .or_else(|| value.get("time").and_then(Value::as_str)),
                 _ => None,
             }
         })
@@ -168,7 +187,13 @@ fn page_url(source: &str, id: &str) -> Option<String> {
 }
 
 impl Wikidata {
-    fn map_entity(&self, entity: &Value, fallback_kind: Option<EntityKind>, scope: bool, out: &mut ParsedRecords) {
+    fn map_entity(
+        &self,
+        entity: &Value,
+        fallback_kind: Option<EntityKind>,
+        scope: bool,
+        out: &mut ParsedRecords,
+    ) {
         let Some(qid) = str_at(entity, &["id"]).filter(|q| is_qid(q)) else {
             return;
         };
@@ -180,9 +205,17 @@ impl Wikidata {
             return;
         };
         let labels = entity.get("labels");
-        let label_in = |lang: &str| labels.and_then(|l| l.get(lang)).and_then(|l| l.get("value")).and_then(Value::as_str);
+        let label_in = |lang: &str| {
+            labels
+                .and_then(|l| l.get(lang))
+                .and_then(|l| l.get("value"))
+                .and_then(Value::as_str)
+        };
         let Some(name) = self.languages.iter().find_map(|l| label_in(l)).or_else(|| {
-            labels.and_then(Value::as_object).and_then(|m| m.values().find_map(|l| l.get("value").and_then(Value::as_str)))
+            labels.and_then(Value::as_object).and_then(|m| {
+                m.values()
+                    .find_map(|l| l.get("value").and_then(Value::as_str))
+            })
         }) else {
             return;
         };
@@ -216,11 +249,16 @@ impl Wikidata {
         if kind == EntityKind::Person {
             for v in claim_values(entity, "P1477") {
                 if seen.insert(v.to_owned()) {
-                    rec.aliases.push(AliasRecord::of_kind(v, AliasKind::LegalName));
+                    rec.aliases
+                        .push(AliasRecord::of_kind(v, AliasKind::LegalName));
                 }
             }
         }
-        let country_property = if kind == EntityKind::Person { "P27" } else { "P495" };
+        let country_property = if kind == EntityKind::Person {
+            "P27"
+        } else {
+            "P495"
+        };
         rec.country = claim_values(entity, country_property)
             .into_iter()
             .chain(claim_values(entity, "P17"))
@@ -230,17 +268,27 @@ impl Wikidata {
             rec.begin_year = claim_values(entity, "P571").into_iter().find_map(year_of);
             rec.end_year = claim_values(entity, "P576").into_iter().find_map(year_of);
         }
-        rec.in_scope_hint = scope || claim_values(entity, "P136").iter().any(|g| METAL_GENRES.iter().any(|m| m == g));
+        rec.in_scope_hint = scope
+            || claim_values(entity, "P136")
+                .iter()
+                .any(|g| METAL_GENRES.iter().any(|m| m == g));
         out.entities.push(rec);
         out.about.push(ext.clone());
 
         // Identifiers at other sources.
         let mut assert_id = |source: &str, id: String| {
             if !id.trim().is_empty() {
-                out.id_assertions.push(IdAssertion { subject: ext.clone(), url: page_url(source, &id), other: ExtRef::new(source, id) });
+                out.id_assertions.push(IdAssertion {
+                    subject: ext.clone(),
+                    url: page_url(source, &id),
+                    other: ExtRef::new(source, id),
+                });
             }
         };
-        for v in claim_values(entity, "P434").into_iter().chain(claim_values(entity, "P966")) {
+        for v in claim_values(entity, "P434")
+            .into_iter()
+            .chain(claim_values(entity, "P966"))
+        {
             assert_id("mb", v.to_ascii_lowercase());
         }
         for v in claim_values(entity, "P1953") {
@@ -267,23 +315,51 @@ impl Wikidata {
         let this = |k: EntityKind| EdgeEnd::known(ext.clone(), k);
         let other = |q: &str, k: EntityKind| EdgeEnd::known(ExtRef::new("wikidata", q), k);
         if kind == EntityKind::Band {
-            for member in claim_values(entity, "P527").into_iter().filter(|q| is_qid(q)) {
-                out.edges.push(EdgeRecord::new(other(member, EntityKind::Person), this(kind), EdgeKind::MemberOf));
+            for member in claim_values(entity, "P527")
+                .into_iter()
+                .filter(|q| is_qid(q))
+            {
+                out.edges.push(EdgeRecord::new(
+                    other(member, EntityKind::Person),
+                    this(kind),
+                    EdgeKind::MemberOf,
+                ));
             }
-            for label in claim_values(entity, "P264").into_iter().filter(|q| is_qid(q)) {
-                out.edges.push(EdgeRecord::new(this(kind), other(label, EntityKind::Label), EdgeKind::ReleasedOn));
+            for label in claim_values(entity, "P264")
+                .into_iter()
+                .filter(|q| is_qid(q))
+            {
+                out.edges.push(EdgeRecord::new(
+                    this(kind),
+                    other(label, EntityKind::Label),
+                    EdgeKind::ReleasedOn,
+                ));
             }
         }
         if kind == EntityKind::Person {
-            for group in claim_values(entity, "P463").into_iter().filter(|q| is_qid(q)) {
-                let mut edge = EdgeRecord::new(this(kind), other(group, EntityKind::Org), EdgeKind::MemberOfOrg);
+            for group in claim_values(entity, "P463")
+                .into_iter()
+                .filter(|q| is_qid(q))
+            {
+                let mut edge = EdgeRecord::new(
+                    this(kind),
+                    other(group, EntityKind::Org),
+                    EdgeKind::MemberOfOrg,
+                );
                 edge.kind_by_dst = true;
                 out.edges.push(edge);
             }
         }
         if kind == EntityKind::Label {
-            for parent in claim_values(entity, "P749").into_iter().filter(|q| is_qid(q)) {
-                out.edges.push(EdgeRecord::new(this(kind), other(parent, EntityKind::Label), EdgeKind::SublabelOf));
+            for parent in claim_values(entity, "P749")
+                .into_iter()
+                .filter(|q| is_qid(q))
+            {
+                out.edges.push(EdgeRecord::new(
+                    this(kind),
+                    other(parent, EntityKind::Label),
+                    EdgeKind::SublabelOf,
+                ));
             }
         }
     }
@@ -309,7 +385,10 @@ pub fn page_of(text: &str) -> Option<(u64, u64)> {
 }
 
 fn page_seed(offset: u64, limit: u64) -> Seed {
-    Seed::Query { text: format!("bands|offset={offset}|limit={limit}"), lang: None }
+    Seed::Query {
+        text: format!("bands|offset={offset}|limit={limit}"),
+        lang: None,
+    }
 }
 
 /// Item IDs of a SPARQL JSON result with an `?item` column.
@@ -357,23 +436,38 @@ impl Connector for Wikidata {
         let Seed::Query { text, .. } = seed else {
             return Err(Error::invalid("wikidata discovers from query seeds only"));
         };
-        let (offset, limit) = page_of(&text).ok_or_else(|| Error::invalid(format!("wikidata query seed {text:?}")))?;
+        let (offset, limit) = page_of(&text)
+            .ok_or_else(|| Error::invalid(format!("wikidata query seed {text:?}")))?;
         // Ordered, so that paging is stable between requests.
         let query = format!(
             "SELECT DISTINCT ?item WHERE {{ ?item wdt:P136/wdt:P279* wd:Q38848 . ?item wdt:P31/wdt:P279* wd:Q2088357 . }} ORDER BY ?item LIMIT {limit} OFFSET {offset}"
         );
-        let req = FetchRequest::json(url_with(SPARQL, &[("query", query.as_str()), ("format", "json")])?).accept(ACCEPT_SPARQL).index();
+        let req = FetchRequest::json(url_with(
+            SPARQL,
+            &[("query", query.as_str()), ("format", "json")],
+        )?)
+        .accept(ACCEPT_SPARQL)
+        .index();
         let body = match ctx.get(&req).await {
             Ok(FetchOutcome::Fetched(f)) => f.body.clone(),
-            Ok(FetchOutcome::Denied { reason }) => return Err(Error::forbidden(format!("wikidata sparql: {}", reason.as_str()))),
+            Ok(FetchOutcome::Denied { reason }) => {
+                return Err(Error::forbidden(format!(
+                    "wikidata sparql: {}",
+                    reason.as_str()
+                )))
+            }
             Ok(_) => return Ok(Discovery::default()),
             // The public endpoint cuts queries off at 60 s: ask for less.
             Err(Error::Upstream { .. }) if limit / 2 >= MIN_LIMIT => {
-                return Ok(Discovery { next: Some(page_seed(offset, limit / 2)), ..Discovery::default() });
+                return Ok(Discovery {
+                    next: Some(page_seed(offset, limit / 2)),
+                    ..Discovery::default()
+                });
             }
             Err(e) => return Err(e),
         };
-        let result: Value = serde_json::from_slice(&body).map_err(|e| Error::upstream("wikidata", format!("sparql result: {e}")))?;
+        let result: Value = serde_json::from_slice(&body)
+            .map_err(|e| Error::upstream("wikidata", format!("sparql result: {e}")))?;
         let items = sparql_items(&result);
         let known = ctx.external_ids("wikidata", None, true).await?;
         let fresh: Vec<&String> = items.iter().filter(|q| !known.contains(*q)).collect();
@@ -383,7 +477,13 @@ impl Connector for Wikidata {
                 connector: "wikidata".to_owned(),
                 fetch_ref: FetchRef {
                     kind: EntityKind::Band,
-                    external_id: Some(chunk.iter().map(|q| q.as_str()).collect::<Vec<_>>().join("|")),
+                    external_id: Some(
+                        chunk
+                            .iter()
+                            .map(|q| q.as_str())
+                            .collect::<Vec<_>>()
+                            .join("|"),
+                    ),
                     url: None,
                     hint: Some("scope".to_owned()),
                 },
@@ -392,24 +492,47 @@ impl Connector for Wikidata {
             })
             .collect();
         let full_page = u64::try_from(items.len()).unwrap_or(0) >= limit;
-        Ok(Discovery { refs, next: full_page.then(|| page_seed(offset + limit, limit)), ..Discovery::default() })
+        Ok(Discovery {
+            refs,
+            next: full_page.then(|| page_seed(offset + limit, limit)),
+            ..Discovery::default()
+        })
     }
 
     fn plan(&self, r: &FetchRef, known: &KnownIds) -> Result<Vec<FetchRequest>> {
         let ids: Vec<String> = match &r.external_id {
-            Some(batch) => batch.split('|').map(str::trim).filter(|q| is_qid(q)).map(str::to_owned).collect(),
-            None => known.all("wikidata").iter().filter(|q| is_qid(q)).cloned().collect(),
+            Some(batch) => batch
+                .split('|')
+                .map(str::trim)
+                .filter(|q| is_qid(q))
+                .map(str::to_owned)
+                .collect(),
+            None => known
+                .all("wikidata")
+                .iter()
+                .filter(|q| is_qid(q))
+                .cloned()
+                .collect(),
         };
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         if ids.len() > BATCH {
-            return Err(Error::invalid(format!("wikidata batch of {} exceeds {BATCH}", ids.len())));
+            return Err(Error::invalid(format!(
+                "wikidata batch of {} exceeds {BATCH}",
+                ids.len()
+            )));
         }
         let joined = ids.join("|");
         let u = url_with(
             API,
-            &[("action", "wbgetentities"), ("ids", joined.as_str()), ("props", "labels|aliases|claims"), ("format", "json"), ("maxlag", "5")],
+            &[
+                ("action", "wbgetentities"),
+                ("ids", joined.as_str()),
+                ("props", "labels|aliases|claims"),
+                ("format", "json"),
+                ("maxlag", "5"),
+            ],
         )?;
         Ok(vec![FetchRequest::json(u).tag("entities")])
     }
@@ -420,11 +543,18 @@ impl Connector for Wikidata {
             // `maxlag` and friends: the body is an error document, not data.
             return Err(ParseError::Malformed(format!("api error {code}")));
         }
-        let entities = value.get("entities").and_then(Value::as_object).ok_or_else(|| drift("wbgetentities: no `entities` object"))?;
+        let entities = value
+            .get("entities")
+            .and_then(Value::as_object)
+            .ok_or_else(|| drift("wbgetentities: no `entities` object"))?;
         let scope = doc.hint() == Some("scope");
         // The kind of the reference is a fallback only when one item was
         // asked for; in a batch it says nothing about each item.
-        let fallback = if entities.len() == 1 { doc.fetch_ref.as_ref().map(|r| r.kind) } else { None };
+        let fallback = if entities.len() == 1 {
+            doc.fetch_ref.as_ref().map(|r| r.kind)
+        } else {
+            None
+        };
         let mut out = ParsedRecords::default();
         for entity in entities.values() {
             self.map_entity(entity, fallback, scope, &mut out);
@@ -467,7 +597,12 @@ mod tests {
                 "P264": [item_claim("Q3000")]
             }
         }}});
-        let doc = test_doc("https://www.wikidata.org/w/api.php?ids=Q1000", "application/json", body.to_string().as_bytes(), Some("entities"));
+        let doc = test_doc(
+            "https://www.wikidata.org/w/api.php?ids=Q1000",
+            "application/json",
+            body.to_string().as_bytes(),
+            Some("entities"),
+        );
         let recs = connector().parse(&doc).unwrap();
         assert_eq!(recs.entities.len(), 1);
         let e = &recs.entities[0];
@@ -477,8 +612,14 @@ mod tests {
         assert_eq!(e.begin_year, Some(1991));
         assert!(e.in_scope_hint);
         assert_eq!(e.aliases.len(), 2);
-        assert!(recs.id_assertions.iter().any(|a| a.other == ExtRef::new("mb", "0383dadf-2a4e-4d10-a46a-e9e041da8eb3")));
-        assert!(recs.id_assertions.iter().any(|a| a.other == ExtRef::new("discogs", "a12345")));
+        assert!(recs
+            .id_assertions
+            .iter()
+            .any(|a| a.other == ExtRef::new("mb", "0383dadf-2a4e-4d10-a46a-e9e041da8eb3")));
+        assert!(recs
+            .id_assertions
+            .iter()
+            .any(|a| a.other == ExtRef::new("discogs", "a12345")));
         assert_eq!(recs.edges.len(), 2);
         assert_eq!(recs.edges[0].kind, EdgeKind::MemberOf);
         assert_eq!(recs.edges[0].src.ext, ExtRef::new("wikidata", "Q2000"));
@@ -488,22 +629,53 @@ mod tests {
     #[test]
     fn unknown_kinds_and_errors() {
         let body = serde_json::json!({"entities": {"Q1": {"id": "Q1", "labels": {"en": {"value": "Universe"}}, "claims": {}}, "Q2": {"id": "Q2", "missing": ""}}});
-        let doc = test_doc("https://www.wikidata.org/w/api.php", "application/json", body.to_string().as_bytes(), None);
+        let doc = test_doc(
+            "https://www.wikidata.org/w/api.php",
+            "application/json",
+            body.to_string().as_bytes(),
+            None,
+        );
         assert!(connector().parse(&doc).unwrap().entities.is_empty());
-        let err = test_doc("https://www.wikidata.org/w/api.php", "application/json", br#"{"error":{"code":"maxlag"}}"#, None);
-        assert!(matches!(connector().parse(&err), Err(ParseError::Malformed(_))));
-        let odd = test_doc("https://www.wikidata.org/w/api.php", "application/json", b"{}", None);
+        let err = test_doc(
+            "https://www.wikidata.org/w/api.php",
+            "application/json",
+            br#"{"error":{"code":"maxlag"}}"#,
+            None,
+        );
+        assert!(matches!(
+            connector().parse(&err),
+            Err(ParseError::Malformed(_))
+        ));
+        let odd = test_doc(
+            "https://www.wikidata.org/w/api.php",
+            "application/json",
+            b"{}",
+            None,
+        );
         assert!(matches!(connector().parse(&odd), Err(ParseError::Drift(_))));
     }
 
     #[test]
     fn plan_and_paging() {
-        let r = FetchRef { kind: EntityKind::Band, external_id: Some("Q1|Q2|junk".into()), url: None, hint: None };
+        let r = FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some("Q1|Q2|junk".into()),
+            url: None,
+            hint: None,
+        };
         let reqs = connector().plan(&r, &KnownIds::default()).unwrap();
         assert_eq!(reqs.len(), 1);
         assert!(reqs[0].url.as_str().contains("ids=Q1%7CQ2&"));
-        let bare = FetchRef { kind: EntityKind::Band, external_id: None, url: None, hint: None };
-        assert!(connector().plan(&bare, &KnownIds::default()).unwrap().is_empty());
+        let bare = FetchRef {
+            kind: EntityKind::Band,
+            external_id: None,
+            url: None,
+            hint: None,
+        };
+        assert!(connector()
+            .plan(&bare, &KnownIds::default())
+            .unwrap()
+            .is_empty());
         assert_eq!(page_of("bands"), Some((0, DEFAULT_LIMIT)));
         assert_eq!(page_of("bands|offset=100|limit=50"), Some((100, 50)));
         assert_eq!(page_of("labels"), None);

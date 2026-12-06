@@ -124,7 +124,13 @@ function DisputeForm({ band, assessment, initialClaim }: FormProps): ReactElemen
     watch,
     formState: { errors },
   } = useForm<DisputeValues>({
-    defaultValues: { claimant_role: "", contact_email: "", body: "", evidence_urls: "", consent: false },
+    defaultValues: {
+      claimant_role: "",
+      contact_email: "",
+      body: "",
+      evidence_urls: "",
+      consent: false,
+    },
     shouldFocusError: false,
   });
 
@@ -161,7 +167,12 @@ function DisputeForm({ band, assessment, initialClaim }: FormProps): ReactElemen
     try {
       if (honeypot.length > 0) {
         // Automated submission: dropped without telling the sender.
-        setCreated({ public_ref: "D-0000-0000-0000", status: "open", sla_due_at: "", status_url: "" });
+        setCreated({
+          public_ref: "D-0000-0000-0000",
+          status: "open",
+          sla_due_at: "",
+          status_url: "",
+        });
         return;
       }
       setCreated(await withChallenge(challenge, (token) => submitDispute(body, token)));
@@ -195,7 +206,13 @@ function DisputeForm({ band, assessment, initialClaim }: FormProps): ReactElemen
   if (claimsIssue !== null) {
     summaryItems.push({ fieldId: FIELD_IDS.claim_ids ?? "", message: issueMessage(claimsIssue) });
   }
-  for (const name of ["claimant_role", "contact_email", "body", "evidence_urls", "consent"] as const) {
+  for (const name of [
+    "claimant_role",
+    "contact_email",
+    "body",
+    "evidence_urls",
+    "consent",
+  ] as const) {
     const message = errors[name]?.message;
     if (message) summaryItems.push({ fieldId: FIELD_IDS[name] ?? "", message });
   }
@@ -211,11 +228,16 @@ function DisputeForm({ band, assessment, initialClaim }: FormProps): ReactElemen
 
       <fieldset id="dispute-claims" tabIndex={-1} className="mb-6">
         <legend className="mb-1 text-sm font-semibold">
-          {t("dispute.claimsLegend")} <span className="font-normal text-muted">{t("form.optional")}</span>
+          {t("dispute.claimsLegend")}{" "}
+          <span className="font-normal text-muted">{t("form.optional")}</span>
         </legend>
-        <p className="mb-2 text-sm text-muted">{t("dispute.claimsHint", { max: LIMITS.claimIdsMax })}</p>
+        <p className="mb-2 text-sm text-muted">
+          {t("dispute.claimsHint", { max: LIMITS.claimIdsMax })}
+        </p>
         {evidence.isPending ? <Loading /> : null}
-        {evidence.isError ? <p className="text-sm text-muted">{t("dispute.claimsUnavailable")}</p> : null}
+        {evidence.isError ? (
+          <p className="text-sm text-muted">{t("dispute.claimsUnavailable")}</p>
+        ) : null}
         <ul className="space-y-2">
           {claims.map((claim) => {
             const id = `dispute-claim-${claim.claim_id}`;
@@ -235,7 +257,9 @@ function DisputeForm({ band, assessment, initialClaim }: FormProps): ReactElemen
                   }
                 />
                 <label htmlFor={id}>
-                  <span className="font-semibold">{claimTypeLabel(meta.data, claim.claim_type)}</span>
+                  <span className="font-semibold">
+                    {claimTypeLabel(meta.data, claim.claim_type)}
+                  </span>
                   {" — "}
                   <span className="text-muted">{claim.source.domain}</span>
                   <span className="block" lang={claim.quote_lang ?? undefined} dir="auto">
@@ -247,11 +271,16 @@ function DisputeForm({ band, assessment, initialClaim }: FormProps): ReactElemen
           })}
         </ul>
         {claimsIssue !== null ? (
-          <p className="mt-1 text-sm font-semibold text-attention-ink">{issueMessage(claimsIssue)}</p>
+          <p className="mt-1 text-sm font-semibold text-attention-ink">
+            {issueMessage(claimsIssue)}
+          </p>
         ) : null}
       </fieldset>
 
-      <fieldset className="mb-5" aria-describedby={errors.claimant_role ? "dispute-role-error" : undefined}>
+      <fieldset
+        className="mb-5"
+        aria-describedby={errors.claimant_role ? "dispute-role-error" : undefined}
+      >
         <legend className="mb-1 text-sm font-semibold">{t("dispute.roleLegend")}</legend>
         <ul className="space-y-1">
           {CLAIMANT_ROLES.map((role) => (

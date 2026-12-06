@@ -19,9 +19,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use bb_core::config::Config;
-use bb_core::enums::{ClaimPolarity, ClaimType, DatePrecision, Provider, ReviewStatus, RunStatus, StageRole, Verdict};
+use bb_core::enums::{
+    ClaimPolarity, ClaimType, DatePrecision, Provider, ReviewStatus, RunStatus, StageRole, Verdict,
+};
 use bb_core::ids::{ChunkId, ClaimId, EntityId, RunId};
-use bb_core::jobs::{self, AnalysisRun, AnalysisTrigger, AssessmentScore, JobOutcome, JobPayload, MaintPayload};
+use bb_core::jobs::{
+    self, AnalysisRun, AnalysisTrigger, AssessmentScore, JobOutcome, JobPayload, MaintPayload,
+};
 use bb_core::text::{match_form, squash_whitespace};
 use bb_core::time::PartialDate;
 use bb_core::version::ModelVersions;
@@ -39,8 +43,9 @@ use crate::chain::card::load_target;
 use crate::chain::s2_spans::SpanLimits;
 use crate::chain::s4_subject::Subject;
 use crate::chain::{
-    apply_reuse, clean_field, dates, dropped, note_margin, reuse_level, s1_relevance, s2_spans, s3_claim, s4_subject,
-    s5_verify, s6_translate, ChunkState, Reuse, S1Out, S5Out, StageOutputs, Thresholds,
+    apply_reuse, clean_field, dates, dropped, note_margin, reuse_level, s1_relevance, s2_spans,
+    s3_claim, s4_subject, s5_verify, s6_translate, ChunkState, Reuse, S1Out, S5Out, StageOutputs,
+    Thresholds,
 };
 use crate::retrieve::{self, Retrieval};
 use crate::verify;
@@ -48,9 +53,9 @@ use crate::verify;
 /// Delay before a retry when the embedding or rerank server is down.
 const MODEL_SERVER_RETRY: Duration = Duration::from_secs(120);
 /// Delay before a retry when the stage models are not loaded.
-const CHAIN_RETRY: Duration = Duration::from_secs(15 * 60);
+const CHAIN_RETRY: Duration = Duration::from_mins(15);
 /// Period of the nightly quote audit.
-const QUOTE_AUDIT_EVERY: Duration = Duration::from_secs(24 * 3600);
+const QUOTE_AUDIT_EVERY: Duration = Duration::from_hours(24);
 /// Claims per page of the quote audit.
 const QUOTE_AUDIT_PAGE: i64 = 1000;
 /// Most audit-log entries one quote audit writes.
@@ -113,21 +118,40 @@ pub struct QuoteAuditReport {
 
 /// Registers the `analysis.run` and `maint.quote_audit` handlers.
 pub fn register(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
-    reg.register(jobs::kind::ANALYSIS_RUN, AnalysisRunHandler { env: env.clone() });
-    reg.register(jobs::kind::MAINT_QUOTE_AUDIT, QuoteAuditHandler { env: env.clone() });
+    reg.register(
+        jobs::kind::ANALYSIS_RUN,
+        AnalysisRunHandler { env: env.clone() },
+    );
+    reg.register(
+        jobs::kind::MAINT_QUOTE_AUDIT,
+        QuoteAuditHandler { env: env.clone() },
+    );
     Ok(())
 }
 
 /// Periodic jobs of the extraction half: the nightly quote audit.
 #[must_use]
 pub fn periodic(_cfg: &Config) -> Vec<Periodic> {
-    vec![Periodic::maint(jobs::kind::MAINT_QUOTE_AUDIT, QUOTE_AUDIT_EVERY)]
+    vec![Periodic::maint(
+        jobs::kind::MAINT_QUOTE_AUDIT,
+        QUOTE_AUDIT_EVERY,
+    )]
 }
 
 /// Runs one analysis in the calling task (for `bb-cli analyze` and the eval
 /// harness). Follow-up jobs are enqueued exactly as the handler does.
-pub async fn run_once(env: &Env, entity_id: EntityId, trigger: AnalysisTrigger) -> Result<RunSummary> {
-    execute(env, &AnalysisRun::new(entity_id, trigger), trigger.priority(), None).await
+pub async fn run_once(
+    env: &Env,
+    entity_id: EntityId,
+    trigger: AnalysisTrigger,
+) -> Result<RunSummary> {
+    execute(
+        env,
+        &AnalysisRun::new(entity_id, trigger),
+        trigger.priority(),
+        None,
+    )
+    .await
 }
 
 /// Re-slices every claim and compares it with the stored quote
@@ -154,9 +178,12 @@ pub async fn audit_quotes(env: &Env) -> Result<QuoteAuditReport> {
                 "quote audit: claim.quote is not the byte slice of its chunk");
             if report.mismatched <= QUOTE_AUDIT_MAX_ENTRIES {
                 report.examples.push(row.claim_id);
-                let entry = audit::AuditEntry::new(audit::actor::system("analysis"), "quote_audit.mismatch")
-                    .target("claim", row.claim_id)
-                    .payload(json!({ "chunk_id": row.chunk_id, "entity_id": row.subject_entity_id }));
+                let entry = audit::AuditEntry::new(
+                    audit::actor::system("analysis"),
+                    "quote_audit.mismatch",
+                )
+                .target("claim", row.claim_id)
+                .payload(json!({ "chunk_id": row.chunk_id, "entity_id": row.subject_entity_id }));
                 audit::append(&mut conn, &entry).await?;
             }
         }
@@ -164,7 +191,11 @@ pub async fn audit_quotes(env: &Env) -> Result<QuoteAuditReport> {
             break;
         }
     }
-    tracing::info!(checked = report.checked, mismatched = report.mismatched, "quote audit finished");
+    tracing::info!(
+        checked = report.checked,
+        mismatched = report.mismatched,
+        "quote audit finished"
+    );
     Ok(report)
 }
 
@@ -179,10 +210,16 @@ struct AnalysisRunHandler {
 /// Maps a run error to a job outcome (architecture.md, "Failure behaviour").
 fn outcome_for(e: &Error) -> JobOutcome {
     match e {
-        Error::Upstream { service, retryable: true, .. } if service.contains("embed") || service.contains("rerank") => {
+        Error::Upstream {
+            service,
+            retryable: true,
+            ..
+        } if service.contains("embed") || service.contains("rerank") => {
             JobOutcome::retry_after(MODEL_SERVER_RETRY, e.to_string())
         }
-        Error::Upstream { service, .. } if service == "chain" => JobOutcome::retry_after(CHAIN_RETRY, e.to_string()),
+        Error::Upstream { service, .. } if service == "chain" => {
+            JobOutcome::retry_after(CHAIN_RETRY, e.to_string())
+        }
         _ => JobOutcome::from_error(e),
     }
 }
@@ -245,8 +282,16 @@ pub struct PriorRun {
 impl PriorRun {
     fn from_run(run: &analysis::Run) -> Self {
         Self {
-            watermark: run.stats.get("watermark").and_then(Value::as_str).and_then(|s| s.parse().ok()),
-            universe: run.stats.get("retrieval").and_then(|r| r.get("universe")).and_then(Value::as_i64),
+            watermark: run
+                .stats
+                .get("watermark")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok()),
+            universe: run
+                .stats
+                .get("retrieval")
+                .and_then(|r| r.get("universe"))
+                .and_then(Value::as_i64),
             lexicon_version: run.lexicon_version,
             versions: run.model_versions.clone(),
         }
@@ -272,7 +317,10 @@ pub fn run_needed(
     versions: &ModelVersions,
     lexicon_version: i32,
 ) -> bool {
-    if matches!(trigger, AnalysisTrigger::Staff | AnalysisTrigger::VersionChange | AnalysisTrigger::NewEvidence) {
+    if matches!(
+        trigger,
+        AnalysisTrigger::Staff | AnalysisTrigger::VersionChange | AnalysisTrigger::NewEvidence
+    ) {
         return true;
     }
     let Some(prior) = prior else {
@@ -351,7 +399,12 @@ fn millis(started: Instant) -> u64 {
 
 /// Chooses the run ID, bounds the run by the wall-clock budget and marks the
 /// run row `failed` when it does not finish.
-async fn execute(env: &Env, job: &AnalysisRun, priority: i16, trace: Option<String>) -> Result<RunSummary> {
+async fn execute(
+    env: &Env,
+    job: &AnalysisRun,
+    priority: i16,
+    trace: Option<String>,
+) -> Result<RunSummary> {
     let started = Instant::now();
     let run_id = match job.run_id {
         Some(id) => {
@@ -365,9 +418,17 @@ async fn execute(env: &Env, job: &AnalysisRun, priority: i16, trace: Option<Stri
         None => RunId::new(),
     };
     let budget = Duration::from_secs(env.cfg.analysis.run_timeout_secs.max(1));
-    let result = match tokio::time::timeout(budget, execute_inner(env, job, run_id, priority, trace)).await {
+    let result = match tokio::time::timeout(
+        budget,
+        execute_inner(env, job, run_id, priority, trace),
+    )
+    .await
+    {
         Ok(r) => r,
-        Err(_) => Err(Error::upstream("analysis", format!("run exceeded its budget of {} s", budget.as_secs()))),
+        Err(_) => Err(Error::upstream(
+            "analysis",
+            format!("run exceeded its budget of {} s", budget.as_secs()),
+        )),
     };
     let trigger = job.trigger.as_str();
     match result {
@@ -381,7 +442,9 @@ async fn execute(env: &Env, job: &AnalysisRun, priority: i16, trace: Option<Stri
             // Best effort: the row may not exist yet, or the database may be
             // the thing that failed.
             if let Ok(mut conn) = bb_db::acquire(&env.pool).await {
-                if let Err(mark) = analysis::fail_run(&mut conn, run_id, &e.to_string(), env.clock.now()).await {
+                if let Err(mark) =
+                    analysis::fail_run(&mut conn, run_id, &e.to_string(), env.clock.now()).await
+                {
                     tracing::warn!(error = %mark, run_id = %run_id, "could not mark the run failed");
                 }
             }
@@ -392,7 +455,11 @@ async fn execute(env: &Env, job: &AnalysisRun, priority: i16, trace: Option<Stri
 
 /// Resolves a `REL_ENTITY` text: unique within two hops of the target first,
 /// then unique globally by exact `alias_norm`; otherwise `None`.
-async fn resolve_related(conn: &mut Conn, target: EntityId, text: &str) -> Result<Option<EntityId>> {
+async fn resolve_related(
+    conn: &mut Conn,
+    target: EntityId,
+    text: &str,
+) -> Result<Option<EntityId>> {
     let norm = squash_whitespace(&match_form(text));
     if norm.is_empty() {
         return Ok(None);
@@ -417,7 +484,13 @@ async fn resolve_related(conn: &mut Conn, target: EntityId, text: &str) -> Resul
 }
 
 #[allow(clippy::too_many_lines)]
-async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i16, trace: Option<String>) -> Result<RunSummary> {
+async fn execute_inner(
+    env: &Env,
+    job: &AnalysisRun,
+    run_id: RunId,
+    priority: i16,
+    trace: Option<String>,
+) -> Result<RunSummary> {
     let cfg = &env.cfg.analysis;
     let trigger = job.trigger;
 
@@ -443,7 +516,9 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
         let mut conn = bb_db::acquire(&env.pool).await?;
         let entity_id = entity::resolve(&mut conn, job.entity_id).await?;
         let last = analysis::last_done_run(&mut conn, entity_id).await?;
-        let probe = analysis::universe_probe(&mut conn, entity_id, cfg.retrieve.min_mention_confidence).await?;
+        let probe =
+            analysis::universe_probe(&mut conn, entity_id, cfg.retrieve.min_mention_confidence)
+                .await?;
         let lexicon_version = settings::lexicon_version(&mut conn).await?;
         (entity_id, last, probe, lexicon_version)
     };
@@ -474,10 +549,15 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             // The scheduled refresh is also the backstop for scoring.
             let mut score = AssessmentScore::new(entity_id);
             score.reason = Some(trigger.as_str().to_owned());
-            queue::enqueue(&mut tx, &score, EnqueueOpts::priority(priority).trace(trace)).await?;
+            queue::enqueue(
+                &mut tx,
+                &score,
+                EnqueueOpts::priority(priority).trace(trace),
+            )
+            .await?;
         }
         bb_db::commit(tx).await?;
-        summary.outcome = "skipped".to_owned();
+        "skipped".clone_into(&mut summary.outcome);
         return Ok(summary);
     }
 
@@ -508,8 +588,13 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
 
     // --- Retrieval -----------------------------------------------------------
     let t_retrieve = Instant::now();
-    let Retrieval { candidates: fused, kept, stats: mut rstats, ambiguous_terms, .. } =
-        retrieve::retrieve(env, &target.entity).await?;
+    let Retrieval {
+        candidates: fused,
+        kept,
+        stats: mut rstats,
+        ambiguous_terms,
+        ..
+    } = retrieve::retrieve(env, &target.entity).await?;
     let retrieve_ms = millis(t_retrieve);
 
     // --- Per-chunk state: cache, mentions, stored S1 -------------------------
@@ -520,7 +605,8 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
         analysis::set_run_status(&mut conn, run_id, RunStatus::Extracting).await?;
         let mentions = analysis::mentions_in_chunks(&mut conn, &kept_ids).await?;
         let cached = analysis::cached_stage_outputs(&mut conn, entity_id, &kept_ids).await?;
-        let stored_s1 = analysis::relevance_for(&mut conn, entity_id, &s1_version, &kept_ids).await?;
+        let stored_s1 =
+            analysis::relevance_for(&mut conn, entity_id, &s1_version, &kept_ids).await?;
         (mentions, cached, stored_s1)
     };
     let mut mentions_by_chunk: HashMap<ChunkId, Vec<MentionSpan>> = HashMap::new();
@@ -533,7 +619,10 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             cached_by_chunk.insert(c.chunk_id, out);
         }
     }
-    let stored_s1: HashMap<ChunkId, f32> = stored_s1.into_iter().map(|r| (r.chunk_id, r.p_relevant)).collect();
+    let stored_s1: HashMap<ChunkId, f32> = stored_s1
+        .into_iter()
+        .map(|r| (r.chunk_id, r.p_relevant))
+        .collect();
     let prior_watermark = last.as_ref().and_then(|r| r.chunk_watermark);
 
     let mut states: Vec<ChunkState> = Vec::with_capacity(kept.len());
@@ -551,7 +640,16 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             metrics::counter!("bb_analysis_injection_suspect_total").increment(1);
         }
         let is_new = prior_watermark.is_none_or(|w| doc.created_at > w);
-        states.push(ChunkState { doc, out, reuse, gated_in: false, s1_fresh: false, provider, injection_suspect, is_new });
+        states.push(ChunkState {
+            doc,
+            out,
+            reuse,
+            gated_in: false,
+            s1_fresh: false,
+            provider,
+            injection_suspect,
+            is_new,
+        });
     }
     let empty_mentions: Vec<MentionSpan> = Vec::new();
     let mut counters = Counters::default();
@@ -559,22 +657,35 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
     // --- S1: relevance gate --------------------------------------------------
     let mut to_score: Vec<usize> = Vec::new();
     for (i, st) in states.iter_mut().enumerate() {
-        let from_cache = st.out.s1.as_ref().filter(|x| x.version == s1_version).map(|x| x.p);
-        match from_cache.or_else(|| stored_s1.get(&st.doc.chunk_id).copied()) {
-            Some(p) => st.out.s1 = Some(S1Out { p, version: s1_version.clone() }),
-            None => {
-                st.out.s1 = None;
-                to_score.push(i);
-            }
+        let from_cache = st
+            .out
+            .s1
+            .as_ref()
+            .filter(|x| x.version == s1_version)
+            .map(|x| x.p);
+        if let Some(p) = from_cache.or_else(|| stored_s1.get(&st.doc.chunk_id).copied()) {
+            st.out.s1 = Some(S1Out {
+                p,
+                version: s1_version.clone(),
+            });
+        } else {
+            st.out.s1 = None;
+            to_score.push(i);
         }
     }
     if !to_score.is_empty() {
         let t = Instant::now();
-        let texts: Vec<&str> = to_score.iter().map(|i| states[*i].doc.text.as_str()).collect();
+        let texts: Vec<&str> = to_score
+            .iter()
+            .map(|i| states[*i].doc.text.as_str())
+            .collect();
         let ps = s1_relevance::score(s1, &target.card, &texts).await?;
         record_batch("s1", provider, t);
         for (i, p) in to_score.iter().zip(ps) {
-            states[*i].out.s1 = Some(S1Out { p, version: s1_version.clone() });
+            states[*i].out.s1 = Some(S1Out {
+                p,
+                version: s1_version.clone(),
+            });
             states[*i].s1_fresh = true;
         }
     }
@@ -598,7 +709,9 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             max_chars: cfg.chain.max_span_chars,
             max_spans: cfg.chain.max_spans,
         };
-        let todo: Vec<usize> = (0..states.len()).filter(|i| states[*i].gated_in && !states[*i].out.s2_done).collect();
+        let todo: Vec<usize> = (0..states.len())
+            .filter(|i| states[*i].gated_in && !states[*i].out.s2_done)
+            .collect();
         if !todo.is_empty() {
             let t = Instant::now();
             let texts: Vec<String> = todo.iter().map(|i| states[*i].doc.text.clone()).collect();
@@ -618,7 +731,14 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
         let mut todo: Vec<(usize, usize)> = Vec::new();
         for (ci, st) in states.iter().enumerate() {
             if st.gated_in {
-                todo.extend(st.out.spans.iter().enumerate().filter(|(_, s)| s.live() && s.s3.is_none()).map(|(si, _)| (ci, si)));
+                todo.extend(
+                    st.out
+                        .spans
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| s.live() && s.s3.is_none())
+                        .map(|(si, _)| (ci, si)),
+                );
             }
         }
         if !todo.is_empty() {
@@ -651,7 +771,14 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
         let mut todo: Vec<(usize, usize)> = Vec::new();
         for (ci, st) in states.iter().enumerate() {
             if st.gated_in {
-                todo.extend(st.out.spans.iter().enumerate().filter(|(_, s)| s.live() && s.s4.is_none()).map(|(si, _)| (ci, si)));
+                todo.extend(
+                    st.out
+                        .spans
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| s.live() && s.s4.is_none())
+                        .map(|(si, _)| (ci, si)),
+                );
             }
         }
         if !todo.is_empty() {
@@ -661,15 +788,29 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             for (ci, si) in &todo {
                 let st = &states[*ci];
                 let span = &st.out.spans[*si];
-                let chunk_mentions = mentions_by_chunk.get(&st.doc.chunk_id).unwrap_or(&empty_mentions);
-                marks.push(s4_subject::markers(&target, &st.doc, chunk_mentions, span.start, span.end));
-                pairs.push(s4_subject::s4_input(&target.card, &st.doc, span.start, span.end));
+                let chunk_mentions = mentions_by_chunk
+                    .get(&st.doc.chunk_id)
+                    .unwrap_or(&empty_mentions);
+                marks.push(s4_subject::markers(
+                    &target,
+                    &st.doc,
+                    chunk_mentions,
+                    span.start,
+                    span.end,
+                ));
+                pairs.push(s4_subject::s4_input(
+                    &target.card,
+                    &st.doc,
+                    span.start,
+                    span.end,
+                ));
             }
             let probs = s4_subject::classify(s4, &pairs).await?;
             record_batch("s4", provider, t);
             for (((ci, si), p), m) in todo.iter().zip(&probs).zip(&marks) {
                 let alias_in_sentence = m.target_alias == s4_subject::AliasWhere::Sentence;
-                let (out, subject, margin) = s4_subject::interpret(s4.info(), p, th.theta_subject, alias_in_sentence);
+                let (out, subject, margin) =
+                    s4_subject::interpret(s4.info(), p, th.theta_subject, alias_in_sentence);
                 let st = &mut states[*ci];
                 note_margin(&mut st.out.min_margin, margin);
                 let span = &mut st.out.spans[*si];
@@ -699,7 +840,13 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                 if !span.live() || span.s4.is_none() {
                     continue;
                 }
-                if let Err(v) = verify::gate1(text, span.start, span.end, cfg.chain.min_span_chars, cfg.chain.max_span_chars) {
+                if let Err(v) = verify::gate1(
+                    text,
+                    span.start,
+                    span.end,
+                    cfg.chain.min_span_chars,
+                    cfg.chain.max_span_chars,
+                ) {
                     if v.is_invariant_failure() {
                         counters.quote_invariant_failed += 1;
                         metrics::counter!("bb_analysis_quote_invariant_failed_total").increment(1);
@@ -711,7 +858,8 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                     }
                     continue;
                 }
-                let Some((claim_type, polarity)) = span.s3.as_ref().and_then(s3_claim::from_stored) else {
+                let Some((claim_type, polarity)) = span.s3.as_ref().and_then(s3_claim::from_stored)
+                else {
                     span.dropped = Some(dropped::TYPE_NONE.to_owned());
                     continue;
                 };
@@ -727,7 +875,14 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                 .iter()
                 .map(|(ci, si, claim_type, polarity)| {
                     let span = &states[*ci].out.spans[*si];
-                    s5_verify::s5_input(&states[*ci].doc, span.start, span.end, *claim_type, *polarity, &target.card.name)
+                    s5_verify::s5_input(
+                        &states[*ci].doc,
+                        span.start,
+                        span.end,
+                        *claim_type,
+                        *polarity,
+                        &target.card.name,
+                    )
                 })
                 .collect();
             let probs = s5_verify::classify(s5, &pairs).await?;
@@ -735,7 +890,12 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             for ((ci, si, claim_type, polarity), p) in todo.iter().zip(&probs) {
                 let (entail, neutral, contra) = s5_verify::probabilities(s5.info(), p);
                 let st = &mut states[*ci];
-                let subject = st.out.spans[*si].s4.as_ref().map_or(Subject::CannotTell, |o| s4_subject::decide(o, th.theta_subject));
+                let subject = st.out.spans[*si]
+                    .s4
+                    .as_ref()
+                    .map_or(Subject::CannotTell, |o| {
+                        s4_subject::decide(o, th.theta_subject)
+                    });
                 let (v, margin) = s5_verify::verdict(subject, entail, contra, &th);
                 note_margin(&mut st.out.min_margin, margin);
                 st.out.spans[*si].s5 = Some(S5Out {
@@ -765,7 +925,10 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                 let Some((claim_type, polarity)) = s3_claim::from_stored(s3o) else {
                     continue;
                 };
-                let (Some(quote), Ok(verdict)) = (text.get(span.start..span.end), s5o.verdict.parse::<Verdict>()) else {
+                let (Some(quote), Ok(verdict)) = (
+                    text.get(span.start..span.end),
+                    s5o.verdict.parse::<Verdict>(),
+                ) else {
                     continue;
                 };
                 let field = |aux: &Option<crate::chain::AuxSpan>| {
@@ -785,7 +948,11 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                     verdict,
                     verify_scores: s5_verify::verify_scores(s5o, s4o),
                     extract_confidence: s3o.p_type.clamp(0.0, 1.0),
-                    event: span.date.as_ref().and_then(|a| text.get(a.start..a.end)).and_then(dates::parse_date),
+                    event: span
+                        .date
+                        .as_ref()
+                        .and_then(|a| text.get(a.start..a.end))
+                        .and_then(dates::parse_date),
                     attributed_to: field(&span.speaker),
                     related_text: field(&span.rel_entity),
                     related_entity_id: None,
@@ -806,13 +973,12 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
             let Some(text) = c.related_text.clone() else {
                 continue;
             };
-            let id = match resolved.get(&text) {
-                Some(id) => *id,
-                None => {
-                    let id = resolve_related(&mut conn, entity_id, &text).await?;
-                    resolved.insert(text.clone(), id);
-                    id
-                }
+            let id = if let Some(id) = resolved.get(&text) {
+                *id
+            } else {
+                let id = resolve_related(&mut conn, entity_id, &text).await?;
+                resolved.insert(text.clone(), id);
+                id
             };
             c.related_entity_id = id;
             if id.is_none() {
@@ -880,11 +1046,23 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
     for e in claim::find_by_dedup_keys(&mut tx, &keys).await? {
         existing_by_key.insert(e.dedup_key.clone(), e);
     }
-    let chunk_ids: Vec<Uuid> = cands.iter().map(|c| states[c.ci].doc.chunk_id.0).collect::<BTreeSet<_>>().into_iter().collect();
-    let mut spans_by_chunk_type: HashMap<(ChunkId, ClaimType), Vec<(usize, usize)>> = HashMap::new();
+    let chunk_ids: Vec<Uuid> = cands
+        .iter()
+        .map(|c| states[c.ci].doc.chunk_id.0)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut spans_by_chunk_type: HashMap<(ChunkId, ClaimType), Vec<(usize, usize)>> =
+        HashMap::new();
     for e in claim::for_subject_chunks(&mut tx, survivor, &chunk_ids).await? {
-        let span = (usize::try_from(e.quote_start).unwrap_or(0), usize::try_from(e.quote_end).unwrap_or(0));
-        spans_by_chunk_type.entry((e.chunk_id, e.claim_type)).or_default().push(span);
+        let span = (
+            usize::try_from(e.quote_start).unwrap_or(0),
+            usize::try_from(e.quote_end).unwrap_or(0),
+        );
+        spans_by_chunk_type
+            .entry((e.chunk_id, e.claim_type))
+            .or_default()
+            .push(span);
     }
     let stamps = {
         let mut m = serde_json::Map::new();
@@ -911,12 +1089,23 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                     counters.deduplicated += 1;
                     drop_reason = Some(dropped::DUPLICATE);
                 }
-            } else if claim::update_verification(&mut tx, e.id, c.verdict, &c.verify_scores, &stamps, now).await? {
+            } else if claim::update_verification(
+                &mut tx,
+                e.id,
+                c.verdict,
+                &c.verify_scores,
+                &stamps,
+                now,
+            )
+            .await?
+            {
                 counters.updated += 1;
             }
         } else if verify::contained_by_existing(
             (c.start, c.end),
-            spans_by_chunk_type.get(&(chunk_id, c.claim_type)).map_or(&[][..], Vec::as_slice),
+            spans_by_chunk_type
+                .get(&(chunk_id, c.claim_type))
+                .map_or(&[][..], Vec::as_slice),
         ) {
             counters.deduplicated += 1;
             drop_reason = Some(dropped::CONTAINED);
@@ -960,7 +1149,10 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
                         Verdict::Unclear => counters.unclear += 1,
                     }
                     pinned.insert(doc_id.0);
-                    spans_by_chunk_type.entry((chunk_id, c.claim_type)).or_default().push((c.start, c.end));
+                    spans_by_chunk_type
+                        .entry((chunk_id, c.claim_type))
+                        .or_default()
+                        .push((c.start, c.end));
                 }
                 InsertOutcome::Duplicate => {
                     counters.deduplicated += 1;
@@ -989,13 +1181,21 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
         .iter()
         .filter(|s| s.s1_fresh)
         .filter_map(|s| {
-            s.out.s1.as_ref().map(|x| Relevance { chunk_id: s.doc.chunk_id, p_relevant: x.p, provider: provider.unwrap_or(Provider::Cpu) })
+            s.out.s1.as_ref().map(|x| Relevance {
+                chunk_id: s.doc.chunk_id,
+                p_relevant: x.p,
+                provider: provider.unwrap_or(Provider::Cpu),
+            })
         })
         .collect();
     analysis::upsert_relevance(&mut tx, survivor, &s1_version, &fresh_s1, now).await?;
 
     // run_chunk: one row per fused candidate.
-    let state_by_chunk: HashMap<ChunkId, usize> = states.iter().enumerate().map(|(i, s)| (s.doc.chunk_id, i)).collect();
+    let state_by_chunk: HashMap<ChunkId, usize> = states
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.doc.chunk_id, i))
+        .collect();
     let mut rows: Vec<NewRunChunk> = Vec::with_capacity(fused.len());
     for f in &fused {
         let mut row = NewRunChunk {
@@ -1012,7 +1212,7 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
         if let Some(i) = state_by_chunk.get(&f.chunk.chunk_id) {
             let st = &mut states[*i];
             st.out.versions = versions.0.clone();
-            st.out.card_hash = card_hash.clone();
+            st.out.card_hash.clone_from(&card_hash);
             row.extracted = st.gated_in;
             row.gated_out = !st.gated_in;
             row.stage_outputs = Some(serde_json::to_value(&st.out)?);
@@ -1024,11 +1224,14 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
     analysis::insert_run_chunks(&mut tx, run_id, &rows).await?;
 
     // Watermark re-check: chunks that arrived during the run get their own run.
-    let probe_now = analysis::universe_probe(&mut tx, survivor, cfg.retrieve.min_mention_confidence).await?;
-    let moved = probe_now.newest_chunk_id != probe.newest_chunk_id || probe_now.count != probe.count;
+    let probe_now =
+        analysis::universe_probe(&mut tx, survivor, cfg.retrieve.min_mention_confidence).await?;
+    let moved =
+        probe_now.newest_chunk_id != probe.newest_chunk_id || probe_now.count != probe.count;
     if moved {
         let again = AnalysisRun::new(survivor, AnalysisTrigger::NewEvidence);
-        let opts = EnqueueOpts::priority(AnalysisTrigger::NewEvidence.priority()).trace(trace.clone());
+        let opts =
+            EnqueueOpts::priority(AnalysisTrigger::NewEvidence.priority()).trace(trace.clone());
         if queue::enqueue(&mut tx, &again, opts).await?.is_none() {
             // The typed enqueue is dropped while this very job is running
             // under the same dedup key; a second key carries the re-run.
@@ -1064,17 +1267,37 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
     analysis::finish_run(
         &mut tx,
         run_id,
-        &analysis::FinishRun { entity_id: survivor, stats, chunk_watermark: probe.newest_created_at, finished_at: now },
+        &analysis::FinishRun {
+            entity_id: survivor,
+            stats,
+            chunk_watermark: probe.newest_created_at,
+            finished_at: now,
+        },
     )
     .await?;
     entity::touch_analysed(&mut tx, survivor, now).await?;
 
-    let score = AssessmentScore { v: 1, entity_id: survivor, run_id: Some(run_id), reason: Some(trigger.as_str().to_owned()) };
-    queue::enqueue(&mut tx, &score, EnqueueOpts::priority(priority).trace(trace.clone())).await?;
+    let score = AssessmentScore {
+        v: 1,
+        entity_id: survivor,
+        run_id: Some(run_id),
+        reason: Some(trigger.as_str().to_owned()),
+    };
+    queue::enqueue(
+        &mut tx,
+        &score,
+        EnqueueOpts::priority(priority).trace(trace.clone()),
+    )
+    .await?;
     for other in &cross_refs {
         if *other != survivor {
             let job = AnalysisRun::new(*other, AnalysisTrigger::CrossReference);
-            queue::enqueue(&mut tx, &job, EnqueueOpts::priority(jobs::priority::CROSS_REFERENCE).trace(trace.clone())).await?;
+            queue::enqueue(
+                &mut tx,
+                &job,
+                EnqueueOpts::priority(jobs::priority::CROSS_REFERENCE).trace(trace.clone()),
+            )
+            .await?;
         }
     }
     bb_db::commit(tx).await?;
@@ -1082,8 +1305,10 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
     // --- Metrics and summary -------------------------------------------------
     #[allow(clippy::cast_precision_loss)]
     {
-        metrics::histogram!("bb_analysis_candidates", "stage" => "gated_in").record(rstats.gated_in as f64);
-        metrics::histogram!("bb_analysis_candidates", "stage" => "new_chunks").record(rstats.new_chunks as f64);
+        metrics::histogram!("bb_analysis_candidates", "stage" => "gated_in")
+            .record(rstats.gated_in as f64);
+        metrics::histogram!("bb_analysis_candidates", "stage" => "new_chunks")
+            .record(rstats.new_chunks as f64);
     }
     for (stage, n) in [
         ("spans", counters.spans),
@@ -1115,7 +1340,7 @@ async fn execute_inner(env: &Env, job: &AnalysisRun, run_id: RunId, priority: i1
     summary.short_circuit = rstats.short_circuit;
     summary.universe = rstats.universe;
     if rstats.short_circuit {
-        summary.outcome = "short_circuit".to_owned();
+        "short_circuit".clone_into(&mut summary.outcome);
     }
     Ok(summary)
 }
@@ -1140,36 +1365,125 @@ mod tests {
     fn run_needed_rules() {
         let old = ChunkId::new();
         let v = versions("s3@a", "s6@a", "hyp.in1");
-        let prior = PriorRun { watermark: Some(old), universe: Some(10), lexicon_version: Some(3), versions: v.clone() };
-        let same = UniverseProbe { count: 10, newest_chunk_id: Some(old), newest_created_at: None };
+        let prior = PriorRun {
+            watermark: Some(old),
+            universe: Some(10),
+            lexicon_version: Some(3),
+            versions: v.clone(),
+        };
+        let same = UniverseProbe {
+            count: 10,
+            newest_chunk_id: Some(old),
+            newest_created_at: None,
+        };
 
         // Nothing changed: a scheduled run has nothing to do.
-        assert!(!run_needed(AnalysisTrigger::Schedule, Some(&prior), &same, &v, 3));
-        assert!(!run_needed(AnalysisTrigger::PublicRequest, Some(&prior), &same, &v, 3));
+        assert!(!run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &same,
+            &v,
+            3
+        ));
+        assert!(!run_needed(
+            AnalysisTrigger::PublicRequest,
+            Some(&prior),
+            &same,
+            &v,
+            3
+        ));
         // Staff, version-change and new-evidence runs always run.
-        assert!(run_needed(AnalysisTrigger::Staff, Some(&prior), &same, &v, 3));
-        assert!(run_needed(AnalysisTrigger::VersionChange, Some(&prior), &same, &v, 3));
-        assert!(run_needed(AnalysisTrigger::NewEvidence, Some(&prior), &same, &v, 3));
+        assert!(run_needed(
+            AnalysisTrigger::Staff,
+            Some(&prior),
+            &same,
+            &v,
+            3
+        ));
+        assert!(run_needed(
+            AnalysisTrigger::VersionChange,
+            Some(&prior),
+            &same,
+            &v,
+            3
+        ));
+        assert!(run_needed(
+            AnalysisTrigger::NewEvidence,
+            Some(&prior),
+            &same,
+            &v,
+            3
+        ));
         // The first run always runs.
         assert!(run_needed(AnalysisTrigger::Schedule, None, &same, &v, 3));
         // A newer chunk, a changed universe size, lexicon or stage version.
-        let newer = UniverseProbe { count: 10, newest_chunk_id: Some(ChunkId::new()), newest_created_at: None };
-        assert!(run_needed(AnalysisTrigger::Schedule, Some(&prior), &newer, &v, 3));
-        let smaller = UniverseProbe { count: 9, newest_chunk_id: Some(old), newest_created_at: None };
-        assert!(run_needed(AnalysisTrigger::Schedule, Some(&prior), &smaller, &v, 3));
-        assert!(run_needed(AnalysisTrigger::Schedule, Some(&prior), &same, &v, 4));
-        assert!(run_needed(AnalysisTrigger::Schedule, Some(&prior), &same, &versions("s3@b", "s6@a", "hyp.in1"), 3));
-        assert!(run_needed(AnalysisTrigger::Schedule, Some(&prior), &same, &versions("s3@a", "s6@a", "hyp.in2"), 3));
+        let newer = UniverseProbe {
+            count: 10,
+            newest_chunk_id: Some(ChunkId::new()),
+            newest_created_at: None,
+        };
+        assert!(run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &newer,
+            &v,
+            3
+        ));
+        let smaller = UniverseProbe {
+            count: 9,
+            newest_chunk_id: Some(old),
+            newest_created_at: None,
+        };
+        assert!(run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &smaller,
+            &v,
+            3
+        ));
+        assert!(run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &same,
+            &v,
+            4
+        ));
+        assert!(run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &same,
+            &versions("s3@b", "s6@a", "hyp.in1"),
+            3
+        ));
+        assert!(run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &same,
+            &versions("s3@a", "s6@a", "hyp.in2"),
+            3
+        ));
         // A new S6 alone changes no claim.
-        assert!(!run_needed(AnalysisTrigger::Schedule, Some(&prior), &same, &versions("s3@a", "s6@b", "hyp.in1"), 3));
+        assert!(!run_needed(
+            AnalysisTrigger::Schedule,
+            Some(&prior),
+            &same,
+            &versions("s3@a", "s6@b", "hyp.in1"),
+            3
+        ));
     }
 
     #[test]
     fn dedup_stamp_rule() {
         let current = versions("s3@a", "s6@a", "hyp.in1");
         assert!(verified_with_current(&current, &current));
-        assert!(verified_with_current(&versions("s3@old", "s6@old", "hyp.in1"), &current));
-        assert!(!verified_with_current(&versions("s3@a", "s6@a", "hyp.in0"), &current));
+        assert!(verified_with_current(
+            &versions("s3@old", "s6@old", "hyp.in1"),
+            &current
+        ));
+        assert!(!verified_with_current(
+            &versions("s3@a", "s6@a", "hyp.in0"),
+            &current
+        ));
         let mut older_s5 = current.clone();
         older_s5.set(StageRole::S5, "s5@old");
         assert!(!verified_with_current(&older_s5, &current));
@@ -1185,7 +1499,10 @@ mod tests {
             outcome_for(&Error::upstream("chain", "not loaded")),
             JobOutcome::Retry { after: Some(d), .. } if d == CHAIN_RETRY
         ));
-        assert!(matches!(outcome_for(&Error::invalid("bad")), JobOutcome::Dead { .. }));
+        assert!(matches!(
+            outcome_for(&Error::invalid("bad")),
+            JobOutcome::Dead { .. }
+        ));
     }
 
     #[test]

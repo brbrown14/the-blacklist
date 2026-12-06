@@ -99,23 +99,32 @@ pub async fn doc_info(conn: &mut Conn, doc_id: DocId) -> Result<Option<DocInfo>>
 /// Locks the document row and returns its `chunk_version` (the first
 /// statement of the `doc.chunk` transaction). Outer `None` = no such document.
 pub async fn lock_doc_for_chunking(conn: &mut Conn, doc_id: DocId) -> Result<Option<Option<i16>>> {
-    sqlx::query_scalar::<_, Option<i16>>("SELECT chunk_version FROM source_doc WHERE id = $1 FOR UPDATE")
-        .bind(doc_id.0)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_scalar::<_, Option<i16>>(
+        "SELECT chunk_version FROM source_doc WHERE id = $1 FOR UPDATE",
+    )
+    .bind(doc_id.0)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// Marks a document as chunked by `version` and fills its language when
 /// `doc.parse` left it NULL.
-pub async fn mark_doc_chunked(conn: &mut Conn, doc_id: DocId, version: i16, language: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE source_doc SET chunk_version = $2, language = COALESCE(language, $3) WHERE id = $1")
-        .bind(doc_id.0)
-        .bind(version)
-        .bind(language)
-        .execute(conn)
-        .await
-        .db()?;
+pub async fn mark_doc_chunked(
+    conn: &mut Conn,
+    doc_id: DocId,
+    version: i16,
+    language: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE source_doc SET chunk_version = $2, language = COALESCE(language, $3) WHERE id = $1",
+    )
+    .bind(doc_id.0)
+    .bind(version)
+    .bind(language)
+    .execute(conn)
+    .await
+    .db()?;
     Ok(())
 }
 
@@ -135,7 +144,11 @@ pub async fn doc_about(conn: &mut Conn, doc_id: DocId) -> Result<Vec<EntityId>> 
 
 /// Adds `doc_entity (relation = 'mentions')` rows; an existing row (`about`
 /// or `mentions`) is left as it is.
-pub async fn add_doc_mentions(conn: &mut Conn, doc_id: DocId, entity_ids: &[EntityId]) -> Result<u64> {
+pub async fn add_doc_mentions(
+    conn: &mut Conn,
+    doc_id: DocId,
+    entity_ids: &[EntityId],
+) -> Result<u64> {
     if entity_ids.is_empty() {
         return Ok(0);
     }
@@ -155,7 +168,11 @@ pub async fn add_doc_mentions(conn: &mut Conn, doc_id: DocId, entity_ids: &[Enti
 }
 
 /// Chunked documents after `after` in ID order (the `retag --all` walk).
-pub async fn chunked_docs_after(conn: &mut Conn, after: Option<DocId>, limit: i64) -> Result<Vec<DocId>> {
+pub async fn chunked_docs_after(
+    conn: &mut Conn,
+    after: Option<DocId>,
+    limit: i64,
+) -> Result<Vec<DocId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM source_doc
          WHERE chunk_version IS NOT NULL AND ($1::uuid IS NULL OR id > $1)
@@ -171,7 +188,12 @@ pub async fn chunked_docs_after(conn: &mut Conn, after: Option<DocId>, limit: i6
 
 /// Unpinned latest documents chunked by exactly `version`, in ID order
 /// (`bb-cli pipeline rechunk --from-version N`).
-pub async fn docs_for_rechunk(conn: &mut Conn, version: i16, after: Option<DocId>, limit: i64) -> Result<Vec<DocId>> {
+pub async fn docs_for_rechunk(
+    conn: &mut Conn,
+    version: i16,
+    after: Option<DocId>,
+    limit: i64,
+) -> Result<Vec<DocId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM source_doc
          WHERE chunk_version = $1 AND NOT pinned AND is_latest AND ($2::uuid IS NULL OR id > $2)
@@ -203,11 +225,12 @@ pub async fn parsed_unchunked_docs(conn: &mut Conn, limit: i64) -> Result<Vec<Do
 /// its `chunk_version`. Returns the number of chunks deleted, or `None` when
 /// the document is pinned or missing and was left alone.
 pub async fn reset_doc_chunks(conn: &mut Conn, doc_id: DocId) -> Result<Option<u64>> {
-    let unpinned: Option<bool> = sqlx::query_scalar("SELECT NOT pinned FROM source_doc WHERE id = $1 FOR UPDATE")
-        .bind(doc_id.0)
-        .fetch_optional(&mut *conn)
-        .await
-        .db()?;
+    let unpinned: Option<bool> =
+        sqlx::query_scalar("SELECT NOT pinned FROM source_doc WHERE id = $1 FOR UPDATE")
+            .bind(doc_id.0)
+            .fetch_optional(&mut *conn)
+            .await
+            .db()?;
     if unpinned != Some(true) {
         return Ok(None);
     }
@@ -237,7 +260,7 @@ pub async fn reset_doc_chunks(conn: &mut Conn, doc_id: DocId) -> Result<Option<u
 /// A chunk to insert.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewChunk {
-    /// ID chosen by the caller (UUIDv7).
+    /// ID chosen by the caller (`UUIDv7`).
     pub id: ChunkId,
     /// Position in the document, from 0.
     pub seq: i32,
@@ -257,13 +280,20 @@ pub struct NewChunk {
 
 /// Inserts the chunks of one document (`ON CONFLICT (doc_id, seq) DO
 /// NOTHING`) and returns the IDs that were actually inserted.
-pub async fn insert_chunks(conn: &mut Conn, doc_id: DocId, chunks: &[NewChunk]) -> Result<Vec<ChunkId>> {
+pub async fn insert_chunks(
+    conn: &mut Conn,
+    doc_id: DocId,
+    chunks: &[NewChunk],
+) -> Result<Vec<ChunkId>> {
     if chunks.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<Uuid> = chunks.iter().map(|c| c.id.0).collect();
     let seqs: Vec<i32> = chunks.iter().map(|c| c.seq).collect();
-    let headings: Vec<String> = chunks.iter().map(|c| c.heading_path.clone().unwrap_or_default()).collect();
+    let headings: Vec<String> = chunks
+        .iter()
+        .map(|c| c.heading_path.clone().unwrap_or_default())
+        .collect();
     let texts: Vec<String> = chunks.iter().map(|c| c.text.clone()).collect();
     let langs: Vec<String> = chunks.iter().map(|c| c.lang.clone()).collect();
     let tokens: Vec<i16> = chunks.iter().map(|c| c.token_count).collect();
@@ -317,10 +347,12 @@ pub async fn chunks_of_doc(conn: &mut Conn, doc_id: DocId) -> Result<Vec<DocChun
 /// Planner estimate of the number of chunks (cheap; exact counts on a
 /// multi-million-row table are not). 0 before the first `ANALYZE`.
 pub async fn chunk_count_estimate(conn: &mut Conn) -> Result<i64> {
-    let n: Option<i64> = sqlx::query_scalar("SELECT reltuples::bigint FROM pg_class WHERE oid = 'public.chunk'::regclass")
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let n: Option<i64> = sqlx::query_scalar(
+        "SELECT reltuples::bigint FROM pg_class WHERE oid = 'public.chunk'::regclass",
+    )
+    .fetch_optional(conn)
+    .await
+    .db()?;
     Ok(n.unwrap_or(0).max(0))
 }
 
@@ -348,7 +380,11 @@ pub async fn set_lexicon_hits(conn: &mut Conn, values: &[(ChunkId, i16)]) -> Res
 
 /// Chunks whose text contains `phrase` as a phrase under the `simple` +
 /// `unaccent` configuration (the `tsv` index), with their documents.
-pub async fn chunks_matching_phrase(conn: &mut Conn, phrase: &str, limit: i64) -> Result<Vec<(ChunkId, DocId)>> {
+pub async fn chunks_matching_phrase(
+    conn: &mut Conn,
+    phrase: &str,
+    limit: i64,
+) -> Result<Vec<(ChunkId, DocId)>> {
     let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, doc_id FROM chunk
          WHERE tsv @@ phraseto_tsquery('simple', unaccent_immutable($1))
@@ -359,7 +395,10 @@ pub async fn chunks_matching_phrase(conn: &mut Conn, phrase: &str, limit: i64) -
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|(c, d)| (ChunkId(c), DocId(d))).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(c, d)| (ChunkId(c), DocId(d)))
+        .collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -393,7 +432,10 @@ pub async fn insert_mentions(conn: &mut Conn, mentions: &[NewMention]) -> Result
     }
     let chunk_ids: Vec<Uuid> = mentions.iter().map(|m| m.chunk_id.0).collect();
     let entity_ids: Vec<Uuid> = mentions.iter().map(|m| m.entity_id.0).collect();
-    let alias_ids: Vec<Uuid> = mentions.iter().map(|m| m.alias_id.unwrap_or(Uuid::nil())).collect();
+    let alias_ids: Vec<Uuid> = mentions
+        .iter()
+        .map(|m| m.alias_id.unwrap_or(Uuid::nil()))
+        .collect();
     let starts: Vec<i32> = mentions.iter().map(|m| m.start_byte).collect();
     let ends: Vec<i32> = mentions.iter().map(|m| m.end_byte).collect();
     let confs: Vec<f32> = mentions.iter().map(|m| m.confidence).collect();
@@ -454,7 +496,11 @@ pub async fn mentions_of_doc(conn: &mut Conn, doc_id: DocId) -> Result<Vec<Menti
 
 /// Entities of a document with at least one mention at or above
 /// `min_confidence`.
-pub async fn mentioned_entities_of_doc(conn: &mut Conn, doc_id: DocId, min_confidence: f32) -> Result<Vec<EntityId>> {
+pub async fn mentioned_entities_of_doc(
+    conn: &mut Conn,
+    doc_id: DocId,
+    min_confidence: f32,
+) -> Result<Vec<EntityId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT m.entity_id FROM chunk_mention m JOIN chunk c ON c.id = m.chunk_id
          WHERE c.doc_id = $1 AND m.confidence >= $2",
@@ -497,7 +543,10 @@ pub async fn existing_alias_ids(conn: &mut Conn, ids: &[Uuid]) -> Result<Vec<Uui
 
 /// Looks up `(source, external_id)` pairs; returns `(source, external_id,
 /// survivor entity)` for those that are known.
-pub async fn lookup_external_ids(conn: &mut Conn, keys: &[(String, String)]) -> Result<Vec<(String, String, Uuid)>> {
+pub async fn lookup_external_ids(
+    conn: &mut Conn,
+    keys: &[(String, String)],
+) -> Result<Vec<(String, String, Uuid)>> {
     if keys.is_empty() {
         return Ok(Vec::new());
     }
@@ -535,7 +584,11 @@ pub async fn lookup_external_urls(conn: &mut Conn, urls: &[String]) -> Result<Ve
 
 /// Pairs `(candidate, anchor)` joined by an edge in either direction, for
 /// candidates in `candidates` and anchors in `anchors` (context rule R3).
-pub async fn neighbour_pairs(conn: &mut Conn, candidates: &[Uuid], anchors: &[Uuid]) -> Result<Vec<(Uuid, Uuid)>> {
+pub async fn neighbour_pairs(
+    conn: &mut Conn,
+    candidates: &[Uuid],
+    anchors: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid)>> {
     if candidates.is_empty() || anchors.is_empty() {
         return Ok(Vec::new());
     }
@@ -554,7 +607,11 @@ pub async fn neighbour_pairs(conn: &mut Conn, candidates: &[Uuid], anchors: &[Uu
 /// `(band, release title in match form)` for the `released` / `appears_on`
 /// edges of the given entities (context rule R3: release titles count as
 /// neighbours when matched exactly in the text).
-pub async fn release_titles(conn: &mut Conn, candidates: &[Uuid], limit: i64) -> Result<Vec<(Uuid, String)>> {
+pub async fn release_titles(
+    conn: &mut Conn,
+    candidates: &[Uuid],
+    limit: i64,
+) -> Result<Vec<(Uuid, String)>> {
     if candidates.is_empty() {
         return Ok(Vec::new());
     }
@@ -651,7 +708,10 @@ pub async fn gazetteer_page(conn: &mut Conn, after: Uuid, limit: i64) -> Result<
 }
 
 /// Aliases of the given (active, non-release) entities.
-pub async fn aliases_of_entities(conn: &mut Conn, entity_ids: &[Uuid]) -> Result<Vec<GazetteerRow>> {
+pub async fn aliases_of_entities(
+    conn: &mut Conn,
+    entity_ids: &[Uuid],
+) -> Result<Vec<GazetteerRow>> {
     if entity_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -667,7 +727,7 @@ pub async fn aliases_of_entities(conn: &mut Conn, entity_ids: &[Uuid]) -> Result
     .db()
 }
 
-/// The highest alias ID (UUIDv7, so the newest alias), if any.
+/// The highest alias ID (`UUIDv7`, so the newest alias), if any.
 pub async fn max_alias_id(conn: &mut Conn) -> Result<Option<Uuid>> {
     sqlx::query_scalar("SELECT id FROM entity_alias ORDER BY id DESC LIMIT 1")
         .fetch_optional(conn)
@@ -680,13 +740,15 @@ pub async fn set_aliases_ambiguous(conn: &mut Conn, ids: &[Uuid], ambiguous: boo
     if ids.is_empty() {
         return Ok(0);
     }
-    let n = sqlx::query("UPDATE entity_alias SET ambiguous = $2 WHERE id = ANY($1) AND ambiguous <> $2")
-        .bind(ids)
-        .bind(ambiguous)
-        .execute(conn)
-        .await
-        .db()?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE entity_alias SET ambiguous = $2 WHERE id = ANY($1) AND ambiguous <> $2",
+    )
+    .bind(ids)
+    .bind(ambiguous)
+    .execute(conn)
+    .await
+    .db()?
+    .rows_affected();
     Ok(n)
 }
 
@@ -739,7 +801,12 @@ pub async fn embed_rows(conn: &mut Conn, chunk_ids: &[ChunkId]) -> Result<Vec<Em
 /// Stores a vector in `chunk.embedding`. Guarded so a second run is
 /// harmless: only a pending chunk, or one stamped by another model, is
 /// written. Returns whether the row changed.
-pub async fn store_embedding(conn: &mut Conn, chunk_id: ChunkId, vector: HalfVector, stamp: &str) -> Result<bool> {
+pub async fn store_embedding(
+    conn: &mut Conn,
+    chunk_id: ChunkId,
+    vector: HalfVector,
+    stamp: &str,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE chunk SET embedding = $2, embed_model = $3, embed_status = 'done', embed_note = NULL
          WHERE id = $1 AND (embed_status = 'pending' OR embed_model IS DISTINCT FROM $3)",
@@ -758,7 +825,12 @@ pub async fn store_embedding(conn: &mut Conn, chunk_id: ChunkId, vector: HalfVec
 /// A chunk that was still pending leaves the backlog: it has no vector in the
 /// current column until the swap, and stays reachable by full text and
 /// mentions meanwhile.
-pub async fn store_embedding_next(conn: &mut Conn, chunk_id: ChunkId, vector: HalfVector, stamp: &str) -> Result<bool> {
+pub async fn store_embedding_next(
+    conn: &mut Conn,
+    chunk_id: ChunkId,
+    vector: HalfVector,
+    stamp: &str,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE chunk SET embedding_next = $2, embed_model_next = $3,
                           embed_status = CASE WHEN embed_status = 'pending' THEN 'done' ELSE embed_status END
@@ -795,7 +867,11 @@ pub async fn record_embed_failure(conn: &mut Conn, chunk_id: ChunkId, note: &str
 
 /// `(chunk, entity, best confidence)` for mentions of active entities at or
 /// above `min_confidence` in the given chunks (the pairs S1 scores).
-pub async fn mentions_for_s1(conn: &mut Conn, chunk_ids: &[ChunkId], min_confidence: f32) -> Result<Vec<(Uuid, Uuid, f32)>> {
+pub async fn mentions_for_s1(
+    conn: &mut Conn,
+    chunk_ids: &[ChunkId],
+    min_confidence: f32,
+) -> Result<Vec<(Uuid, Uuid, f32)>> {
     if chunk_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -815,7 +891,10 @@ pub async fn mentions_for_s1(conn: &mut Conn, chunk_ids: &[ChunkId], min_confide
 
 /// `(chunk, entity)` for the active entities the chunks' documents are
 /// `about` (the pre-chain trigger rule).
-pub async fn about_entities_for_chunks(conn: &mut Conn, chunk_ids: &[ChunkId]) -> Result<Vec<(Uuid, Uuid)>> {
+pub async fn about_entities_for_chunks(
+    conn: &mut Conn,
+    chunk_ids: &[ChunkId],
+) -> Result<Vec<(Uuid, Uuid)>> {
     if chunk_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -849,7 +928,11 @@ pub struct NewRelevance {
 }
 
 /// Inserts S1 scores (`ON CONFLICT DO NOTHING` on the primary key).
-pub async fn insert_relevance(conn: &mut Conn, rows: &[NewRelevance], scored_at: OffsetDateTime) -> Result<u64> {
+pub async fn insert_relevance(
+    conn: &mut Conn,
+    rows: &[NewRelevance],
+    scored_at: OffsetDateTime,
+) -> Result<u64> {
     if rows.is_empty() {
         return Ok(0);
     }
@@ -924,7 +1007,12 @@ pub async fn pending_without_job(conn: &mut Conn, limit: i64) -> Result<Vec<Back
 /// promotes the eligible ones to `pending`. With `filter_on = false` every
 /// deferred chunk that has not failed validation three times is eligible.
 /// Returns `(promoted, last ID looked at, rows looked at)`.
-pub async fn promote_deferred(conn: &mut Conn, filter_on: bool, after: Uuid, limit: i64) -> Result<(i64, Option<Uuid>, i64)> {
+pub async fn promote_deferred(
+    conn: &mut Conn,
+    filter_on: bool,
+    after: Uuid,
+    limit: i64,
+) -> Result<(i64, Option<Uuid>, i64)> {
     sqlx::query_as(
         "WITH batch AS (
            SELECT c.id, c.doc_id, c.lexicon_hits FROM chunk c
@@ -967,10 +1055,12 @@ pub async fn backlog_counts(conn: &mut Conn) -> Result<(i64, i64)> {
 
 /// Exact counts by `embed_status` (a full scan; CLI only).
 pub async fn embed_status_counts(conn: &mut Conn) -> Result<Vec<(String, i64)>> {
-    sqlx::query_as("SELECT embed_status, count(*) FROM chunk GROUP BY embed_status ORDER BY embed_status")
-        .fetch_all(conn)
-        .await
-        .db()
+    sqlx::query_as(
+        "SELECT embed_status, count(*) FROM chunk GROUP BY embed_status ORDER BY embed_status",
+    )
+    .fetch_all(conn)
+    .await
+    .db()
 }
 
 /// Pending chunks split into `(with lexicon hits, without)`.
@@ -1046,7 +1136,12 @@ pub async fn requeue_unembedded_done(conn: &mut Conn) -> Result<u64> {
 
 /// A random sample of embedded chunks stamped `stamp` (`embed-check`).
 /// `percent` is the Bernoulli sampling rate, 0–100.
-pub async fn sample_embedded(conn: &mut Conn, stamp: &str, percent: f32, limit: i64) -> Result<Vec<EmbedRow>> {
+pub async fn sample_embedded(
+    conn: &mut Conn,
+    stamp: &str,
+    percent: f32,
+    limit: i64,
+) -> Result<Vec<EmbedRow>> {
     sqlx::query_as(
         "SELECT c.id, c.doc_id, c.text, c.heading_path, c.token_count, c.lexicon_hits, c.embed_status,
                 c.embed_model, c.embed_model_next, d.title
@@ -1065,7 +1160,11 @@ pub async fn sample_embedded(conn: &mut Conn, stamp: &str, percent: f32, limit: 
 
 /// Cosine similarity between a chunk's stored vector and `vector`, computed
 /// by pgvector. `None` when the chunk has no stored vector.
-pub async fn cosine_to_stored(conn: &mut Conn, chunk_id: ChunkId, vector: HalfVector) -> Result<Option<f64>> {
+pub async fn cosine_to_stored(
+    conn: &mut Conn,
+    chunk_id: ChunkId,
+    vector: HalfVector,
+) -> Result<Option<f64>> {
     let v: Option<Option<f64>> =
         sqlx::query_scalar("SELECT (1 - (embedding <=> $2))::float8 FROM chunk WHERE id = $1 AND embedding IS NOT NULL")
             .bind(chunk_id.0)
@@ -1082,7 +1181,12 @@ pub async fn cosine_to_stored(conn: &mut Conn, chunk_id: ChunkId, vector: HalfVe
 
 /// Domains after `after` (name order) with at least `min_docs` chunked
 /// documents.
-pub async fn boilerplate_domains(conn: &mut Conn, min_docs: i64, after: &str, limit: i64) -> Result<Vec<String>> {
+pub async fn boilerplate_domains(
+    conn: &mut Conn,
+    min_docs: i64,
+    after: &str,
+    limit: i64,
+) -> Result<Vec<String>> {
     sqlx::query_scalar(
         "SELECT domain FROM source_doc
          WHERE chunk_version IS NOT NULL AND domain > $2
@@ -1098,7 +1202,11 @@ pub async fn boilerplate_domains(conn: &mut Conn, min_docs: i64, after: &str, li
 }
 
 /// The newest chunked documents of a domain: `(id, url)`.
-pub async fn recent_docs_of_domain(conn: &mut Conn, domain: &str, limit: i64) -> Result<Vec<(DocId, String)>> {
+pub async fn recent_docs_of_domain(
+    conn: &mut Conn,
+    domain: &str,
+    limit: i64,
+) -> Result<Vec<(DocId, String)>> {
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, url FROM source_doc
          WHERE domain = $1 AND chunk_version IS NOT NULL
@@ -1113,7 +1221,11 @@ pub async fn recent_docs_of_domain(conn: &mut Conn, domain: &str, limit: i64) ->
 }
 
 /// Replaces the boilerplate hash set of a domain.
-pub async fn replace_domain_boilerplate(conn: &mut Conn, domain: &str, hashes: &[(Vec<u8>, f32)]) -> Result<()> {
+pub async fn replace_domain_boilerplate(
+    conn: &mut Conn,
+    domain: &str,
+    hashes: &[(Vec<u8>, f32)],
+) -> Result<()> {
     sqlx::query("DELETE FROM domain_boilerplate WHERE domain = $1")
         .bind(domain)
         .execute(&mut *conn)

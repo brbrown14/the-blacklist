@@ -25,7 +25,9 @@ def softmax(logits: np.ndarray, temperature: float = 1.0) -> np.ndarray:
     return e / e.sum(axis=-1, keepdims=True)
 
 
-def nll(logits: np.ndarray, y: np.ndarray, temperature: float = 1.0, weights: np.ndarray | None = None) -> float:
+def nll(
+    logits: np.ndarray, y: np.ndarray, temperature: float = 1.0, weights: np.ndarray | None = None
+) -> float:
     """Weighted mean negative log-likelihood of the labels `y` at a temperature."""
     logits = np.asarray(logits, dtype=np.float64)
     y = np.asarray(y, dtype=np.int64)
@@ -77,13 +79,15 @@ def _floor6(x: float) -> float:
     return math.floor(float(x) * 1e6) / 1e6
 
 
-def threshold_for_recall(scores: Sequence[float], positive: Sequence[bool], target: float = 0.98) -> float | None:
+def threshold_for_recall(
+    scores: Sequence[float], positive: Sequence[bool], target: float = 0.98
+) -> float | None:
     """The highest threshold whose recall (`score >= theta` among positives) is at least `target`."""
     pos = np.sort(np.asarray(scores, dtype=np.float64)[np.asarray(positive, dtype=bool)])
     n = len(pos)
     if n == 0:
         return None
-    k = int(math.floor(n * (1.0 - target) + 1e-9))  # positives allowed below the threshold
+    k = math.floor(n * (1.0 - target) + 1e-9)  # positives allowed below the threshold
     return _floor6(pos[min(k, n - 1)])
 
 
@@ -155,7 +159,9 @@ def build_calibration(
     }
 
 
-def scorer_calibration(thresholds: Mapping[str, float], extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def scorer_calibration(
+    thresholds: Mapping[str, float], extra: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """The optional scorer `calibration.json`: no heads, `thresholds.theta_serious`."""
     return {
         "format": 1,

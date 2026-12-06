@@ -59,11 +59,18 @@ pub struct SampleReport {
 pub fn theta1(env: &Env) -> f32 {
     let chain = env.chain.current();
     match &chain.s1 {
-        Some(m) => m
-            .info()
-            .calibration
-            .threshold(labels::theta::S1, &env.cfg.chain.thresholds, DEFAULT_THETA1),
-        None => env.cfg.chain.thresholds.get(labels::theta::S1).copied().unwrap_or(DEFAULT_THETA1),
+        Some(m) => m.info().calibration.threshold(
+            labels::theta::S1,
+            &env.cfg.chain.thresholds,
+            DEFAULT_THETA1,
+        ),
+        None => env
+            .cfg
+            .chain
+            .thresholds
+            .get(labels::theta::S1)
+            .copied()
+            .unwrap_or(DEFAULT_THETA1),
     }
 }
 
@@ -71,7 +78,13 @@ pub fn theta1(env: &Env) -> f32 {
 /// shares (largest remainder; the shares need not sum to 100).
 #[must_use]
 pub fn allocate(quota: u32, cfg: &TeacherSamplingConfig) -> [u32; 5] {
-    let shares = [cfg.uncertainty, cfg.disagreement, cfg.coverage, cfg.fresh, cfg.random];
+    let shares = [
+        cfg.uncertainty,
+        cfg.disagreement,
+        cfg.coverage,
+        cfg.fresh,
+        cfg.random,
+    ];
     let total: u64 = shares.iter().map(|s| u64::from(*s)).sum();
     if total == 0 || quota == 0 {
         return [0, 0, 0, 0, quota];
@@ -146,7 +159,10 @@ pub fn night_for(local: OffsetDateTime, window: (u16, u16)) -> (String, bool) {
     let (start, end) = window;
     let opened_yesterday = start > end && minute < end;
     let date = if opened_yesterday {
-        reference.date().previous_day().unwrap_or_else(|| reference.date())
+        reference
+            .date()
+            .previous_day()
+            .unwrap_or_else(|| reference.date())
     } else {
         reference.date()
     };
@@ -165,8 +181,17 @@ async fn fetch_stream(
     match stream {
         "uncertainty" => {
             let since = now - Duration::days(UNCERTAINTY_DAYS);
-            let mut v = repo::stream_uncertainty_margin(conn, teacher_version, since, limit).await?;
-            let more = repo::stream_uncertainty_s1(conn, teacher_version, since, theta1(env), S1_BAND, limit).await?;
+            let mut v =
+                repo::stream_uncertainty_margin(conn, teacher_version, since, limit).await?;
+            let more = repo::stream_uncertainty_s1(
+                conn,
+                teacher_version,
+                since,
+                theta1(env),
+                S1_BAND,
+                limit,
+            )
+            .await?;
             // Interleave so that both kinds of uncertainty are represented.
             let mut merged = Vec::with_capacity(v.len() + more.len());
             let mut b = more.into_iter();
@@ -179,34 +204,55 @@ async fn fetch_stream(
             merged.extend(b);
             Ok(merged)
         }
-        "disagreement" => repo::stream_disagreement(conn, teacher_version, now - Duration::days(30), limit).await,
+        "disagreement" => {
+            repo::stream_disagreement(conn, teacher_version, now - Duration::days(30), limit).await
+        }
         "coverage" => {
             let half = (limit / 2).max(1);
-            let mut v = repo::stream_coverage_hard_negative(conn, teacher_version, night, half).await?;
-            let counts: HashMap<String, i64> = repo::label_counts_by_lang(conn).await?.into_iter().collect();
-            let mut langs: Vec<(String, i64)> = repo::recent_chunk_langs(conn, now - Duration::days(90))
+            let mut v =
+                repo::stream_coverage_hard_negative(conn, teacher_version, night, half).await?;
+            let counts: HashMap<String, i64> = repo::label_counts_by_lang(conn)
                 .await?
                 .into_iter()
-                .map(|(lang, _)| {
-                    let have = counts.get(&lang).copied().unwrap_or(0);
-                    (lang, have)
-                })
-                .filter(|(_, have)| *have < COVERAGE_LANG_TARGET)
                 .collect();
+            let mut langs: Vec<(String, i64)> =
+                repo::recent_chunk_langs(conn, now - Duration::days(90))
+                    .await?
+                    .into_iter()
+                    .map(|(lang, _)| {
+                        let have = counts.get(&lang).copied().unwrap_or(0);
+                        (lang, have)
+                    })
+                    .filter(|(_, have)| *have < COVERAGE_LANG_TARGET)
+                    .collect();
             langs.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
             if !langs.is_empty() {
                 let per_lang = (half / i64::try_from(langs.len()).unwrap_or(1)).max(8);
                 for (lang, _) in langs {
-                    v.extend(repo::stream_coverage_lang(conn, teacher_version, &lang, per_lang).await?);
+                    v.extend(
+                        repo::stream_coverage_lang(conn, teacher_version, &lang, per_lang).await?,
+                    );
                 }
             }
             Ok(v)
         }
-        "fresh" => repo::stream_fresh(conn, teacher_version, now - Duration::days(FRESH_DAYS), limit).await,
+        "fresh" => {
+            repo::stream_fresh(
+                conn,
+                teacher_version,
+                now - Duration::days(FRESH_DAYS),
+                limit,
+            )
+            .await
+        }
         "random" => {
             let est = repo::mention_estimate(conn).await?;
             #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-            let percent = if est < 1.0 { 100.0 } else { ((limit as f64) * 20.0 / est * 100.0).clamp(0.01, 100.0) as f32 };
+            let percent = if est < 1.0 {
+                100.0
+            } else {
+                ((limit as f64) * 20.0 / est * 100.0).clamp(0.01, 100.0) as f32
+            };
             repo::stream_random(conn, teacher_version, percent, night, limit).await
         }
         other => Err(Error::Internal(format!("unknown sampling stream {other}"))),
@@ -223,7 +269,10 @@ pub async fn run(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<Samp
     let (auto_night, due) = night_for(local_time(now, cfg.gpu.schedule.utc_offset_minutes), window);
     let forced = payload.str_arg("night").map(str::to_owned);
     let night = forced.clone().unwrap_or(auto_night);
-    let mut report = SampleReport { night: night.clone(), ..SampleReport::default() };
+    let mut report = SampleReport {
+        night: night.clone(),
+        ..SampleReport::default()
+    };
 
     let mut conn = bb_db::acquire(&env.pool).await?;
     if forced.is_none() {
@@ -232,7 +281,12 @@ pub async fn run(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<Samp
             return Ok(report);
         }
         let last = settings::get_state(&mut conn, STATE_KEY).await?;
-        if last.as_ref().and_then(|v| v.get("night")).and_then(|v| v.as_str()) == Some(night.as_str()) {
+        if last
+            .as_ref()
+            .and_then(|v| v.get("night"))
+            .and_then(|v| v.as_str())
+            == Some(night.as_str())
+        {
             report.skipped = Some("already sampled for this night".into());
             return Ok(report);
         }
@@ -263,7 +317,8 @@ pub async fn run(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<Samp
         }
         // Over-fetch: the entity cap and pairs taken by earlier streams remove some.
         let limit = i64::from(want).saturating_mul(3).saturating_add(50);
-        let candidates = fetch_stream(&mut conn, env, stream, &teacher_version, &night, now, limit).await?;
+        let candidates =
+            fetch_stream(&mut conn, env, stream, &teacher_version, &night, now, limit).await?;
         let got = take_capped(candidates, want as usize, cap, &mut seen, &mut per_entity);
         carry = want.saturating_sub(u32::try_from(got.len()).unwrap_or(u32::MAX));
         picked.extend(got.into_iter().map(|c| (i, c)));
@@ -275,18 +330,20 @@ pub async fn run(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<Samp
     let batch = cfg.teacher.job_batch.max(1);
     for group in picked.chunks(batch) {
         if ctx.shutting_down() {
-            return Err(Error::upstream("worker", "shutting down during teacher sampling"));
+            return Err(Error::upstream(
+                "worker",
+                "shutting down during teacher sampling",
+            ));
         }
         let mut tx = bb_db::begin(&env.pool).await?;
         let mut ids: Vec<TrainLabelId> = Vec::with_capacity(group.len());
         for (stream_idx, c) in group {
-            let hash = match hashes.get(&c.entity_id) {
-                Some(h) => *h,
-                None => {
-                    let h = card::load_card(&mut *tx, c.entity_id).await?.hash;
-                    hashes.insert(c.entity_id, h);
-                    h
-                }
+            let hash = if let Some(h) = hashes.get(&c.entity_id) {
+                *h
+            } else {
+                let h = card::load_card(&mut tx, c.entity_id).await?.hash;
+                hashes.insert(c.entity_id, h);
+                h
             };
             let row = NewTrainLabel {
                 id: TrainLabelId::new(),
@@ -298,13 +355,21 @@ pub async fn run(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<Samp
                 lang: c.lang.clone(),
                 sampled_at: now,
             };
-            if repo::insert_queued(&mut *tx, &row).await? {
+            if repo::insert_queued(&mut tx, &row).await? {
                 ids.push(row.id);
                 report.per_stream[*stream_idx] += 1;
             }
         }
         if !ids.is_empty() {
-            queue::enqueue(&mut *tx, &TeacherLabel { v: 1, train_label_ids: ids }, EnqueueOpts::default()).await?;
+            queue::enqueue(
+                &mut tx,
+                &TeacherLabel {
+                    v: 1,
+                    train_label_ids: ids,
+                },
+                EnqueueOpts::default(),
+            )
+            .await?;
             report.jobs += 1;
         }
         bb_db::commit(tx).await?;
@@ -312,9 +377,15 @@ pub async fn run(env: &Env, ctx: &JobCtx, payload: &MaintPayload) -> Result<Samp
 
     let mut conn = bb_db::acquire(&env.pool).await?;
     let total: u32 = report.per_stream.iter().sum();
-    settings::set_state(&mut conn, STATE_KEY, &json!({"night": night, "sampled": total, "per_stream": report.per_stream})).await?;
+    settings::set_state(
+        &mut conn,
+        STATE_KEY,
+        &json!({"night": night, "sampled": total, "per_stream": report.per_stream}),
+    )
+    .await?;
     for (i, stream) in STREAMS.iter().enumerate() {
-        metrics::counter!("bb_teacher_sampled_total", "stream" => *stream).increment(u64::from(report.per_stream[i]));
+        metrics::counter!("bb_teacher_sampled_total", "stream" => *stream)
+            .increment(u64::from(report.per_stream[i]));
     }
     tracing::info!(night = %report.night, total, jobs = report.jobs, "teacher sample written");
     Ok(report)
@@ -326,7 +397,14 @@ mod tests {
     use uuid::Uuid;
 
     fn cfg() -> TeacherSamplingConfig {
-        TeacherSamplingConfig { uncertainty: 35, disagreement: 20, coverage: 15, fresh: 10, random: 20, per_entity_cap: 2 }
+        TeacherSamplingConfig {
+            uncertainty: 35,
+            disagreement: 20,
+            coverage: 15,
+            fresh: 10,
+            random: 20,
+            per_entity_cap: 2,
+        }
     }
 
     #[test]
@@ -335,7 +413,14 @@ mod tests {
         let a = allocate(7, &cfg());
         assert_eq!(a.iter().sum::<u32>(), 7);
         assert_eq!(allocate(0, &cfg()), [0; 5]);
-        let zero = TeacherSamplingConfig { uncertainty: 0, disagreement: 0, coverage: 0, fresh: 0, random: 0, per_entity_cap: 1 };
+        let zero = TeacherSamplingConfig {
+            uncertainty: 0,
+            disagreement: 0,
+            coverage: 0,
+            fresh: 0,
+            random: 0,
+            per_entity_cap: 1,
+        };
         assert_eq!(allocate(9, &zero), [0, 0, 0, 0, 9]);
     }
 
@@ -343,14 +428,30 @@ mod tests {
     fn cap_and_dedup() {
         let e1 = EntityId(Uuid::from_u128(1));
         let e2 = EntityId(Uuid::from_u128(2));
-        let c = |n: u128, e: EntityId| Candidate { chunk_id: ChunkId(Uuid::from_u128(n)), entity_id: e, lang: "en".into() };
+        let c = |n: u128, e: EntityId| Candidate {
+            chunk_id: ChunkId(Uuid::from_u128(n)),
+            entity_id: e,
+            lang: "en".into(),
+        };
         let mut seen = HashSet::new();
         let mut per = HashMap::new();
-        let got = take_capped(vec![c(1, e1), c(2, e1), c(3, e1), c(1, e1), c(4, e2)], 10, 2, &mut seen, &mut per);
+        let got = take_capped(
+            vec![c(1, e1), c(2, e1), c(3, e1), c(1, e1), c(4, e2)],
+            10,
+            2,
+            &mut seen,
+            &mut per,
+        );
         assert_eq!(got.len(), 3);
         assert_eq!(per[&e1], 2);
         // A later stream cannot take the same pair or exceed the cap.
-        let again = take_capped(vec![c(4, e2), c(5, e1), c(6, e2)], 10, 2, &mut seen, &mut per);
+        let again = take_capped(
+            vec![c(4, e2), c(5, e1), c(6, e2)],
+            10,
+            2,
+            &mut seen,
+            &mut per,
+        );
         assert_eq!(again.len(), 1);
     }
 
@@ -364,12 +465,24 @@ mod tests {
                 .unwrap()
                 .assume_utc()
         };
-        assert_eq!(night_for(t(4, 23, 30), window), ("2026-12-05".to_owned(), true));
-        assert_eq!(night_for(t(5, 3, 0), window), ("2026-12-05".to_owned(), true));
-        assert_eq!(night_for(t(5, 6, 30), window), ("2026-12-05".to_owned(), true));
+        assert_eq!(
+            night_for(t(4, 23, 30), window),
+            ("2026-12-05".to_owned(), true)
+        );
+        assert_eq!(
+            night_for(t(5, 3, 0), window),
+            ("2026-12-05".to_owned(), true)
+        );
+        assert_eq!(
+            night_for(t(5, 6, 30), window),
+            ("2026-12-05".to_owned(), true)
+        );
         assert!(!night_for(t(5, 12, 0), window).1);
         let wrap = (1380, 300); // 23:00-05:00
-        assert_eq!(night_for(t(3, 21, 30), wrap), ("2026-12-03".to_owned(), true));
+        assert_eq!(
+            night_for(t(3, 21, 30), wrap),
+            ("2026-12-03".to_owned(), true)
+        );
         assert_eq!(night_for(t(4, 2, 0), wrap), ("2026-12-03".to_owned(), true));
         assert_eq!(night_for(t(4, 4, 0), wrap), ("2026-12-03".to_owned(), true));
     }

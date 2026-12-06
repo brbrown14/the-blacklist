@@ -56,7 +56,12 @@ def test_contract_names_win(deploy_like):
         "TRAIN_LR": "1e-5",
     }
     s = load_settings(env)
-    assert (s.database_url, s.s3_endpoint, s.s3_access_key, s.s3_secret_key) == ("postgres://other/db", "http://s3:1", "A", "B")
+    assert (s.database_url, s.s3_endpoint, s.s3_access_key, s.s3_secret_key) == (
+        "postgres://other/db",
+        "http://s3:1",
+        "A",
+        "B",
+    )
     assert (s.models_bucket, s.base_models_dir, s.workdir) == ("m2", "/base", "/work")
     assert s.train_job_id.startswith("0195c6a0")
     assert s.hyper.batch_size == 4 and s.hyper.lr == 1e-5 and s.hyper.grad_accum == 4
@@ -90,7 +95,9 @@ def test_feature_names_and_matrix():
     assert x.dtype == np.float32
     assert x.tolist() == [[1.0, 1.0, 0.0, 0.0, 3.0], [0.0, 0.0, 0.0, 2.0, 0.0], [0.0] * 5]
     # A feature the model does not know is ignored; a known one that is missing is 0.
-    assert S.feature_matrix([{"features": {"new": 9, "n_lyrics": 1}}], names).tolist() == [[0.0, 0.0, 0.0, 0.0, 1.0]]
+    assert S.feature_matrix([{"features": {"new": 9, "n_lyrics": 1}}], names).tolist() == [
+        [0.0, 0.0, 0.0, 0.0, 1.0]
+    ]
 
 
 def test_targets_follow_the_contract():

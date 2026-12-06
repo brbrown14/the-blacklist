@@ -123,7 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --extra dev
+      - run: uv sync --group dev
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # Exit code 5 = no tests collected (the package is still a scaffold).

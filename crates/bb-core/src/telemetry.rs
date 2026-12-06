@@ -98,7 +98,11 @@ fn init_to(service: &'static str, cfg: &TelemetryConfig, stderr: bool) -> Result
             "telemetry.otlp_endpoint is set but OTLP export is not compiled into this build; traces stay in the logs"
         );
     }
-    tracing::info!(service, version = crate::PIPELINE_VERSION, "telemetry initialised");
+    tracing::info!(
+        service,
+        version = crate::PIPELINE_VERSION,
+        "telemetry initialised"
+    );
     Ok(Telemetry { metrics })
 }
 
@@ -110,7 +114,10 @@ pub fn new_trace_parent() -> String {
     // needs; the full value is unique enough for a trace ID.
     let trace = uuid::Uuid::now_v7().simple().to_string();
     let span = uuid::Uuid::now_v7().simple().to_string();
-    format!("00-{trace}-{}-01", span.get(16..32).unwrap_or("0000000000000001"))
+    format!(
+        "00-{trace}-{}-01",
+        span.get(16..32).unwrap_or("0000000000000001")
+    )
 }
 
 /// The trace ID part of a `traceparent`, for log correlation.

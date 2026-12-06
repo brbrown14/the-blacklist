@@ -50,29 +50,46 @@ export function describeError(error: unknown): ErrorView {
   }
   const base = { fieldErrors: error.fieldErrors };
   if (error.status === 0) {
-    return { ...base, kind: "network", title: "Network error", message: "The server could not be reached. Nothing was changed." };
+    return {
+      ...base,
+      kind: "network",
+      title: "Network error",
+      message: "The server could not be reached. Nothing was changed.",
+    };
   }
   if (error.isStale) {
     return {
       ...base,
       kind: "stale",
       title: "This item changed",
-      message: "Someone (or a re-score) changed this item after you loaded it. Reload to see the current state; your action was not applied.",
+      message:
+        "Someone (or a re-score) changed this item after you loaded it. Reload to see the current state; your action was not applied.",
     };
   }
   if (error.status === 428) {
-    return { ...base, kind: "stale", title: "Version missing", message: "The item's version was not sent. Reload and try again." };
+    return {
+      ...base,
+      kind: "stale",
+      title: "Version missing",
+      message: "The item's version was not sent. Reload and try again.",
+    };
   }
   if (error.isReauthRequired) {
     return {
       ...base,
       kind: "reauth",
       title: "Fresh sign-in needed",
-      message: "This action needs a sign-in within the last 15 minutes. Sign in again, then repeat it.",
+      message:
+        "This action needs a sign-in within the last 15 minutes. Sign in again, then repeat it.",
     };
   }
   if (error.status === 401) {
-    return { ...base, kind: "signed_out", title: "Signed out", message: "Your session has ended. Sign in again." };
+    return {
+      ...base,
+      kind: "signed_out",
+      title: "Signed out",
+      message: "Your session has ended. Sign in again.",
+    };
   }
   if (error.status === 403) {
     // Codes of crates/bb-api/src/error.rs; any other 403 shows the server's text.
@@ -102,7 +119,12 @@ export function describeError(error: unknown): ErrorView {
   }
   if (error.status === 429) {
     const wait = error.retryAfter !== null ? ` Try again in ${error.retryAfter} s.` : "";
-    return { ...base, kind: "rate_limited", title: "Too many requests", message: `Slow down.${wait}` };
+    return {
+      ...base,
+      kind: "rate_limited",
+      title: "Too many requests",
+      message: `Slow down.${wait}`,
+    };
   }
   return { ...base, kind: "server", title: error.problem.title, message: error.message };
 }

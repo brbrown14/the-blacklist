@@ -28,7 +28,10 @@ import type { QueueSearch } from "../lib/search";
 type OtherQueuePath = "/results" | "/merges" | "/disputes" | "/tips" | "/spot-checks" | "/models";
 
 /** The other queues of `GET /dashboard` (`queues.<name>.count`). */
-type OtherQueue = Exclude<keyof DashboardQueues, "assessments" | "awaiting_second" | "dormant_ties">;
+type OtherQueue = Exclude<
+  keyof DashboardQueues,
+  "assessments" | "awaiting_second" | "dormant_ties"
+>;
 
 const OTHER_QUEUES: readonly { queue: OtherQueue; label: string; to: OtherQueuePath }[] = [
   { queue: "unreviewed_results", label: "Unreviewed results", to: "/results" },
@@ -195,7 +198,9 @@ export function QueueScreen({
                 <td>{formatAge(item.created_at, now)}</td>
                 <td>
                   <div className="flex flex-wrap gap-1">
-                    {item.awaiting_second ? <Badge tone="info">awaiting second approval</Badge> : null}
+                    {item.awaiting_second ? (
+                      <Badge tone="info">awaiting second approval</Badge>
+                    ) : null}
                     {item.has_open_dispute ? <Badge tone="warn">open dispute</Badge> : null}
                     {/* The API names the lock holder by staff ID only. */}
                     {item.locked_by !== null ? (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -69,8 +70,9 @@ def canonical_json(obj: Any) -> str:
     for values made of strings, integers, booleans, null, arrays and objects;
     floats are printed in Python's shortest round-trip form.
     """
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-                      allow_nan=False)
+    return json.dumps(
+        obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -103,7 +105,7 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
 def _jsonable(obj: Any) -> Any:
     """Replaces NaN / infinities by `None` so that output is strict JSON."""
     if isinstance(obj, float):
-        if obj != obj or obj in (float("inf"), float("-inf")):
+        if not math.isfinite(obj):
             return None
         return obj
     if isinstance(obj, dict):

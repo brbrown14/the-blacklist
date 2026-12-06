@@ -15,7 +15,11 @@ const STATE_AGE_PROMOTION: &str = "worker.age_promotion_at";
 /// Runs until shutdown.
 pub async fn run(shared: Arc<Shared>, periodic: Vec<Periodic>) {
     let every = Duration::from_secs(shared.env.cfg.queue.scheduler_tick_secs.max(5));
-    tracing::info!(periodic = periodic.len(), tick_secs = every.as_secs(), "scheduler started");
+    tracing::info!(
+        periodic = periodic.len(),
+        tick_secs = every.as_secs(),
+        "scheduler started"
+    );
     loop {
         if shared.sleep_or_stop(every).await {
             return;
@@ -49,7 +53,8 @@ async fn tick(shared: &Shared, periodic: &[Periodic]) {
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
         if now - last >= i64::from(hours) * 3600 {
-            let promoted = bb_db::queue::promote_aged(&mut conn, hours, priority::AGE_PROMOTION_CAP).await?;
+            let promoted =
+                bb_db::queue::promote_aged(&mut conn, hours, priority::AGE_PROMOTION_CAP).await?;
             bb_db::repo::settings::set_state(&mut conn, STATE_AGE_PROMOTION, &json!(now)).await?;
             if promoted > 0 {
                 tracing::info!(promoted, "old ready jobs gained priority");

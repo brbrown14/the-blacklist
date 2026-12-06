@@ -66,26 +66,43 @@ struct SeedFile {
 
 /// Parses and validates a seed file.
 pub fn parse_lexicon(text: &str) -> Result<Vec<SeedTerm>> {
-    let file: SeedFile = toml::from_str(text).map_err(|e| Error::invalid(format!("lexicon seed: {e}")))?;
+    let file: SeedFile =
+        toml::from_str(text).map_err(|e| Error::invalid(format!("lexicon seed: {e}")))?;
     let mut out: Vec<SeedTerm> = Vec::with_capacity(file.term.len());
     for t in file.term {
         let term = nfc(t.term.trim());
         let term_norm = match_form(&term);
         if term_norm.is_empty() {
-            return Err(Error::invalid(format!("lexicon seed: term {:?} is empty in matching form", t.term)));
+            return Err(Error::invalid(format!(
+                "lexicon seed: term {:?} is empty in matching form",
+                t.term
+            )));
         }
         if !CATEGORIES.contains(&t.category.as_str()) {
-            return Err(Error::invalid(format!("lexicon seed: term {term:?} has unknown category {:?}", t.category)));
+            return Err(Error::invalid(format!(
+                "lexicon seed: term {term:?} has unknown category {:?}",
+                t.category
+            )));
         }
         if !(0.0..=1.0).contains(&t.weight) {
-            return Err(Error::invalid(format!("lexicon seed: term {term:?} has weight {} outside 0–1", t.weight)));
+            return Err(Error::invalid(format!(
+                "lexicon seed: term {term:?} has weight {} outside 0–1",
+                t.weight
+            )));
         }
         let lang = t.lang.trim().to_ascii_lowercase();
         if lang.is_empty() {
-            return Err(Error::invalid(format!("lexicon seed: term {term:?} has an empty language")));
+            return Err(Error::invalid(format!(
+                "lexicon seed: term {term:?} has an empty language"
+            )));
         }
-        if out.iter().any(|o: &SeedTerm| o.term_norm == term_norm && o.lang == lang) {
-            return Err(Error::invalid(format!("lexicon seed: term {term:?} ({lang}) is listed twice")));
+        if out
+            .iter()
+            .any(|o: &SeedTerm| o.term_norm == term_norm && o.lang == lang)
+        {
+            return Err(Error::invalid(format!(
+                "lexicon seed: term {term:?} ({lang}) is listed twice"
+            )));
         }
         out.push(SeedTerm {
             term,
@@ -95,7 +112,10 @@ pub fn parse_lexicon(text: &str) -> Result<Vec<SeedTerm>> {
             weight: t.weight,
             ambiguous: t.ambiguous,
             is_prefix: t.prefix,
-            notes: t.notes.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
+            notes: t
+                .notes
+                .map(|n| n.trim().to_owned())
+                .filter(|n| !n.is_empty()),
         });
     }
     Ok(out)
@@ -107,7 +127,10 @@ pub async fn apply_lexicon(env: &Env, path: &Path) -> Result<LexiconSeedReport> 
         .await
         .map_err(|e| Error::invalid(format!("lexicon seed {}: {e}", path.display())))?;
     let terms = parse_lexicon(&text)?;
-    let mut report = LexiconSeedReport { total: terms.len(), ..LexiconSeedReport::default() };
+    let mut report = LexiconSeedReport {
+        total: terms.len(),
+        ..LexiconSeedReport::default()
+    };
 
     let mut tx = bb_db::begin(&env.pool).await?;
     let current = settings::lexicon_version(&mut tx).await?;
@@ -124,7 +147,12 @@ pub async fn apply_lexicon(env: &Env, path: &Path) -> Result<LexiconSeedReport> 
     report.lexicon_version = current;
     if report.inserted + report.updated > 0 {
         report.lexicon_version = settings::bump_lexicon_version(&mut tx).await?;
-        bb_db::notify(&mut tx, channels::LEXICON, &report.lexicon_version.to_string()).await?;
+        bb_db::notify(
+            &mut tx,
+            channels::LEXICON,
+            &report.lexicon_version.to_string(),
+        )
+        .await?;
     }
     bb_db::commit(tx).await?;
     state::invalidate_lexicon();
@@ -166,7 +194,8 @@ mod tests {
 
     #[test]
     fn shipped_seed_file_is_valid() {
-        let terms = parse_lexicon(include_str!("../../../deploy/seed/lexicon.toml")).unwrap_or_default();
+        let terms =
+            parse_lexicon(include_str!("../../../deploy/seed/lexicon.toml")).unwrap_or_default();
         assert!(terms.len() >= 40);
     }
 }

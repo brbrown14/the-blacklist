@@ -243,7 +243,7 @@ export const en = {
   "home.what2":
     "Ratings are derived from those cited sources by a published method, and the more serious ones are checked by a person before they are shown.",
   "home.what3":
-    "Ratings can be wrong; every band page has a \"Dispute this\" action, and disputes are decided within 14 days.",
+    'Ratings can be wrong; every band page has a "Dispute this" action, and disputes are decided within 14 days.',
   "home.whatTitle": "What this site is, and is not",
   "layout.footerNav": "Policies and contact",
   "layout.mainNav": "Main",
@@ -264,7 +264,8 @@ export const en = {
   "methodology.metaDescription":
     "How The Blacklist collects evidence, derives ratings, reviews them and corrects errors.",
   "methodology.provisionalTitle": "The method is provisional",
-  "methodology.publishAutomatic": "Published automatically, with the notice that it was not individually reviewed.",
+  "methodology.publishAutomatic":
+    "Published automatically, with the notice that it was not individually reviewed.",
   "methodology.publishReviewed": "Published only after a person has reviewed it.",
   "methodology.publishTwoSources": "Requires at least two independent sources.",
   "methodology.statusProvisional": "Provisional",
@@ -315,7 +316,8 @@ export const en = {
   "routeError.title": "Something went wrong",
   "search.countOne": "{count} result shown.",
   "search.countOther": "{count} results shown.",
-  "search.countryActive": "Showing bands from {country} only. Empty the field and apply to remove the filter.",
+  "search.countryActive":
+    "Showing bands from {country} only. Empty the field and apply to remove the filter.",
   "search.countryApply": "Apply",
   "search.countryHint": "Two-letter country code, for example PL or US.",
   "search.countryLabel": "Country filter",
@@ -324,7 +326,8 @@ export const en = {
   "search.emptyTip": "Tell us about a band or a source we are missing",
   "search.groupLabel": "Bands named {name}",
   "search.groupOne": "{count} band is named {name}. Check the country and years.",
-  "search.groupOther": "{count} bands are named {name}. Check the country and years to pick the right one.",
+  "search.groupOther":
+    "{count} bands are named {name}. Check the country and years to pick the right one.",
   "search.hint": "Type at least two characters. Any spelling or script of the name works.",
   "search.loadMore": "Show more results",
   "search.loading": "Searching…",
@@ -388,7 +391,8 @@ export const en = {
   "tabs.evidence": "Evidence",
   "tabs.history": "Tier history",
   "tabs.label": "Evidence, history, associations and coverage",
-  "takedown.metaDescription": "When a rating is withdrawn from public view, and what is not a ground for it.",
+  "takedown.metaDescription":
+    "When a rating is withdrawn from public view, and what is not a ground for it.",
   "takedown.title": "Unpublishing criteria",
   "tip.aboutBand": "This tip is about:",
   "tip.doneBody":
@@ -398,7 +402,8 @@ export const en = {
     "A tip points us to a public page we should read: an interview, an article, a statement, a release page. It is a lead for research and never evidence by itself.",
   "tip.intro2":
     "Tips are not published and cannot be followed up; no reference is given. A link to a public page helps far more than an accusation in free text.",
-  "tip.intro3": "Links to these platforms cannot be accepted, because we do not read them: {platforms}.",
+  "tip.intro3":
+    "Links to these platforms cannot be accepted, because we do not read them: {platforms}.",
   "tip.metaDescription": "Send a link to a public source about a band.",
   "tip.nameHint": "The band's name, with country or genre if several bands share it.",
   "tip.nameLabel": "Band",

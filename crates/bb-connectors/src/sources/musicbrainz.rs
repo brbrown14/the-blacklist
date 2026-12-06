@@ -1,4 +1,4 @@
-//! MusicBrainz (`sources/musicbrainz.md`): the backbone of the entity graph.
+//! `MusicBrainz` (`sources/musicbrainz.md`): the backbone of the entity graph.
 //! Bulk data comes from the JSON dumps (CC0 core data, `dump_licence`
 //! basis); single entities from the web service (`api_terms` basis, one
 //! request per second).
@@ -16,7 +16,7 @@
 //! | `release`           | `release.tar.xz`   | label and catalogue number of those releases      |
 //! | `label`             | `label.tar.xz`     | labels already stored: details, parent labels     |
 //!
-//! Options: `dump_base` (default the MetaBrainz JSON dump directory),
+//! Options: `dump_base` (default the `MetaBrainz` JSON dump directory),
 //! `extra_tags` (more tag names that count as metal).
 //
 // DEVIATION: the doc lists an `event` pass (festival line-ups). MusicBrainz
@@ -33,15 +33,18 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    AliasKind, AliasRecord, ApiEndpoint, Backfill, Connector, DiscoverCtx, Discovery, EdgeEnd, EdgeRecord, EntityRecord, ExtRef, FetchRef,
-    FetchRequest, IdAssertion, KnownIds, ParseError, ParsedRecords, RawDoc, Seed,
+    AliasKind, AliasRecord, ApiEndpoint, Backfill, Connector, DiscoverCtx, Discovery, EdgeEnd,
+    EdgeRecord, EntityRecord, ExtRef, FetchRef, FetchRequest, IdAssertion, KnownIds, ParseError,
+    ParsedRecords, RawDoc, Seed,
 };
 use crate::dump::{self, Checkpoint, DumpFormat, DumpRecord, DumpSpec};
 use crate::fetch::FetchOutcome;
 use crate::sources::{arr_at, country_code, drift, partial_date, str_at, url, year_of};
 
-const SURFACE: &[ApiEndpoint] =
-    &[ApiEndpoint::api("musicbrainz.org", "/ws/2/"), ApiEndpoint::dump("data.metabrainz.org", "/pub/musicbrainz/data/json-dumps/")];
+const SURFACE: &[ApiEndpoint] = &[
+    ApiEndpoint::api("musicbrainz.org", "/ws/2/"),
+    ApiEndpoint::dump("data.metabrainz.org", "/pub/musicbrainz/data/json-dumps/"),
+];
 const DEFAULT_DUMP_BASE: &str = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/";
 const WS: &str = "https://musicbrainz.org/ws/2";
 /// Tag and genre names that put an artist in scope. Matched on the whole
@@ -75,7 +78,7 @@ const METAL_TAGS: &[&str] = &[
 /// A tag needs at least this many votes to count (genres always count).
 const MIN_TAG_COUNT: i64 = 1;
 
-/// The MusicBrainz connector.
+/// The `MusicBrainz` connector.
 #[derive(Debug, Clone)]
 pub struct MusicBrainz {
     dump_base: String,
@@ -92,7 +95,7 @@ fn mb(id: &str) -> ExtRef {
     ExtRef::new("mb", id.to_ascii_lowercase())
 }
 
-/// Entity kind of a MusicBrainz artist type. Unknown and missing types are
+/// Entity kind of a `MusicBrainz` artist type. Unknown and missing types are
 /// treated as bands: most untyped metal artists are groups, and a person
 /// wrongly stored as a band is corrected when another source types it.
 #[must_use]
@@ -110,14 +113,26 @@ pub fn id_from_url(resource: &str) -> Option<(ExtRef, String)> {
     let host = u.host_str()?.trim_start_matches("www.");
     let segments: Vec<&str> = u.path_segments()?.filter(|s| !s.is_empty()).collect();
     let ext = match (host, segments.as_slice()) {
-        ("wikidata.org", ["wiki", q]) if crate::sources::wikidata::is_qid(q) => ExtRef::new("wikidata", *q),
-        ("discogs.com", ["artist", id]) => ExtRef::new("discogs", format!("a{}", leading_digits(id)?)),
-        ("discogs.com", ["label", id]) => ExtRef::new("discogs", format!("l{}", leading_digits(id)?)),
-        ("metal-archives.com", ["bands", _, id]) | ("metal-archives.com", ["band", "view", "id", id]) => ExtRef::new("ma", leading_digits(id)?),
-        ("metal-archives.com", ["labels", _, id]) => ExtRef::new("ma", format!("l{}", leading_digits(id)?)),
+        ("wikidata.org", ["wiki", q]) if crate::sources::wikidata::is_qid(q) => {
+            ExtRef::new("wikidata", *q)
+        }
+        ("discogs.com", ["artist", id]) => {
+            ExtRef::new("discogs", format!("a{}", leading_digits(id)?))
+        }
+        ("discogs.com", ["label", id]) => {
+            ExtRef::new("discogs", format!("l{}", leading_digits(id)?))
+        }
+        ("metal-archives.com", ["bands", _, id] | ["band", "view", "id", id]) => {
+            ExtRef::new("ma", leading_digits(id)?)
+        }
+        ("metal-archives.com", ["labels", _, id]) => {
+            ExtRef::new("ma", format!("l{}", leading_digits(id)?))
+        }
         ("last.fm", ["music", name]) => ExtRef::new("lastfm", *name),
         ("bsky.app", ["profile", handle]) => ExtRef::new("bluesky", handle.to_ascii_lowercase()),
-        (h, _) if h.ends_with(".bandcamp.com") => ExtRef::new("bandcamp", h.trim_end_matches(".bandcamp.com")),
+        (h, _) if h.ends_with(".bandcamp.com") => {
+            ExtRef::new("bandcamp", h.trim_end_matches(".bandcamp.com"))
+        }
         _ => return None,
     };
     Some((ext, resource.to_owned()))
@@ -132,26 +147,40 @@ impl MusicBrainz {
     /// Builds the connector from its options.
     #[must_use]
     pub fn new(cfg: &ConnectorConfig) -> Self {
-        let mut base = cfg.str_opt("dump_base").unwrap_or(DEFAULT_DUMP_BASE).to_owned();
+        let mut base = cfg
+            .str_opt("dump_base")
+            .unwrap_or(DEFAULT_DUMP_BASE)
+            .to_owned();
         if !base.ends_with('/') {
             base.push('/');
         }
-        let extra = cfg.list_opt("extra_tags").into_iter().map(|t| t.to_lowercase()).collect();
-        Self { dump_base: base, extra_tags: Arc::new(extra) }
+        let extra = cfg
+            .list_opt("extra_tags")
+            .into_iter()
+            .map(|t| t.to_lowercase())
+            .collect();
+        Self {
+            dump_base: base,
+            extra_tags: Arc::new(extra),
+        }
     }
 
     fn is_metal_tag(&self, name: &str) -> bool {
         let n = name.trim().to_lowercase();
-        METAL_TAGS.contains(&n.as_str()) || n.ends_with(" metal") || self.extra_tags.iter().any(|t| *t == n)
+        METAL_TAGS.contains(&n.as_str()) || n.ends_with(" metal") || self.extra_tags.contains(&n)
     }
 
     /// Whether an artist document carries a metal tag or genre.
     #[must_use]
     pub fn in_scope(&self, artist: &Value) -> bool {
         let tagged = arr_at(artist, "tags").iter().any(|t| {
-            t.get("count").and_then(Value::as_i64).unwrap_or(0) >= MIN_TAG_COUNT && str_at(t, &["name"]).is_some_and(|n| self.is_metal_tag(n))
+            t.get("count").and_then(Value::as_i64).unwrap_or(0) >= MIN_TAG_COUNT
+                && str_at(t, &["name"]).is_some_and(|n| self.is_metal_tag(n))
         });
-        tagged || arr_at(artist, "genres").iter().any(|g| str_at(g, &["name"]).is_some_and(|n| self.is_metal_tag(n)))
+        tagged
+            || arr_at(artist, "genres")
+                .iter()
+                .any(|g| str_at(g, &["name"]).is_some_and(|n| self.is_metal_tag(n)))
     }
 
     /// Maps an artist document (same shape in the dump and the web service).
@@ -179,7 +208,8 @@ impl MusicBrainz {
                 Some("Legal name") => AliasKind::LegalName,
                 _ => AliasKind::Alias,
             };
-            rec.aliases.push(AliasRecord::of_kind(a, kind).lang(str_at(alias, &["locale"])));
+            rec.aliases
+                .push(AliasRecord::of_kind(a, kind).lang(str_at(alias, &["locale"])));
         }
         let mut out = ParsedRecords::default();
         out.about.push(ext.clone());
@@ -191,7 +221,10 @@ impl MusicBrainz {
                     let Some(other) = rel.get("artist") else {
                         continue;
                     };
-                    let (Some(oid), Some(oname)) = (str_at(other, &["id"]).filter(|i| is_mbid(i)), str_at(other, &["name"])) else {
+                    let (Some(oid), Some(oname)) = (
+                        str_at(other, &["id"]).filter(|i| is_mbid(i)),
+                        str_at(other, &["name"]),
+                    ) else {
                         continue;
                     };
                     let other_kind = artist_kind(str_at(other, &["type"]));
@@ -199,22 +232,37 @@ impl MusicBrainz {
                     let other_end = EdgeEnd::named(mb(oid), other_kind, oname);
                     let mut edge = match rel_type {
                         // forward: this artist is a member of the other.
-                        "member of band" if backward => EdgeRecord::new(other_end, this_end, EdgeKind::MemberOf),
-                        "member of band" => EdgeRecord::new(this_end, other_end, EdgeKind::MemberOf),
-                        "collaboration" | "supporting musician" if !backward => EdgeRecord::new(this_end, other_end, EdgeKind::Collab),
+                        "member of band" if backward => {
+                            EdgeRecord::new(other_end, this_end, EdgeKind::MemberOf)
+                        }
+                        "member of band" => {
+                            EdgeRecord::new(this_end, other_end, EdgeKind::MemberOf)
+                        }
+                        "collaboration" | "supporting musician" if !backward => {
+                            EdgeRecord::new(this_end, other_end, EdgeKind::Collab)
+                        }
                         _ => continue,
                     };
                     edge.start = str_at(rel, &["begin"]).and_then(partial_date);
                     edge.end = str_at(rel, &["end"]).and_then(partial_date);
-                    let roles: Vec<&str> = arr_at(rel, "attributes").iter().filter_map(Value::as_str).collect();
+                    let roles: Vec<&str> = arr_at(rel, "attributes")
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect();
                     if !roles.is_empty() {
                         edge = edge.attr("role", roles.join(", "));
                     }
                     out.edges.push(edge);
                 }
                 Some("url") => {
-                    if let Some((other, page)) = str_at(rel, &["url", "resource"]).and_then(id_from_url) {
-                        out.id_assertions.push(IdAssertion { subject: ext.clone(), other, url: Some(page) });
+                    if let Some((other, page)) =
+                        str_at(rel, &["url", "resource"]).and_then(id_from_url)
+                    {
+                        out.id_assertions.push(IdAssertion {
+                            subject: ext.clone(),
+                            other,
+                            url: Some(page),
+                        });
                     }
                 }
                 _ => {}
@@ -238,7 +286,8 @@ impl MusicBrainz {
         rec.end_year = str_at(label, &["life-span", "end"]).and_then(year_of);
         for alias in arr_at(label, "aliases") {
             if let Some(a) = str_at(alias, &["name"]).filter(|a| *a != name) {
-                rec.aliases.push(AliasRecord::new(a).lang(str_at(alias, &["locale"])));
+                rec.aliases
+                    .push(AliasRecord::new(a).lang(str_at(alias, &["locale"])));
             }
         }
         let mut out = ParsedRecords::default();
@@ -249,7 +298,10 @@ impl MusicBrainz {
                     let Some(other) = rel.get("label") else {
                         continue;
                     };
-                    let (Some(oid), Some(oname)) = (str_at(other, &["id"]).filter(|i| is_mbid(i)), str_at(other, &["name"])) else {
+                    let (Some(oid), Some(oname)) = (
+                        str_at(other, &["id"]).filter(|i| is_mbid(i)),
+                        str_at(other, &["name"]),
+                    ) else {
                         continue;
                     };
                     let this_end = EdgeEnd::named(ext.clone(), EntityKind::Label, name);
@@ -264,8 +316,14 @@ impl MusicBrainz {
                     out.edges.push(edge);
                 }
                 Some("url") => {
-                    if let Some((other, page)) = str_at(rel, &["url", "resource"]).and_then(id_from_url) {
-                        out.id_assertions.push(IdAssertion { subject: ext.clone(), other, url: Some(page) });
+                    if let Some((other, page)) =
+                        str_at(rel, &["url", "resource"]).and_then(id_from_url)
+                    {
+                        out.id_assertions.push(IdAssertion {
+                            subject: ext.clone(),
+                            other,
+                            url: Some(page),
+                        });
                     }
                 }
                 _ => {}
@@ -281,7 +339,14 @@ fn credited(doc: &Value) -> Vec<(String, &str)> {
     arr_at(doc, "artist-credit")
         .iter()
         .filter_map(|c| c.get("artist"))
-        .filter_map(|a| Some((str_at(a, &["id"]).filter(|i| is_mbid(i))?.to_ascii_lowercase(), str_at(a, &["name"])?)))
+        .filter_map(|a| {
+            Some((
+                str_at(a, &["id"])
+                    .filter(|i| is_mbid(i))?
+                    .to_ascii_lowercase(),
+                str_at(a, &["name"])?,
+            ))
+        })
         .collect()
 }
 
@@ -290,7 +355,10 @@ fn credited(doc: &Value) -> Vec<(String, &str)> {
 pub fn map_release_group(rg: &Value, bands: &HashSet<String>) -> Option<ParsedRecords> {
     let id = str_at(rg, &["id"]).filter(|i| is_mbid(i))?;
     let title = str_at(rg, &["title"])?;
-    let credits: Vec<(String, &str)> = credited(rg).into_iter().filter(|(a, _)| bands.contains(a)).collect();
+    let credits: Vec<(String, &str)> = credited(rg)
+        .into_iter()
+        .filter(|(a, _)| bands.contains(a))
+        .collect();
     if credits.is_empty() {
         return None;
     }
@@ -303,7 +371,11 @@ pub fn map_release_group(rg: &Value, bands: &HashSet<String>) -> Option<ParsedRe
     let start = str_at(rg, &["first-release-date"]).and_then(partial_date);
     let split = credits.len() > 1;
     for (artist, _) in &credits {
-        let mut edge = EdgeRecord::new(EdgeEnd::known(mb(artist), EntityKind::Band), EdgeEnd::known(ext.clone(), EntityKind::Release), EdgeKind::Released);
+        let mut edge = EdgeRecord::new(
+            EdgeEnd::known(mb(artist), EntityKind::Band),
+            EdgeEnd::known(ext.clone(), EntityKind::Release),
+            EdgeKind::Released,
+        );
         edge.start = start;
         out.edges.push(edge);
     }
@@ -311,7 +383,11 @@ pub fn map_release_group(rg: &Value, bands: &HashSet<String>) -> Option<ParsedRe
         // A release shared by several in-scope bands is a split.
         for (i, (a, _)) in credits.iter().enumerate() {
             for (b, _) in credits.iter().skip(i + 1) {
-                let mut edge = EdgeRecord::new(EdgeEnd::known(mb(a), EntityKind::Band), EdgeEnd::known(mb(b), EntityKind::Band), EdgeKind::SplitWith);
+                let mut edge = EdgeRecord::new(
+                    EdgeEnd::known(mb(a), EntityKind::Band),
+                    EdgeEnd::known(mb(b), EntityKind::Band),
+                    EdgeKind::SplitWith,
+                );
                 edge.start = start;
                 edge.via_release = Some(EdgeEnd::known(ext.clone(), EntityKind::Release));
                 out.edges.push(edge);
@@ -326,18 +402,26 @@ pub fn map_release_group(rg: &Value, bands: &HashSet<String>) -> Option<ParsedRe
 /// `released_on` edges band → label, evidenced by the release group.
 #[must_use]
 pub fn map_release(release: &Value, bands: &HashSet<String>) -> Option<ParsedRecords> {
-    let credits: Vec<(String, &str)> = credited(release).into_iter().filter(|(a, _)| bands.contains(a)).collect();
+    let credits: Vec<(String, &str)> = credited(release)
+        .into_iter()
+        .filter(|(a, _)| bands.contains(a))
+        .collect();
     if credits.is_empty() {
         return None;
     }
-    let via = str_at(release, &["release-group", "id"]).filter(|i| is_mbid(i)).map(|rg| EdgeEnd::known(mb(rg), EntityKind::Release));
+    let via = str_at(release, &["release-group", "id"])
+        .filter(|i| is_mbid(i))
+        .map(|rg| EdgeEnd::known(mb(rg), EntityKind::Release));
     let start = str_at(release, &["date"]).and_then(partial_date);
     let mut out = ParsedRecords::default();
     for info in arr_at(release, "label-info") {
         let Some(label) = info.get("label") else {
             continue;
         };
-        let (Some(lid), Some(lname)) = (str_at(label, &["id"]).filter(|i| is_mbid(i)), str_at(label, &["name"])) else {
+        let (Some(lid), Some(lname)) = (
+            str_at(label, &["id"]).filter(|i| is_mbid(i)),
+            str_at(label, &["name"]),
+        ) else {
             continue;
         };
         // "[no label]" is a MusicBrainz special-purpose label.
@@ -345,7 +429,11 @@ pub fn map_release(release: &Value, bands: &HashSet<String>) -> Option<ParsedRec
             continue;
         }
         for (artist, _) in &credits {
-            let mut edge = EdgeRecord::new(EdgeEnd::known(mb(artist), EntityKind::Band), EdgeEnd::named(mb(lid), EntityKind::Label, lname), EdgeKind::ReleasedOn);
+            let mut edge = EdgeRecord::new(
+                EdgeEnd::known(mb(artist), EntityKind::Band),
+                EdgeEnd::named(mb(lid), EntityKind::Label, lname),
+                EdgeKind::ReleasedOn,
+            );
             edge.start = start;
             edge.via_release.clone_from(&via);
             if let Some(catno) = str_at(info, &["catalog-number"]) {
@@ -382,34 +470,54 @@ pub fn checksum_for(listing: &str, file: &str) -> Option<String> {
 
 impl MusicBrainz {
     async fn small_file(&self, ctx: &DiscoverCtx, u: &str) -> Result<Option<String>> {
-        let req = FetchRequest::new(url(u)?).accept("text/plain,*/*;q=0.5").index();
+        let req = FetchRequest::new(url(u)?)
+            .accept("text/plain,*/*;q=0.5")
+            .index();
         match ctx.get(&req).await? {
             FetchOutcome::Fetched(f) => Ok(Some(String::from_utf8_lossy(&f.body).into_owned())),
             _ => Ok(None),
         }
     }
 
-    async fn import_pass(&self, ctx: &DiscoverCtx, file: &str, checkpoint: Option<&Value>) -> Result<Discovery> {
+    async fn import_pass(
+        &self,
+        ctx: &DiscoverCtx,
+        file: &str,
+        checkpoint: Option<&Value>,
+    ) -> Result<Discovery> {
         let archive = match file {
             "artist" | "artist:neighbours" => "artist",
             "release-group" | "release" | "label" => file,
-            other => return Err(Error::invalid(format!("musicbrainz has no dump pass {other:?}"))),
+            other => {
+                return Err(Error::invalid(format!(
+                    "musicbrainz has no dump pass {other:?}"
+                )))
+            }
         };
         // `LATEST` names the directory of the newest complete dump.
         let latest = self
             .small_file(ctx, &format!("{}LATEST", self.dump_base))
             .await?
             .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .filter(|s| {
+                !s.is_empty()
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            })
             .ok_or_else(|| Error::upstream("musicbrainz", "cannot read the LATEST dump pointer"))?;
         let dir = format!("{}{latest}/", self.dump_base);
         let archive_name = format!("{archive}.tar.xz");
-        let sha256 = self.small_file(ctx, &format!("{dir}SHA256SUMS")).await?.and_then(|l| checksum_for(&l, &archive_name));
+        let sha256 = self
+            .small_file(ctx, &format!("{dir}SHA256SUMS"))
+            .await?
+            .and_then(|l| checksum_for(&l, &archive_name));
         let spec = DumpSpec {
             connector: "musicbrainz",
             file: file.to_owned(),
             url: url(&format!("{dir}{archive_name}"))?,
-            format: DumpFormat::TarXzJsonLines { member: format!("mbdump/{archive}") },
+            format: DumpFormat::TarXzJsonLines {
+                member: format!("mbdump/{archive}"),
+            },
             sha256,
         };
         let cp = Checkpoint::from_seed(checkpoint);
@@ -425,7 +533,12 @@ impl MusicBrainz {
             "artist:neighbours" => {
                 let known = ctx.external_ids("mb", None, false).await?;
                 dump::import(ctx, spec, cp, move |rec| match rec {
-                    DumpRecord::Json(v) if !this.in_scope(&v) && str_at(&v, &["id"]).is_some_and(|i| known.contains(i)) => this.map_artist(&v, false),
+                    DumpRecord::Json(v)
+                        if !this.in_scope(&v)
+                            && str_at(&v, &["id"]).is_some_and(|i| known.contains(i)) =>
+                    {
+                        this.map_artist(&v, false)
+                    }
                     _ => None,
                 })
                 .await?
@@ -447,16 +560,25 @@ impl MusicBrainz {
                 .await?
             }
             _ => {
-                let known = ctx.external_ids("mb", Some(EntityKind::Label), false).await?;
+                let known = ctx
+                    .external_ids("mb", Some(EntityKind::Label), false)
+                    .await?;
                 dump::import(ctx, spec, cp, move |rec| match rec {
-                    DumpRecord::Json(v) if str_at(&v, &["id"]).is_some_and(|i| known.contains(i)) => Self::map_label(&v),
+                    DumpRecord::Json(v)
+                        if str_at(&v, &["id"]).is_some_and(|i| known.contains(i)) =>
+                    {
+                        Self::map_label(&v)
+                    }
                     _ => None,
                 })
                 .await?
             }
         };
         Ok(Discovery {
-            next: next_pass(file).map(|f| Seed::Dump { file: f.to_owned(), checkpoint: None }),
+            next: next_pass(file).map(|f| Seed::Dump {
+                file: f.to_owned(),
+                checkpoint: None,
+            }),
             records_written: outcome.report.entities + outcome.report.edges,
             ..Discovery::default()
         })
@@ -474,7 +596,10 @@ impl Connector for MusicBrainz {
     }
 
     fn applies_to(&self, kind: EntityKind) -> bool {
-        matches!(kind, EntityKind::Band | EntityKind::Person | EntityKind::Label)
+        matches!(
+            kind,
+            EntityKind::Band | EntityKind::Person | EntityKind::Label
+        )
     }
 
     fn backfill(&self) -> Backfill {
@@ -487,33 +612,59 @@ impl Connector for MusicBrainz {
 
     async fn discover(&self, ctx: &DiscoverCtx, seed: Seed) -> Result<Discovery> {
         match seed {
-            Seed::Dump { file, checkpoint } => self.import_pass(ctx, &file, checkpoint.as_ref()).await,
-            other => Err(Error::invalid(format!("musicbrainz has no discovery for {other:?}"))),
+            Seed::Dump { file, checkpoint } => {
+                self.import_pass(ctx, &file, checkpoint.as_ref()).await
+            }
+            other => Err(Error::invalid(format!(
+                "musicbrainz has no discovery for {other:?}"
+            ))),
         }
     }
 
     fn plan(&self, r: &FetchRef, known: &KnownIds) -> Result<Vec<FetchRequest>> {
-        let Some(id) = r.external_id.as_deref().or_else(|| known.first("mb")).filter(|i| is_mbid(i)) else {
+        let Some(id) = r
+            .external_id
+            .as_deref()
+            .or_else(|| known.first("mb"))
+            .filter(|i| is_mbid(i))
+        else {
             return Ok(Vec::new());
         };
         let kind = known.kind.unwrap_or(r.kind);
         let (path, inc, tag) = match kind {
-            EntityKind::Band | EntityKind::Person => ("artist", "aliases+tags+genres+artist-rels+url-rels", "artist"),
+            EntityKind::Band | EntityKind::Person => (
+                "artist",
+                "aliases+tags+genres+artist-rels+url-rels",
+                "artist",
+            ),
             EntityKind::Label => ("label", "aliases+label-rels+url-rels", "label"),
-            other => return Err(Error::invalid(format!("musicbrainz does not fetch a {other}"))),
+            other => {
+                return Err(Error::invalid(format!(
+                    "musicbrainz does not fetch a {other}"
+                )))
+            }
         };
         // `inc` uses a literal `+`, which the web service reads as a
         // separator; it must not be percent-encoded.
-        let u = url(&format!("{WS}/{path}/{}?inc={inc}&fmt=json", id.to_ascii_lowercase()))?;
+        let u = url(&format!(
+            "{WS}/{path}/{}?inc={inc}&fmt=json",
+            id.to_ascii_lowercase()
+        ))?;
         Ok(vec![FetchRequest::json(u).tag(tag)])
     }
 
     fn parse(&self, doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
         let value = doc.json()?;
         if value.get("error").is_some() {
-            return Err(ParseError::Malformed("web service error document".to_owned()));
+            return Err(ParseError::Malformed(
+                "web service error document".to_owned(),
+            ));
         }
-        let mapped = if doc.tag_is("label") { Self::map_label(&value) } else { self.map_artist(&value, false) };
+        let mapped = if doc.tag_is("label") {
+            Self::map_label(&value)
+        } else {
+            self.map_artist(&value, false)
+        };
         mapped.ok_or_else(|| drift("entity document without id or name"))
     }
 }
@@ -553,7 +704,10 @@ mod tests {
         assert!(c.in_scope(&artist()));
         let recs = c.map_artist(&artist(), false).unwrap();
         let e = &recs.entities[0];
-        assert_eq!((e.kind, e.country.as_deref(), e.begin_year, e.end_year), (EntityKind::Band, Some("NO"), Some(1991), None));
+        assert_eq!(
+            (e.kind, e.country.as_deref(), e.begin_year, e.end_year),
+            (EntityKind::Band, Some("NO"), Some(1991), None)
+        );
         assert!(e.in_scope_hint);
         assert_eq!(e.aliases.len(), 1);
         assert_eq!(recs.edges.len(), 1);
@@ -564,7 +718,10 @@ mod tests {
         assert_eq!(edge.attrs["role"], "guitar");
         assert!(edge.end.is_some());
         let others: Vec<String> = recs.id_assertions.iter().map(|a| a.other.key()).collect();
-        assert_eq!(others, vec!["discogs:a12345".to_owned(), "wikidata:Q1000".to_owned()]);
+        assert_eq!(
+            others,
+            vec!["discogs:a12345".to_owned(), "wikidata:Q1000".to_owned()]
+        );
     }
 
     #[test]
@@ -599,14 +756,34 @@ mod tests {
     #[test]
     fn plan_and_parse() {
         let c = connector();
-        let r = FetchRef { kind: EntityKind::Band, external_id: Some(BAND.to_owned()), url: None, hint: None };
+        let r = FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some(BAND.to_owned()),
+            url: None,
+            hint: None,
+        };
         let reqs = c.plan(&r, &KnownIds::default()).unwrap();
         assert_eq!(reqs[0].url.as_str(), format!("https://musicbrainz.org/ws/2/artist/{BAND}?inc=aliases+tags+genres+artist-rels+url-rels&fmt=json"));
-        let bare = FetchRef { kind: EntityKind::Band, external_id: None, url: None, hint: None };
+        let bare = FetchRef {
+            kind: EntityKind::Band,
+            external_id: None,
+            url: None,
+            hint: None,
+        };
         assert!(c.plan(&bare, &KnownIds::default()).unwrap().is_empty());
-        let doc = test_doc("https://musicbrainz.org/ws/2/artist/x", "application/json", artist().to_string().as_bytes(), Some("artist"));
+        let doc = test_doc(
+            "https://musicbrainz.org/ws/2/artist/x",
+            "application/json",
+            artist().to_string().as_bytes(),
+            Some("artist"),
+        );
         assert_eq!(c.parse(&doc).unwrap().entities.len(), 1);
-        let bad = test_doc("https://musicbrainz.org/ws/2/artist/x", "application/json", b"{}", Some("artist"));
+        let bad = test_doc(
+            "https://musicbrainz.org/ws/2/artist/x",
+            "application/json",
+            b"{}",
+            Some("artist"),
+        );
         assert!(matches!(c.parse(&bad), Err(ParseError::Drift(_))));
     }
 
@@ -615,10 +792,23 @@ mod tests {
         assert_eq!(next_pass("artist"), Some("artist:neighbours"));
         assert_eq!(next_pass("label"), None);
         let sums = "abc  other.tar.xz\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF *artist.tar.xz\n";
-        assert_eq!(checksum_for(sums, "artist.tar.xz").as_deref(), Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+        assert_eq!(
+            checksum_for(sums, "artist.tar.xz").as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
         assert_eq!(checksum_for(sums, "label.tar.xz"), None);
-        assert_eq!(id_from_url("https://example.bandcamp.com/").map(|(e, _)| e.key()).as_deref(), Some("bandcamp:example"));
-        assert_eq!(id_from_url("https://www.metal-archives.com/bands/Example/777").map(|(e, _)| e.key()).as_deref(), Some("ma:777"));
+        assert_eq!(
+            id_from_url("https://example.bandcamp.com/")
+                .map(|(e, _)| e.key())
+                .as_deref(),
+            Some("bandcamp:example")
+        );
+        assert_eq!(
+            id_from_url("https://www.metal-archives.com/bands/Example/777")
+                .map(|(e, _)| e.key())
+                .as_deref(),
+            Some("ma:777")
+        );
         assert!(id_from_url("https://example.org/").is_none());
     }
 }

@@ -359,14 +359,16 @@ impl ParsedText {
     /// Serialises to zstd-compressed JSON.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let json = serde_json::to_vec(self)?;
-        zstd::encode_all(json.as_slice(), 3).map_err(|e| Error::Internal(format!("zstd encode: {e}")))
+        zstd::encode_all(json.as_slice(), 3)
+            .map_err(|e| Error::Internal(format!("zstd encode: {e}")))
     }
 
     /// Reads zstd-compressed JSON. Refuses artefacts newer than this build
     /// understands and bodies that decompress to more than 64 MiB.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         const MAX: u64 = 64 * 1024 * 1024;
-        let decoder = zstd::Decoder::new(bytes).map_err(|e| Error::Invalid(format!("zstd decode: {e}")))?;
+        let decoder =
+            zstd::Decoder::new(bytes).map_err(|e| Error::Invalid(format!("zstd decode: {e}")))?;
         let mut json = Vec::new();
         std::io::Read::read_to_end(&mut std::io::Read::take(decoder, MAX + 1), &mut json)
             .map_err(|e| Error::Invalid(format!("zstd decode: {e}")))?;
@@ -432,7 +434,8 @@ mod tests {
         let mut p = ParsedText::new(DocId::new());
         p.title = Some("T".into());
         p.blocks.push(TextBlock::heading(2, "History"));
-        p.blocks.push(TextBlock::field("Lyrical themes", "Paganism, War"));
+        p.blocks
+            .push(TextBlock::field("Lyrical themes", "Paganism, War"));
         let bytes = p.encode().unwrap();
         assert_eq!(ParsedText::decode(&bytes).unwrap(), p);
     }

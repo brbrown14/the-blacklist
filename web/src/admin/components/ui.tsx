@@ -196,7 +196,11 @@ export function Loading({ label = "Loading" }: { label?: string }): ReactElement
 }
 
 export function EmptyState({ children }: { children: ReactNode }): ReactElement {
-  return <p className="rounded border border-dashed border-slate-400 p-6 text-center text-slate-700">{children}</p>;
+  return (
+    <p className="rounded border border-dashed border-slate-400 p-6 text-center text-slate-700">
+      {children}
+    </p>
+  );
 }
 
 /**

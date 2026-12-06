@@ -97,7 +97,9 @@ def build_model(stage: str, base_dir: str):
         return TwoHead(AutoModel.from_pretrained(base_dir), len(L.S3_TYPE), len(L.S3_POLARITY))
     if stage == "s2":
         return SingleHead(
-            AutoModelForTokenClassification.from_pretrained(base_dir, num_labels=len(L.S2), ignore_mismatched_sizes=True)
+            AutoModelForTokenClassification.from_pretrained(
+                base_dir, num_labels=len(L.S2), ignore_mismatched_sizes=True
+            )
         )
     labels = L.HEADS[stage][0][2]
     hf = AutoModelForSequenceClassification.from_pretrained(
@@ -118,7 +120,9 @@ def build_model(stage: str, base_dir: str):
                 hf.classifier.bias.copy_(hf.classifier.bias[perm].clone())
             log.info("s5: reordered the base NLI head from %s", base_labels)
         else:
-            log.warning("s5: base NLI labels %s do not match %s; the head starts as loaded", base_labels, labels)
+            log.warning(
+                "s5: base NLI labels %s do not match %s; the head starts as loaded", base_labels, labels
+            )
     return SingleHead(hf)
 
 
@@ -139,7 +143,9 @@ def _collate(batch: Sequence[dict[str, Any]], stage: str, pad_id: int, device):
             tags[i, : len(f["tags"])] = torch.tensor(f["tags"], dtype=torch.long)
         targets = [tags]
     else:
-        targets = [torch.tensor([f["y"][head] for f in batch], dtype=torch.long) for head, _o, _l in L.HEADS[stage]]
+        targets = [
+            torch.tensor([f["y"][head] for f in batch], dtype=torch.long) for head, _o, _l in L.HEADS[stage]
+        ]
     return ids.to(device), mask.to(device), [t.to(device) for t in targets], weights.to(device)
 
 
@@ -173,7 +179,9 @@ def _length_batches(features: Sequence[dict[str, Any]], batch_size: int) -> list
     return [order[i : i + batch_size] for i in range(0, len(order), batch_size)]
 
 
-def evaluate_loss(model, stage: str, features: Sequence[dict[str, Any]], pad_id: int, device, batch_size: int) -> float:
+def evaluate_loss(
+    model, stage: str, features: Sequence[dict[str, Any]], pad_id: int, device, batch_size: int
+) -> float:
     import torch
 
     if not features:
@@ -237,7 +245,8 @@ def fit(
             continue
         (no_decay if p.dim() < 2 or "LayerNorm" in name or "layer_norm" in name else decay).append(p)
     optimiser = torch.optim.AdamW(
-        [{"params": decay, "weight_decay": hyper.weight_decay}, {"params": no_decay, "weight_decay": 0.0}], lr=lr
+        [{"params": decay, "weight_decay": hyper.weight_decay}, {"params": no_decay, "weight_decay": 0.0}],
+        lr=lr,
     )
     steps_per_epoch = math.ceil(math.ceil(len(train) / hyper.batch_size) / hyper.grad_accum)
     total_steps = max(1, steps_per_epoch * hyper.epochs)

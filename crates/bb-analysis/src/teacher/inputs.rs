@@ -71,15 +71,29 @@ pub fn s3(card: &str, text: &str, start: usize, end: usize) -> Pair {
 pub fn s4(card: &str, prev: Option<&str>, text: &str, start: usize, end: usize) -> Pair {
     let tail = prev_tail(prev, PREV_TAIL);
     let marked = mark_span(text, start, end, SPAN_WINDOW);
-    let b = if tail.is_empty() { marked } else { format!("{tail}\n{marked}") };
+    let b = if tail.is_empty() {
+        marked
+    } else {
+        format!("{tail}\n{marked}")
+    };
     (card.to_owned(), b)
 }
 
 /// S5 (entailment): premise = the marked span in context, hypothesis = the
 /// claim rendered as a sentence about the target.
 #[must_use]
-pub fn s5(text: &str, start: usize, end: usize, claim_type: &str, polarity: &str, target_name: &str) -> Pair {
-    (mark_span(text, start, end, SPAN_WINDOW), hypothesis(claim_type, polarity, target_name))
+pub fn s5(
+    text: &str,
+    start: usize,
+    end: usize,
+    claim_type: &str,
+    polarity: &str,
+    target_name: &str,
+) -> Pair {
+    (
+        mark_span(text, start, end, SPAN_WINDOW),
+        hypothesis(claim_type, polarity, target_name),
+    )
 }
 
 /// Polarity a claim type always has, whatever the extractor said:
@@ -102,23 +116,49 @@ pub fn hypothesis(claim_type: &str, polarity: &str, name: &str) -> String {
     let polarity = normalise_polarity(claim_type, polarity);
     let refutes = polarity == "refutes";
     match claim_type {
-        "self_identification" if refutes => format!("{name} describes itself as opposed to far-right ideology."),
-        "self_identification" => format!("{name} describes itself as far-right, national socialist or white-power."),
+        "self_identification" if refutes => {
+            format!("{name} describes itself as opposed to far-right ideology.")
+        }
+        "self_identification" => {
+            format!("{name} describes itself as far-right, national socialist or white-power.")
+        }
         "lyrics" if refutes => format!("The lyrics of {name} oppose racism or far-right ideology."),
-        "lyrics" => format!("The lyrics or titles of {name} contain racist, antisemitic or far-right content."),
+        "lyrics" => format!(
+            "The lyrics or titles of {name} contain racist, antisemitic or far-right content."
+        ),
         "imagery" if refutes => format!("{name} rejects the use of far-right symbols."),
-        "imagery" => format!("{name} uses far-right or Nazi symbols in its artwork, merchandise or performances."),
-        "statement" if refutes => format!("A member of {name} made a statement against far-right ideology."),
-        "statement" => format!("A member of {name} made a statement endorsing far-right, racist or antisemitic views."),
-        "member_org_membership" if refutes => format!("A member of {name} is not, or is no longer, part of a far-right organisation."),
-        "member_org_membership" => format!("A member of {name} belongs or belonged to a far-right organisation."),
-        "conviction" if refutes => format!("{name} or one of its members was acquitted of a far-right related offence."),
-        "conviction" => format!("{name} or one of its members was convicted of a far-right related offence."),
-        "label_affiliation" if refutes => format!("{name} ended or refused work with a far-right label."),
+        "imagery" => format!(
+            "{name} uses far-right or Nazi symbols in its artwork, merchandise or performances."
+        ),
+        "statement" if refutes => {
+            format!("A member of {name} made a statement against far-right ideology.")
+        }
+        "statement" => format!(
+            "A member of {name} made a statement endorsing far-right, racist or antisemitic views."
+        ),
+        "member_org_membership" if refutes => {
+            format!("A member of {name} is not, or is no longer, part of a far-right organisation.")
+        }
+        "member_org_membership" => {
+            format!("A member of {name} belongs or belonged to a far-right organisation.")
+        }
+        "conviction" if refutes => {
+            format!("{name} or one of its members was acquitted of a far-right related offence.")
+        }
+        "conviction" => {
+            format!("{name} or one of its members was convicted of a far-right related offence.")
+        }
+        "label_affiliation" if refutes => {
+            format!("{name} ended or refused work with a far-right label.")
+        }
         "label_affiliation" => format!("{name} released music on a far-right label."),
-        "festival" if refutes => format!("{name} refused or cancelled an appearance at a far-right event."),
+        "festival" if refutes => {
+            format!("{name} refused or cancelled an appearance at a far-right event.")
+        }
         "festival" => format!("{name} performed at, or was booked for, a far-right event."),
-        "split" if refutes => format!("{name} refused or withdrew from a release or show with a far-right band."),
+        "split" if refutes => {
+            format!("{name} refused or withdrew from a release or show with a far-right band.")
+        }
         "split" => format!("{name} shared a release or a bill with a far-right band."),
         "disavowal" => format!("{name} distances itself from far-right ideology or associations."),
         "accusation_only" => format!("{name} has been accused of far-right involvement."),
@@ -166,12 +206,30 @@ mod tests {
 
     #[test]
     fn hypotheses_name_the_target() {
-        for t in ["self_identification", "lyrics", "imagery", "statement", "member_org_membership", "conviction",
-                  "label_affiliation", "festival", "split", "disavowal", "accusation_only", "denial"] {
+        for t in [
+            "self_identification",
+            "lyrics",
+            "imagery",
+            "statement",
+            "member_org_membership",
+            "conviction",
+            "label_affiliation",
+            "festival",
+            "split",
+            "disavowal",
+            "accusation_only",
+            "denial",
+        ] {
             assert!(hypothesis(t, "supports", "Nebelturm").contains("Nebelturm"));
-            assert_ne!(hypothesis(t, "supports", "X"), hypothesis("unknown", "supports", "X"));
+            assert_ne!(
+                hypothesis(t, "supports", "X"),
+                hypothesis("unknown", "supports", "X")
+            );
         }
-        assert_ne!(hypothesis("festival", "supports", "X"), hypothesis("festival", "refutes", "X"));
+        assert_ne!(
+            hypothesis("festival", "supports", "X"),
+            hypothesis("festival", "refutes", "X")
+        );
         assert!(contradicted_hypothesis("lyrics", "X").is_none());
     }
 

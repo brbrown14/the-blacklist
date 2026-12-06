@@ -15,13 +15,14 @@ pub const MIN_EXTRACT_CHARS: usize = 200;
 const MIN_READABILITY_SHARE_PERCENT: usize = 25;
 
 const SKIP: &[&str] = &[
-    "script", "style", "noscript", "template", "nav", "header", "footer", "aside", "form", "iframe", "svg", "button",
-    "select", "input", "textarea", "head", "object", "embed", "canvas", "dialog", "menu",
+    "script", "style", "noscript", "template", "nav", "header", "footer", "aside", "form",
+    "iframe", "svg", "button", "select", "input", "textarea", "head", "object", "embed", "canvas",
+    "dialog", "menu",
 ];
 
 const BLOCK: &[&str] = &[
-    "div", "section", "article", "main", "body", "html", "ul", "ol", "dl", "figure", "details", "summary", "address",
-    "center", "tbody", "thead", "tr", "td", "th", "hgroup", "fieldset",
+    "div", "section", "article", "main", "body", "html", "ul", "ol", "dl", "figure", "details",
+    "summary", "address", "center", "tbody", "thead", "tr", "td", "th", "hgroup", "fieldset",
 ];
 
 #[derive(Default)]
@@ -51,10 +52,12 @@ impl Walker {
     fn inline(&mut self, el: ElementRef<'_>, skip_lists: bool) {
         for child in el.children() {
             if let Some(t) = child.value().as_text() {
-                self.cur.push_str(&**t);
+                self.cur.push_str(t);
                 continue;
             }
-            let Some(ce) = ElementRef::wrap(child) else { continue };
+            let Some(ce) = ElementRef::wrap(child) else {
+                continue;
+            };
             let name = ce.value().name();
             if SKIP.contains(&name) || (skip_lists && (name == "ul" || name == "ol")) {
                 continue;
@@ -69,7 +72,11 @@ impl Walker {
                 let end = self.cur.len();
                 if let Some(href) = ce.value().attr("href") {
                     if end > start && !href.starts_with('#') && !href.starts_with("javascript:") {
-                        self.links.push(Link { start: offset(start), end: offset(end), href: href.to_owned() });
+                        self.links.push(Link {
+                            start: offset(start),
+                            end: offset(end),
+                            href: href.to_owned(),
+                        });
                     }
                 }
                 continue;
@@ -87,8 +94,10 @@ impl Walker {
         };
         let mut rows: Vec<Vec<String>> = Vec::new();
         for row in el.select(&tr) {
-            let cells: Vec<String> =
-                row.select(&cell).map(|c| c.text().collect::<Vec<_>>().join(" ").trim().to_owned()).collect();
+            let cells: Vec<String> = row
+                .select(&cell)
+                .map(|c| c.text().collect::<Vec<_>>().join(" ").trim().to_owned())
+                .collect();
             if cells.iter().any(|c| !c.is_empty()) {
                 rows.push(cells);
             }
@@ -96,7 +105,11 @@ impl Walker {
         if rows.is_empty() {
             return;
         }
-        let text = rows.iter().map(|r| r.join(" | ")).collect::<Vec<_>>().join("\n");
+        let text = rows
+            .iter()
+            .map(|r| r.join(" | "))
+            .collect::<Vec<_>>()
+            .join("\n");
         let mut block = TextBlock::new(BlockKind::Table, text);
         block.rows = Some(rows);
         self.blocks.push(block);
@@ -105,10 +118,12 @@ impl Walker {
     fn walk(&mut self, el: ElementRef<'_>) {
         for child in el.children() {
             if let Some(t) = child.value().as_text() {
-                self.cur.push_str(&**t);
+                self.cur.push_str(t);
                 continue;
             }
-            let Some(ce) = ElementRef::wrap(child) else { continue };
+            let Some(ce) = ElementRef::wrap(child) else {
+                continue;
+            };
             let name = ce.value().name();
             if SKIP.contains(&name) {
                 continue;
@@ -121,7 +136,8 @@ impl Walker {
                     self.links.clear();
                     if !text.trim().is_empty() {
                         let level = name.as_bytes().get(1).map_or(2, |b| b.saturating_sub(b'0'));
-                        self.blocks.push(TextBlock::heading(level.clamp(1, 6), text.trim()));
+                        self.blocks
+                            .push(TextBlock::heading(level.clamp(1, 6), text.trim()));
                     }
                 }
                 "p" | "pre" | "dt" | "dd" => {
@@ -162,8 +178,13 @@ impl Walker {
                     self.inline(ce, false);
                     let end = self.cur.len();
                     if let Some(href) = ce.value().attr("href") {
-                        if end > start && !href.starts_with('#') && !href.starts_with("javascript:") {
-                            self.links.push(Link { start: offset(start), end: offset(end), href: href.to_owned() });
+                        if end > start && !href.starts_with('#') && !href.starts_with("javascript:")
+                        {
+                            self.links.push(Link {
+                                start: offset(start),
+                                end: offset(end),
+                                href: href.to_owned(),
+                            });
                         }
                     }
                 }
@@ -186,7 +207,10 @@ fn blocks_of(el: ElementRef<'_>) -> Vec<TextBlock> {
 }
 
 fn text_chars(blocks: &[TextBlock]) -> usize {
-    blocks.iter().map(|b| b.text.chars().filter(|c| !c.is_whitespace()).count()).sum()
+    blocks
+        .iter()
+        .map(|b| b.text.chars().filter(|c| !c.is_whitespace()).count())
+        .sum()
 }
 
 /// Readability's main-content HTML, when it finds any.
@@ -228,7 +252,7 @@ pub fn extract(html: &str, url: &str) -> Vec<TextBlock> {
         for el in doc.select(&sel) {
             let blocks = blocks_of(el);
             let chars = text_chars(&blocks);
-            if best.as_ref().map_or(true, |(n, _)| chars > *n) {
+            if best.as_ref().is_none_or(|(n, _)| chars > *n) {
                 best = Some((chars, blocks));
             }
         }
@@ -272,7 +296,9 @@ mod tests {
         assert_eq!(p.links.len(), 1);
         let l = &p.links[0];
         assert_eq!(&p.text[l.start as usize..l.end as usize], "Oslo");
-        assert!(blocks.iter().all(|b| !b.text.contains("Home") && !b.text.contains("Imprint") && !b.text.contains("var x")));
+        assert!(blocks.iter().all(|b| !b.text.contains("Home")
+            && !b.text.contains("Imprint")
+            && !b.text.contains("var x")));
         assert_eq!(blocks[5].rows.as_ref().map(Vec::len), Some(2));
     }
 }

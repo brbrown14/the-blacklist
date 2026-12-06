@@ -59,7 +59,9 @@ describe("contract sentences", () => {
   it("words dormancy without saying the band changed", () => {
     const plain = dormancyNote(2011, false);
     const departed = dormancyNote(2011, true);
-    expect(plain).toBe("The most recent evidence dates from 2011. This does not change the rating.");
+    expect(plain).toBe(
+      "The most recent evidence dates from 2011. This does not change the rating.",
+    );
     expect(departed).toContain(wording.fixed.dormancy_departed.trim());
     for (const pattern of wording.forbidden_dormancy.patterns) {
       expect(departed.toLowerCase()).not.toContain(pattern);
@@ -132,9 +134,18 @@ describe("indexing policy", () => {
   });
 
   it("writes head tags, replacing earlier ones", () => {
-    const head = { title: "A | Site", description: "d1", robots: ROBOTS_INDEX, canonicalPath: "/a" } as const;
+    const head = {
+      title: "A | Site",
+      description: "d1",
+      robots: ROBOTS_INDEX,
+      canonicalPath: "/a",
+    } as const;
     applyHead(document, head, "https://example.test");
-    applyHead(document, { ...head, title: "B | Site", canonicalPath: null }, "https://example.test");
+    applyHead(
+      document,
+      { ...head, title: "B | Site", canonicalPath: null },
+      "https://example.test",
+    );
     expect(document.title).toBe("B | Site");
     expect(document.head.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
     expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
@@ -148,7 +159,8 @@ describe("static copy follows the wording contract", () => {
       strings.push(section.heading);
       for (const block of section.blocks) {
         if (block.kind === "p" || block.kind === "note") strings.push(block.text);
-        else if (block.kind === "table") strings.push(block.caption, ...block.head, ...block.rows.flat());
+        else if (block.kind === "table")
+          strings.push(block.caption, ...block.head, ...block.rows.flat());
         else strings.push(...block.items);
       }
     }

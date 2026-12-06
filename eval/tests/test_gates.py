@@ -17,8 +17,7 @@ GATES: dict[str, Any] = {
             "title": "Demo",
             "check": [
                 {"id": "D1", "metric": "m.a", "op": ">=", "value": 0.9},
-                {"id": "D2", "kind": "delta", "metric": "m.b", "max_drop": 0.01,
-                 "missing": "skip"},
+                {"id": "D2", "kind": "delta", "metric": "m.b", "max_drop": 0.01, "missing": "skip"},
             ],
         },
         "soft": {
@@ -43,9 +42,10 @@ GATES: dict[str, Any] = {
 
 
 def metrics(**values: float) -> dict[str, Metric]:
-    return {key.replace("_", "."): external_metric(key.replace("_", "."), key, value,
-                                                   C.MODE_REVIEWED)
-            for key, value in values.items()}
+    return {
+        key.replace("_", "."): external_metric(key.replace("_", "."), key, value, C.MODE_REVIEWED)
+        for key, value in values.items()
+    }
 
 
 def statuses(result: Any) -> dict[str, str]:
@@ -59,8 +59,9 @@ def test_pass_with_a_skipped_check() -> None:
 
 
 def test_strict_turns_a_skip_into_a_failure() -> None:
-    result = evaluate_gate("demo", GATES,
-                           GateInputs(C.MODE_REVIEWED, metrics(m_a=0.95), strict=True))
+    result = evaluate_gate(
+        "demo", GATES, GateInputs(C.MODE_REVIEWED, metrics(m_a=0.95), strict=True)
+    )
     assert (result.outcome, result.exit_code) == ("fail", 1)
 
 
@@ -77,11 +78,13 @@ def test_missing_metric_fails_by_default() -> None:
 
 def test_delta_against_a_baseline() -> None:
     base = metrics(m_a=0.95, m_b=0.80)
-    inside = evaluate_gate("demo", GATES,
-                           GateInputs(C.MODE_REVIEWED, metrics(m_a=0.95, m_b=0.795), base=base))
+    inside = evaluate_gate(
+        "demo", GATES, GateInputs(C.MODE_REVIEWED, metrics(m_a=0.95, m_b=0.795), base=base)
+    )
     assert statuses(inside)["D2"] == "pass"
-    outside = evaluate_gate("demo", GATES,
-                            GateInputs(C.MODE_REVIEWED, metrics(m_a=0.95, m_b=0.78), base=base))
+    outside = evaluate_gate(
+        "demo", GATES, GateInputs(C.MODE_REVIEWED, metrics(m_a=0.95, m_b=0.78), base=base)
+    )
     assert statuses(outside)["D2"] == "fail"
     assert outside.exit_code == 1
 
@@ -95,8 +98,9 @@ def test_ratio_delta() -> None:
 
 def test_approval_waiver_and_mode_restricted_checks() -> None:
     new = metrics(m_a=0.5, m_c=2, m_d=0.1)
-    result = evaluate_gate("soft", GATES, GateInputs(C.MODE_PROVISIONAL, new,
-                                                     waived=frozenset({"S2"})))
+    result = evaluate_gate(
+        "soft", GATES, GateInputs(C.MODE_PROVISIONAL, new, waived=frozenset({"S2"}))
+    )
     # S3 blocks only in reviewed mode; in provisional mode it is reported
     assert statuses(result) == {"S1": "approval", "S2": "waived", "S3": "info"}
     assert (result.outcome, result.exit_code) == ("needs_approval", 0)
@@ -107,43 +111,55 @@ def test_approval_waiver_and_mode_restricted_checks() -> None:
 
 
 def test_require_reviewed_mode() -> None:
-    result = evaluate_gate("demo", GATES, GateInputs(C.MODE_PROVISIONAL, metrics(m_a=0.95),
-                                                     require_reviewed=True))
+    result = evaluate_gate(
+        "demo", GATES, GateInputs(C.MODE_PROVISIONAL, metrics(m_a=0.95), require_reviewed=True)
+    )
     assert statuses(result)["MODE"] == "fail"
     assert result.exit_code == 1
 
 
 def s3(value: float) -> dict[str, Metric]:
-    return {"stage.s3.macro_f1": external_metric("stage.s3.macro_f1", "S3", value,
-                                                 C.MODE_REVIEWED)}
+    return {"stage.s3.macro_f1": external_metric("stage.s3.macro_f1", "S3", value, C.MODE_REVIEWED)}
 
 
 def test_p1_and_pending_sealed_test() -> None:
-    better = evaluate_gate("promo", GATES,
-                           GateInputs(C.MODE_REVIEWED, s3(0.82), base=s3(0.80), stage="s3"))
+    better = evaluate_gate(
+        "promo", GATES, GateInputs(C.MODE_REVIEWED, s3(0.82), base=s3(0.80), stage="s3")
+    )
     assert statuses(better) == {"P1": "pass", "P6": "pending"}
     assert (better.outcome, better.exit_code) == ("p6_pending", 3)
 
 
 def test_p1_needs_an_improvement() -> None:
-    equal = evaluate_gate("promo", GATES,
-                          GateInputs(C.MODE_REVIEWED, s3(0.80), base=s3(0.80), stage="s3"))
+    equal = evaluate_gate(
+        "promo", GATES, GateInputs(C.MODE_REVIEWED, s3(0.80), base=s3(0.80), stage="s3")
+    )
     assert statuses(equal)["P1"] == "fail"
     # the sealed test is not looked at after an earlier failure
     assert statuses(equal)["P6"] == "skip"
     assert equal.exit_code == 1
-    worse = evaluate_gate("promo", GATES,
-                          GateInputs(C.MODE_REVIEWED, s3(0.78), base=s3(0.80), stage="s3"))
+    worse = evaluate_gate(
+        "promo", GATES, GateInputs(C.MODE_REVIEWED, s3(0.78), base=s3(0.80), stage="s3")
+    )
     assert statuses(worse)["P1"] == "fail"
 
 
 def test_p6_on_the_sealed_test() -> None:
     def run(test_value: float) -> Any:
-        return evaluate_gate("promo", GATES, GateInputs(
-            C.MODE_REVIEWED, s3(0.82), base=s3(0.80), test_new=s3(test_value),
-            test_base=s3(0.80), stage="s3"))
+        return evaluate_gate(
+            "promo",
+            GATES,
+            GateInputs(
+                C.MODE_REVIEWED,
+                s3(0.82),
+                base=s3(0.80),
+                test_new=s3(test_value),
+                test_base=s3(0.80),
+                stage="s3",
+            ),
+        )
 
-    assert run(0.79).exit_code == 0     # a drop of 0.01 is within 0.03
+    assert run(0.79).exit_code == 0  # a drop of 0.01 is within 0.03
     assert run(0.70).exit_code == 1
 
 

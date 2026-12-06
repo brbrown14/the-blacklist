@@ -23,7 +23,17 @@ const EXCLUDED_DOMAINS: &[(&str, &str)] = &[
 ];
 
 const INTERNAL_SUFFIXES: &[&str] = &[
-    "localhost", "local", "localdomain", "internal", "intranet", "lan", "home", "corp", "test", "invalid", "arpa",
+    "localhost",
+    "local",
+    "localdomain",
+    "internal",
+    "intranet",
+    "lan",
+    "home",
+    "corp",
+    "test",
+    "invalid",
+    "arpa",
 ];
 
 /// Normalises free text for storage: NFC, line endings to `\n`, control
@@ -31,14 +41,20 @@ const INTERNAL_SUFFIXES: &[&str] = &[
 #[must_use]
 pub fn clean_text(input: &str) -> String {
     let unified = input.replace("\r\n", "\n").replace('\r', "\n");
-    let kept: String = unified.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect();
+    let kept: String = unified
+        .chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .collect();
     nfc(kept.trim())
 }
 
 /// One-line variant of [`clean_text`]: every whitespace run becomes a space.
 #[must_use]
 pub fn clean_line(input: &str) -> String {
-    clean_text(input).split_whitespace().collect::<Vec<_>>().join(" ")
+    clean_text(input)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether text contains something shaped like an HTML tag (`<a …>`,
@@ -50,8 +66,12 @@ pub fn looks_like_html(text: &str) -> bool {
         if *b != b'<' {
             continue;
         }
-        let Some(next) = bytes.get(i + 1) else { continue };
-        if (next.is_ascii_alphabetic() || *next == b'/' || *next == b'!') && bytes[i + 1..].contains(&b'>') {
+        let Some(next) = bytes.get(i + 1) else {
+            continue;
+        };
+        if (next.is_ascii_alphabetic() || *next == b'/' || *next == b'!')
+            && bytes[i + 1..].contains(&b'>')
+        {
             return true;
         }
     }
@@ -64,13 +84,25 @@ pub fn plain_text(field: &str, input: &str, min: usize, max: usize) -> Result<St
     let text = clean_text(input);
     let len = text.chars().count();
     if len < min {
-        return Err(FieldError::new(field, "too_short", format!("Must be at least {min} characters.")));
+        return Err(FieldError::new(
+            field,
+            "too_short",
+            format!("Must be at least {min} characters."),
+        ));
     }
     if len > max {
-        return Err(FieldError::new(field, "too_long", format!("Must be at most {max} characters.")));
+        return Err(FieldError::new(
+            field,
+            "too_long",
+            format!("Must be at most {max} characters."),
+        ));
     }
     if looks_like_html(&text) {
-        return Err(FieldError::new(field, "html_not_allowed", "Plain text only; HTML is not accepted."));
+        return Err(FieldError::new(
+            field,
+            "html_not_allowed",
+            "Plain text only; HTML is not accepted.",
+        ));
     }
     Ok(text)
 }
@@ -89,7 +121,9 @@ pub fn valid_email(email: &str) -> bool {
         && !local.starts_with('.')
         && !local.ends_with('.')
         && !local.contains("..")
-        && local.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+/=?^_`{|}~.-".contains(&b));
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+/=?^_`{|}~.-".contains(&b));
     let labels: Vec<&str> = domain.split('.').collect();
     let domain_ok = labels.len() >= 2
         && domain.len() <= 253
@@ -100,7 +134,9 @@ pub fn valid_email(email: &str) -> bool {
                 && !l.ends_with('-')
                 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
-        && labels.last().is_some_and(|tld| tld.bytes().any(|b| b.is_ascii_alphabetic()));
+        && labels
+            .last()
+            .is_some_and(|tld| tld.bytes().any(|b| b.is_ascii_alphabetic()));
     local_ok && domain_ok
 }
 
@@ -228,7 +264,12 @@ pub fn normalise_public_ref(input: &str) -> Option<String> {
     if chars.len() != 12 {
         return None;
     }
-    Some(format!("D-{}-{}-{}", &chars[0..4], &chars[4..8], &chars[8..12]))
+    Some(format!(
+        "D-{}-{}-{}",
+        &chars[0..4],
+        &chars[4..8],
+        &chars[8..12]
+    ))
 }
 
 #[cfg(test)]
@@ -254,19 +295,45 @@ mod tests {
 
     #[test]
     fn plain_text_limits_count_characters() {
-        assert_eq!(plain_text("body", "ab", 3, 10).unwrap_err().code, "too_short");
-        assert_eq!(plain_text("body", &"x".repeat(11), 3, 10).unwrap_err().code, "too_long");
-        assert_eq!(plain_text("body", "<b>bold</b> claim", 3, 100).unwrap_err().code, "html_not_allowed");
+        assert_eq!(
+            plain_text("body", "ab", 3, 10).unwrap_err().code,
+            "too_short"
+        );
+        assert_eq!(
+            plain_text("body", &"x".repeat(11), 3, 10).unwrap_err().code,
+            "too_long"
+        );
+        assert_eq!(
+            plain_text("body", "<b>bold</b> claim", 3, 100)
+                .unwrap_err()
+                .code,
+            "html_not_allowed"
+        );
         assert_eq!(plain_text("body", "żółć", 4, 4).unwrap(), "żółć");
     }
 
     #[test]
     fn emails() {
-        for ok in ["name@example.org", "a.b+c@sub.example.co.uk", "x_y@example-site.de"] {
+        for ok in [
+            "name@example.org",
+            "a.b+c@sub.example.co.uk",
+            "x_y@example-site.de",
+        ] {
             assert!(valid_email(ok), "{ok}");
         }
-        for bad in ["", "name", "@example.org", "name@", "name@localhost", "a b@example.org", "a..b@example.org",
-                    "name@-example.org", "name@example..org", "nämé@example.org", "name@example.123"] {
+        for bad in [
+            "",
+            "name",
+            "@example.org",
+            "name@",
+            "name@localhost",
+            "a b@example.org",
+            "a..b@example.org",
+            "name@-example.org",
+            "name@example..org",
+            "nämé@example.org",
+            "name@example.123",
+        ] {
             assert!(!valid_email(bad), "{bad}");
         }
         assert!(!valid_email(&format!("{}@example.org", "a".repeat(65))));
@@ -274,9 +341,18 @@ mod tests {
 
     #[test]
     fn urls_must_be_public_http() {
-        assert_eq!(public_url(" https://example.org/statement ", false).unwrap(), "https://example.org/statement");
+        assert_eq!(
+            public_url(" https://example.org/statement ", false).unwrap(),
+            "https://example.org/statement"
+        );
         assert!(public_url("http://sub.example.org/a?b=c#d", true).is_ok());
-        for bad in ["ftp://example.org/x", "javascript:alert(1)", "example.org", "https://", "https://exa mple.org"] {
+        for bad in [
+            "ftp://example.org/x",
+            "javascript:alert(1)",
+            "example.org",
+            "https://",
+            "https://exa mple.org",
+        ] {
             assert_eq!(public_url(bad, false), Err(UrlError::Invalid), "{bad}");
         }
         for internal in [
@@ -290,7 +366,11 @@ mod tests {
             "https://user:pass@example.org/",
             "http://2130706433/",
         ] {
-            assert_eq!(public_url(internal, false), Err(UrlError::NotPublic), "{internal}");
+            assert_eq!(
+                public_url(internal, false),
+                Err(UrlError::NotPublic),
+                "{internal}"
+            );
         }
         let long = format!("https://example.org/{}", "a".repeat(500));
         assert_eq!(public_url(&long, false), Err(UrlError::TooLong));
@@ -298,9 +378,17 @@ mod tests {
 
     #[test]
     fn excluded_platforms_are_refused_for_tips_only() {
-        for u in ["https://x.com/someone/status/1", "https://www.instagram.com/p/x", "https://m.facebook.com/x",
-                  "https://rateyourmusic.com/artist/x", "https://twitter.com/x"] {
-            assert!(matches!(public_url(u, true), Err(UrlError::Excluded(_))), "{u}");
+        for u in [
+            "https://x.com/someone/status/1",
+            "https://www.instagram.com/p/x",
+            "https://m.facebook.com/x",
+            "https://rateyourmusic.com/artist/x",
+            "https://twitter.com/x",
+        ] {
+            assert!(
+                matches!(public_url(u, true), Err(UrlError::Excluded(_))),
+                "{u}"
+            );
             assert!(public_url(u, false).is_ok(), "{u}");
         }
         assert!(public_url("https://notx.com/a", true).is_ok());
@@ -318,9 +406,18 @@ mod tests {
         let r = public_ref_from([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0]);
         assert_eq!(r.len(), 16);
         assert_eq!(normalise_public_ref(&r).as_deref(), Some(r.as_str()));
-        assert_eq!(normalise_public_ref("d-7k3m-9qxt-2hfa").as_deref(), Some("D-7K3M-9QXT-2HFA"));
-        assert_eq!(normalise_public_ref("D7K3M9QXT2HFA").as_deref(), Some("D-7K3M-9QXT-2HFA"));
-        assert_eq!(normalise_public_ref("D-OIL0-0000-0000").as_deref(), Some("D-0110-0000-0000"));
+        assert_eq!(
+            normalise_public_ref("d-7k3m-9qxt-2hfa").as_deref(),
+            Some("D-7K3M-9QXT-2HFA")
+        );
+        assert_eq!(
+            normalise_public_ref("D7K3M9QXT2HFA").as_deref(),
+            Some("D-7K3M-9QXT-2HFA")
+        );
+        assert_eq!(
+            normalise_public_ref("D-OIL0-0000-0000").as_deref(),
+            Some("D-0110-0000-0000")
+        );
         assert_eq!(normalise_public_ref("D-7K3M-9QXT"), None);
         assert_eq!(normalise_public_ref("X-7K3M-9QXT-2HFA"), None);
         assert_eq!(normalise_public_ref("D-7K3M-9QXT-2HFU"), None);

@@ -175,7 +175,12 @@ impl TargetCard {
 /// Cache key for one stage result on one chunk:
 /// `sha256(stage, model_version(stage), card_hash, chunk_id)`.
 #[must_use]
-pub fn stage_cache_key(stage: &str, model_version: &str, card_hash: &[u8; 32], chunk_id: crate::ids::ChunkId) -> String {
+pub fn stage_cache_key(
+    stage: &str,
+    model_version: &str,
+    card_hash: &[u8; 32],
+    chunk_id: crate::ids::ChunkId,
+) -> String {
     let mut h = Sha256::new();
     h.update(stage.as_bytes());
     h.update([0]);

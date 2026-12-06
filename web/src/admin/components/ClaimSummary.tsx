@@ -50,8 +50,8 @@ export function SourceLine({ claim }: { claim: Claim }): ReactElement {
       >
         {source.title ?? source.domain}
       </Link>{" "}
-      · {source.domain} · {REPUTATION_LABELS[source.reputation]} · weight {source.weight.toFixed(2)} ·
-      group <span className="font-mono">{source.independence_group}</span>
+      · {source.domain} · {REPUTATION_LABELS[source.reputation]} · weight {source.weight.toFixed(2)}{" "}
+      · group <span className="font-mono">{source.independence_group}</span>
       {source.enabled ? "" : " · domain disabled"}
       {source.published_at ? ` · published ${formatDate(source.published_at)}` : ""} · archived{" "}
       {formatDate(source.fetched_at)}
@@ -87,7 +87,9 @@ export function ClaimSummary({
         ) : null}
         <ReviewStatusBadge status={claim.review_status} />
         {claim.verdict ? (
-          <span className="text-xs text-slate-700">S5 verdict: {VERDICT_LABELS[claim.verdict]}</span>
+          <span className="text-xs text-slate-700">
+            S5 verdict: {VERDICT_LABELS[claim.verdict]}
+          </span>
         ) : claim.human_authored ? (
           <span className="text-xs text-slate-700">Human-authored</span>
         ) : (

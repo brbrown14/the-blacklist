@@ -12,7 +12,8 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    Backfill, Connector, EntityRecord, ExtRef, FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc, TextOutput,
+    Backfill, Connector, EntityRecord, ExtRef, FetchRef, FetchRequest, KnownIds, ParseError,
+    ParsedRecords, RawDoc, TextOutput,
 };
 use crate::html;
 use crate::sources::{drift, str_at, url};
@@ -24,7 +25,11 @@ pub struct Bandcamp;
 /// Whether a string is a usable Bandcamp subdomain.
 #[must_use]
 pub fn is_subdomain(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !s.starts_with('-')
+    !s.is_empty()
+        && s.len() <= 63
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !s.starts_with('-')
 }
 
 /// The subdomain of a `*.bandcamp.com` URL.
@@ -66,7 +71,10 @@ impl Connector for Bandcamp {
         if !is_subdomain(sub) {
             return Err(Error::invalid(format!("bandcamp subdomain {sub:?}")));
         }
-        Ok(vec![FetchRequest::new(url(&format!("https://{sub}.bandcamp.com/"))?).tag("profile")])
+        Ok(vec![FetchRequest::new(url(&format!(
+            "https://{sub}.bandcamp.com/"
+        ))?)
+        .tag("profile")])
     }
 
     fn parse(&self, doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
@@ -75,9 +83,16 @@ impl Connector for Bandcamp {
         let ld = html::json_ld(&page)?;
         // The profile is the `publisher` / `byArtist` of the featured album,
         // or a MusicGroup object of its own, depending on the page.
-        let group = ld.iter().find(|o| html::ld_is(o, "MusicGroup")).or_else(|| {
-            ld.iter().find_map(|o| o.get("publisher").or_else(|| o.get("byArtist")).filter(|p| html::ld_is(p, "MusicGroup")))
-        });
+        let group = ld
+            .iter()
+            .find(|o| html::ld_is(o, "MusicGroup"))
+            .or_else(|| {
+                ld.iter().find_map(|o| {
+                    o.get("publisher")
+                        .or_else(|| o.get("byArtist"))
+                        .filter(|p| html::ld_is(p, "MusicGroup"))
+                })
+            });
         let name = group
             .and_then(|g| str_at(g, &["name"]).map(str::to_owned))
             .or(html::meta(&page, "og:site_name")?)
@@ -103,8 +118,13 @@ impl Connector for Bandcamp {
         }
         // Album and track descriptions on the landing page are the band's
         // own words too.
-        for obj in ld.iter().filter(|o| html::ld_is(o, "MusicAlbum") || html::ld_is(o, "MusicRecording")) {
-            if let (Some(title), Some(desc)) = (str_at(obj, &["name"]), str_at(obj, &["description"])) {
+        for obj in ld
+            .iter()
+            .filter(|o| html::ld_is(o, "MusicAlbum") || html::ld_is(o, "MusicRecording"))
+        {
+            if let (Some(title), Some(desc)) =
+                (str_at(obj, &["name"]), str_at(obj, &["description"]))
+            {
                 blocks.push(TextBlock::heading(2, title));
                 blocks.push(TextBlock::new(BlockKind::Paragraph, desc));
             }
@@ -112,14 +132,20 @@ impl Connector for Bandcamp {
         if let Some(sub) = subdomain_of(&doc.url) {
             let ext = ExtRef::new("bandcamp", sub);
             let kind = doc.fetch_ref.as_ref().map_or(EntityKind::Band, |r| r.kind);
-            let kind = if kind == EntityKind::Label { EntityKind::Label } else { EntityKind::Band };
+            let kind = if kind == EntityKind::Label {
+                EntityKind::Label
+            } else {
+                EntityKind::Band
+            };
             let mut rec = EntityRecord::new(ext.clone(), kind, name.clone());
             rec.url = Some(doc.url.clone());
             out.entities.push(rec);
             out.about.push(ext);
         }
         out.doc_meta.title = Some(name);
-        out.doc_meta.lang = html::first_attr(&page, "html", "lang")?.map(|l| l.chars().take(2).collect::<String>().to_lowercase()).filter(|l| l.len() == 2);
+        out.doc_meta.lang = html::first_attr(&page, "html", "lang")?
+            .map(|l| l.chars().take(2).collect::<String>().to_lowercase())
+            .filter(|l| l.len() == 2);
         out.text = TextOutput::Blocks(blocks);
         Ok(out)
     }
@@ -135,35 +161,77 @@ mod tests {
         let body = br#"<html lang="en"><head><script type="application/ld+json">
             {"@type":"MusicAlbum","name":"Demo","description":"Recorded in a cellar.","publisher":{"@type":"MusicGroup","name":"Example","description":"We are Example.","foundingLocation":{"name":"Oslo, Norway"}}}
             </script></head><body></body></html>"#;
-        let doc = test_doc("https://example.bandcamp.com/", "text/html", body, Some("profile"));
+        let doc = test_doc(
+            "https://example.bandcamp.com/",
+            "text/html",
+            body,
+            Some("profile"),
+        );
         let recs = Bandcamp.parse(&doc).unwrap();
         assert_eq!(recs.entities[0].ext, ExtRef::new("bandcamp", "example"));
         let TextOutput::Blocks(blocks) = &recs.text else {
             panic!("expected blocks");
         };
         let texts: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
-        assert_eq!(texts, vec!["Example", "We are Example.", "Location: Oslo, Norway", "Demo", "Recorded in a cellar."]);
+        assert_eq!(
+            texts,
+            vec![
+                "Example",
+                "We are Example.",
+                "Location: Oslo, Norway",
+                "Demo",
+                "Recorded in a cellar."
+            ]
+        );
     }
 
     #[test]
     fn fallback_and_drift() {
         let body = br#"<html><head><meta property="og:site_name" content="Example"></head><body><div id="bio-text">Bio here</div></body></html>"#;
-        let doc = test_doc("https://music.example.org/", "text/html", body, Some("profile"));
+        let doc = test_doc(
+            "https://music.example.org/",
+            "text/html",
+            body,
+            Some("profile"),
+        );
         let recs = Bandcamp.parse(&doc).unwrap();
         // A custom domain gives no subdomain, so no entity record.
         assert!(recs.entities.is_empty());
         assert_eq!(recs.text.len(), 2);
-        let empty = test_doc("https://example.bandcamp.com/", "text/html", b"<html><body></body></html>", None);
+        let empty = test_doc(
+            "https://example.bandcamp.com/",
+            "text/html",
+            b"<html><body></body></html>",
+            None,
+        );
         assert!(matches!(Bandcamp.parse(&empty), Err(ParseError::Drift(_))));
     }
 
     #[test]
     fn plans() {
-        let r = FetchRef { kind: EntityKind::Band, external_id: Some("example".into()), url: None, hint: None };
-        assert_eq!(Bandcamp.plan(&r, &KnownIds::default()).unwrap()[0].url.as_str(), "https://example.bandcamp.com/");
-        let bad = FetchRef { kind: EntityKind::Band, external_id: Some("a.b/c".into()), url: None, hint: None };
+        let r = FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some("example".into()),
+            url: None,
+            hint: None,
+        };
+        assert_eq!(
+            Bandcamp.plan(&r, &KnownIds::default()).unwrap()[0]
+                .url
+                .as_str(),
+            "https://example.bandcamp.com/"
+        );
+        let bad = FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some("a.b/c".into()),
+            url: None,
+            hint: None,
+        };
         assert!(Bandcamp.plan(&bad, &KnownIds::default()).is_err());
-        assert_eq!(subdomain_of("https://example.bandcamp.com/album/x").as_deref(), Some("example"));
+        assert_eq!(
+            subdomain_of("https://example.bandcamp.com/album/x").as_deref(),
+            Some("example")
+        );
         assert_eq!(subdomain_of("https://bandcamp.com/"), None);
     }
 }

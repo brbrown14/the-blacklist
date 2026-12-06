@@ -44,6 +44,7 @@ warn() { log "WARNING: $*"; WARNINGS=$((WARNINGS + 1)); }
 # Metrics for node-exporter's textfile collector; written atomically.
 write_metrics() {
     # $1 = 1 on success, 0 on failure
+    # shellcheck disable=SC2015 # log when either the write or the rename fails
     {
         echo "# HELP bb_backup_last_run_ok 1 when the last backup run succeeded."
         echo "# TYPE bb_backup_last_run_ok gauge"
@@ -96,6 +97,7 @@ export PGPASSWORD
 mkdir -p "$STAGING_DIR/pg" "$STAGING_DIR/objects" "$STAGING_DIR/meta"
 
 # Free space in staging >= 1.5 x the last dump.
+# shellcheck disable=SC2012 # directory names are dates
 last_dump="$(ls -1d "$STAGING_DIR"/pg/20* 2>/dev/null | tail -n 1 || true)"
 if [ -n "$last_dump" ]; then
     last_kb="$(du -sk "$last_dump" | cut -f1)"

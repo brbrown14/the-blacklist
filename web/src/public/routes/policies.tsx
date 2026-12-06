@@ -41,7 +41,13 @@ function ContactLine(): ReactElement {
   );
 }
 
-function StaticPage({ titleKey, descriptionKey, path, sections, children }: StaticPageProps): ReactElement {
+function StaticPage({
+  titleKey,
+  descriptionKey,
+  path,
+  sections,
+  children,
+}: StaticPageProps): ReactElement {
   useDocumentHead({
     title: pageTitle(t(titleKey)),
     description: t(descriptionKey),
@@ -51,7 +57,9 @@ function StaticPage({ titleKey, descriptionKey, path, sections, children }: Stat
   return (
     <Page narrow>
       <PageHeading>{t(titleKey)}</PageHeading>
-      <p className="mb-6 border-l-4 border-line-strong pl-3 text-sm text-muted">{t("content.draft")}</p>
+      <p className="mb-6 border-l-4 border-line-strong pl-3 text-sm text-muted">
+        {t("content.draft")}
+      </p>
       <ContactLine />
       <ContentSections sections={sections} />
       {children}
@@ -61,25 +69,45 @@ function StaticPage({ titleKey, descriptionKey, path, sections, children }: Stat
 
 export function AboutPage(): ReactElement {
   return (
-    <StaticPage titleKey="about.title" descriptionKey="about.metaDescription" path="/about" sections={aboutSections} />
+    <StaticPage
+      titleKey="about.title"
+      descriptionKey="about.metaDescription"
+      path="/about"
+      sections={aboutSections}
+    />
   );
 }
 
 export function PrivacyPage(): ReactElement {
   return (
-    <StaticPage titleKey="privacy.title" descriptionKey="privacy.metaDescription" path="/privacy" sections={privacySections} />
+    <StaticPage
+      titleKey="privacy.title"
+      descriptionKey="privacy.metaDescription"
+      path="/privacy"
+      sections={privacySections}
+    />
   );
 }
 
 export function TakedownPage(): ReactElement {
   return (
-    <StaticPage titleKey="takedown.title" descriptionKey="takedown.metaDescription" path="/takedown" sections={takedownSections} />
+    <StaticPage
+      titleKey="takedown.title"
+      descriptionKey="takedown.metaDescription"
+      path="/takedown"
+      sections={takedownSections}
+    />
   );
 }
 
 export function CrawlerPage(): ReactElement {
   return (
-    <StaticPage titleKey="crawler.title" descriptionKey="crawler.metaDescription" path="/crawler" sections={crawlerSections} />
+    <StaticPage
+      titleKey="crawler.title"
+      descriptionKey="crawler.metaDescription"
+      path="/crawler"
+      sections={crawlerSections}
+    />
   );
 }
 
@@ -146,7 +174,10 @@ export function parseTransparency(json: unknown): TransparencyReport[] {
 }
 
 async function fetchTransparency(signal: AbortSignal): Promise<TransparencyReport[]> {
-  const response = await fetch(TRANSPARENCY_URL, { signal, headers: { Accept: "application/json" } });
+  const response = await fetch(TRANSPARENCY_URL, {
+    signal,
+    headers: { Accept: "application/json" },
+  });
   if (!response.ok) return [];
   const type = response.headers.get("Content-Type") ?? "";
   if (!type.includes("json")) return [];
@@ -193,13 +224,23 @@ function TransparencyLog(): ReactElement {
           {report.changes.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
-                <caption className="mb-1 text-left font-semibold">{t("transparency.changesCaption")}</caption>
+                <caption className="mb-1 text-left font-semibold">
+                  {t("transparency.changesCaption")}
+                </caption>
                 <thead>
                   <tr>
-                    <th scope="col" className={head}>{t("transparency.colDate")}</th>
-                    <th scope="col" className={head}>{t("transparency.colBand")}</th>
-                    <th scope="col" className={head}>{t("transparency.colChange")}</th>
-                    <th scope="col" className={head}>{t("transparency.colReason")}</th>
+                    <th scope="col" className={head}>
+                      {t("transparency.colDate")}
+                    </th>
+                    <th scope="col" className={head}>
+                      {t("transparency.colBand")}
+                    </th>
+                    <th scope="col" className={head}>
+                      {t("transparency.colChange")}
+                    </th>
+                    <th scope="col" className={head}>
+                      {t("transparency.colReason")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

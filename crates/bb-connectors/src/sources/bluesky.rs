@@ -1,6 +1,6 @@
 //! Bluesky (`sources/bluesky.md`, ADR I-15): public posts of accounts that
 //! belong to an entity — a primary source for statements and disavowals.
-//! Read through the public AppView API (`api_terms` basis); no login.
+//! Read through the public `AppView` API (`api_terms` basis); no login.
 //!
 //! One feed page is fetched per run. Each post worth keeping is carved out
 //! into its own document (`SubDoc`), so that a claim cites one post, with
@@ -23,8 +23,8 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    ApiEndpoint, Backfill, Connector, DocMeta, ExtRef, FetchRef, FetchRequest, FollowUp, KnownIds, ParseError, ParsedRecords, RawDoc, SubDoc,
-    TextOutput,
+    ApiEndpoint, Backfill, Connector, DocMeta, ExtRef, FetchRef, FetchRequest, FollowUp, KnownIds,
+    ParseError, ParsedRecords, RawDoc, SubDoc, TextOutput,
 };
 use crate::html::parse_time;
 use crate::sources::{arr_at, drift, str_at, url_with};
@@ -58,7 +58,10 @@ impl Bluesky {
 /// Whether a string is a handle or a DID.
 #[must_use]
 pub fn is_actor(s: &str) -> bool {
-    let ok_chars = |x: &str| x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '_'));
+    let ok_chars = |x: &str| {
+        x.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '_'))
+    };
     !s.is_empty() && s.len() <= 253 && ok_chars(s) && (s.starts_with("did:") || s.contains('.'))
 }
 
@@ -71,7 +74,9 @@ pub fn post_url(at_uri: &str) -> Option<String> {
     if parts.next()? != "app.bsky.feed.post" {
         return None;
     }
-    let rkey = parts.next().filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric()))?;
+    let rkey = parts
+        .next()
+        .filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric()))?;
     Some(format!("https://bsky.app/profile/{did}/post/{rkey}"))
 }
 
@@ -88,11 +93,17 @@ impl Bluesky {
             let Some(post) = item.get("post") else {
                 continue;
             };
-            let (Some(uri), Some(text)) = (str_at(post, &["uri"]), str_at(post, &["record", "text"])) else {
+            let (Some(uri), Some(text)) =
+                (str_at(post, &["uri"]), str_at(post, &["record", "text"]))
+            else {
                 continue;
             };
             let author_handle = str_at(post, &["author", "handle"]).unwrap_or("");
-            let is_repost = item.get("reason").and_then(|r| r.get("$type")).and_then(Value::as_str).is_some_and(|t| t.ends_with("reasonRepost"));
+            let is_repost = item
+                .get("reason")
+                .and_then(|r| r.get("$type"))
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.ends_with("reasonRepost"));
             if is_repost {
                 if self.terms.hits(text) {
                     reposts.push(TextBlock::field(format!("Reposted @{author_handle}"), text));
@@ -121,7 +132,8 @@ impl Bluesky {
             out.sub_docs.push(SubDoc {
                 url,
                 content_type: "application/json".to_owned(),
-                body: serde_json::to_vec(&body).map_err(|e| ParseError::Malformed(e.to_string()))?,
+                body: serde_json::to_vec(&body)
+                    .map_err(|e| ParseError::Malformed(e.to_string()))?,
                 tag: "post".to_owned(),
                 published_at: str_at(post, &["record", "createdAt"]).and_then(parse_time),
             });
@@ -135,7 +147,12 @@ impl Bluesky {
         }
         if let (Some(cursor), Some(r)) = (str_at(&value, &["cursor"]), doc.fetch_ref.as_ref()) {
             if let Some(actor_id) = r.external_id.clone() {
-                let next = FetchRef { kind: r.kind, external_id: Some(actor_id), url: None, hint: Some(format!("cursor:{cursor}")) };
+                let next = FetchRef {
+                    kind: r.kind,
+                    external_id: Some(actor_id),
+                    url: None,
+                    hint: Some(format!("cursor:{cursor}")),
+                };
                 let mut follow = FollowUp::same_entity("bluesky", next, PRIORITY_PAGE);
                 follow.only_if_new = true;
                 out.follow.push(follow);
@@ -146,9 +163,13 @@ impl Bluesky {
 
     fn parse_post(doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
         let value = doc.json()?;
-        let text = str_at(&value, &["text"]).ok_or_else(|| ParseError::Malformed("post without text".to_owned()))?;
+        let text = str_at(&value, &["text"])
+            .ok_or_else(|| ParseError::Malformed("post without text".to_owned()))?;
         let handle = str_at(&value, &["author", "handle"]).unwrap_or("unknown");
-        let lang = arr_at(&value, "langs").first().and_then(Value::as_str).map(|l| l.chars().take(2).collect::<String>().to_lowercase());
+        let lang = arr_at(&value, "langs")
+            .first()
+            .and_then(Value::as_str)
+            .map(|l| l.chars().take(2).collect::<String>().to_lowercase());
         Ok(ParsedRecords {
             text: TextOutput::Blocks(vec![TextBlock::new(BlockKind::Paragraph, text)]),
             doc_meta: DocMeta {
@@ -172,7 +193,14 @@ impl Connector for Bluesky {
     }
 
     fn applies_to(&self, kind: EntityKind) -> bool {
-        matches!(kind, EntityKind::Band | EntityKind::Person | EntityKind::Label | EntityKind::Festival | EntityKind::Org)
+        matches!(
+            kind,
+            EntityKind::Band
+                | EntityKind::Person
+                | EntityKind::Label
+                | EntityKind::Festival
+                | EntityKind::Org
+        )
     }
 
     fn backfill(&self) -> Backfill {
@@ -184,7 +212,11 @@ impl Connector for Bluesky {
     }
 
     fn interval_multiplier(&self, tier: Option<i16>) -> Option<f64> {
-        Some(if tier.is_some_and(|t| t >= 3) { 1.0 } else { 3.0 })
+        Some(if tier.is_some_and(|t| t >= 3) {
+            1.0
+        } else {
+            3.0
+        })
     }
 
     fn interval_cap_days(&self, tier: Option<i16>) -> Option<f64> {
@@ -200,12 +232,18 @@ impl Connector for Bluesky {
         if !is_actor(actor) {
             return Err(Error::invalid(format!("bluesky actor {actor:?}")));
         }
-        let mut params = vec![("actor", actor), ("limit", "50"), ("filter", "posts_no_replies")];
+        let mut params = vec![
+            ("actor", actor),
+            ("limit", "50"),
+            ("filter", "posts_no_replies"),
+        ];
         if let Some(cursor) = r.hint.as_deref().and_then(|h| h.strip_prefix("cursor:")) {
             params.push(("cursor", cursor));
         }
         // A feed page changes with every post: no validators, always read.
-        Ok(vec![FetchRequest::json(url_with(FEED, &params)?).tag("feed").index()])
+        Ok(vec![FetchRequest::json(url_with(FEED, &params)?)
+            .tag("feed")
+            .index()])
     }
 
     fn parse(&self, doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
@@ -228,8 +266,14 @@ mod tests {
 
     #[test]
     fn urls_and_actors() {
-        assert_eq!(post_url("at://did:plc:abc123/app.bsky.feed.post/3kxyz").as_deref(), Some("https://bsky.app/profile/did:plc:abc123/post/3kxyz"));
-        assert_eq!(post_url("at://did:plc:abc123/app.bsky.feed.like/3kxyz"), None);
+        assert_eq!(
+            post_url("at://did:plc:abc123/app.bsky.feed.post/3kxyz").as_deref(),
+            Some("https://bsky.app/profile/did:plc:abc123/post/3kxyz")
+        );
+        assert_eq!(
+            post_url("at://did:plc:abc123/app.bsky.feed.like/3kxyz"),
+            None
+        );
         assert!(is_actor("example.bsky.social"));
         assert!(is_actor("did:plc:abc123"));
         assert!(!is_actor("no spaces.allowed"));
@@ -251,21 +295,45 @@ mod tests {
                  "reason": {"$type": "app.bsky.feed.defs#reasonRepost"}}
             ]
         });
-        let mut doc = test_doc("https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=x", "application/json", body.to_string().as_bytes(), Some("feed"));
-        doc.fetch_ref = Some(FetchRef { kind: EntityKind::Band, external_id: Some("example.bsky.social".into()), url: None, hint: None });
+        let mut doc = test_doc(
+            "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=x",
+            "application/json",
+            body.to_string().as_bytes(),
+            Some("feed"),
+        );
+        doc.fetch_ref = Some(FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some("example.bsky.social".into()),
+            url: None,
+            hint: None,
+        });
         let recs = connector().parse(&doc).unwrap();
         assert_eq!(recs.sub_docs.len(), 1);
-        assert_eq!(recs.sub_docs[0].url, "https://bsky.app/profile/did:plc:abc/post/1");
+        assert_eq!(
+            recs.sub_docs[0].url,
+            "https://bsky.app/profile/did:plc:abc/post/1"
+        );
         assert!(recs.sub_docs[0].published_at.is_some());
         assert_eq!(recs.self_ids, vec![ExtRef::new("bluesky", "did:plc:abc")]);
         assert!(recs.text.is_empty());
         assert_eq!(recs.follow.len(), 1);
         assert!(recs.follow[0].only_if_new);
-        assert_eq!(recs.follow[0].fetch_ref.hint.as_deref(), Some("cursor:2026-01-01T00:00:00Z"));
+        assert_eq!(
+            recs.follow[0].fetch_ref.hint.as_deref(),
+            Some("cursor:2026-01-01T00:00:00Z")
+        );
 
-        let post = test_doc(&recs.sub_docs[0].url, "application/json", &recs.sub_docs[0].body, Some("post"));
+        let post = test_doc(
+            &recs.sub_docs[0].url,
+            "application/json",
+            &recs.sub_docs[0].body,
+            Some("post"),
+        );
         let parsed = connector().parse(&post).unwrap();
-        assert_eq!(parsed.doc_meta.title.as_deref(), Some("Post by @example.bsky.social"));
+        assert_eq!(
+            parsed.doc_meta.title.as_deref(),
+            Some("Post by @example.bsky.social")
+        );
         assert_eq!(parsed.doc_meta.lang.as_deref(), Some("en"));
         assert_eq!(parsed.text.len(), 1);
     }
@@ -273,11 +341,21 @@ mod tests {
     #[test]
     fn plan_and_drift() {
         let c = connector();
-        let r = FetchRef { kind: EntityKind::Band, external_id: Some("example.bsky.social".into()), url: None, hint: Some("cursor:abc".into()) };
+        let r = FetchRef {
+            kind: EntityKind::Band,
+            external_id: Some("example.bsky.social".into()),
+            url: None,
+            hint: Some("cursor:abc".into()),
+        };
         let reqs = c.plan(&r, &KnownIds::default()).unwrap();
         assert!(reqs[0].url.as_str().ends_with("&cursor=abc"));
         assert!(!reqs[0].conditional);
-        let bad = test_doc("https://public.api.bsky.app/xrpc/x", "application/json", b"{}", Some("feed"));
+        let bad = test_doc(
+            "https://public.api.bsky.app/xrpc/x",
+            "application/json",
+            b"{}",
+            Some("feed"),
+        );
         assert!(matches!(c.parse(&bad), Err(ParseError::Drift(_))));
     }
 }

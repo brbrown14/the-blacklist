@@ -134,7 +134,9 @@ pub struct Fetcher {
 
 impl std::fmt::Debug for Fetcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Fetcher").field("replay", &self.replay.is_some()).finish_non_exhaustive()
+        f.debug_struct("Fetcher")
+            .field("replay", &self.replay.is_some())
+            .finish_non_exhaustive()
     }
 }
 
@@ -155,7 +157,8 @@ impl Fetcher {
         } else {
             (Some(Transport::new(Arc::clone(&env.cfg))?), None)
         };
-        let _ = canon::load_public_suffix_list(&Path::new(&f.seed_dir).join("public_suffix_list.dat"));
+        let _ =
+            canon::load_public_suffix_list(&Path::new(&f.seed_dir).join("public_suffix_list.dat"));
         Ok(Self {
             env: env.clone(),
             gate: Gate::new(access, token),
@@ -185,7 +188,12 @@ impl Fetcher {
     /// budget, open breaker) — the caller defers the job; `Upstream` for
     /// transient failures; `upstream_fatal` for responses that will not get
     /// better by retrying.
-    pub async fn get(&self, connector: &str, req: &FetchRequest, cond: Option<&Conditional>) -> Result<FetchOutcome> {
+    pub async fn get(
+        &self,
+        connector: &str,
+        req: &FetchRequest,
+        cond: Option<&Conditional>,
+    ) -> Result<FetchOutcome> {
         let outcome = self.get_inner(connector, req, cond).await;
         let label = match &outcome {
             Ok(FetchOutcome::Fetched(_)) => "fetched",
@@ -199,7 +207,12 @@ impl Fetcher {
         outcome
     }
 
-    async fn get_inner(&self, connector: &str, req: &FetchRequest, cond: Option<&Conditional>) -> Result<FetchOutcome> {
+    async fn get_inner(
+        &self,
+        connector: &str,
+        req: &FetchRequest,
+        cond: Option<&Conditional>,
+    ) -> Result<FetchOutcome> {
         let mut url = req.url.clone();
         let mut redirects: Vec<String> = Vec::new();
         let max_redirects = usize::from(self.env.cfg.fetch.max_redirects);
@@ -211,16 +224,25 @@ impl Fetcher {
             let domain = canon::registrable_domain(&url);
             {
                 let mut conn = bb_db::acquire(&self.env.pool).await?;
-                if repo::source::is_suppressed(&mut conn, "url", &[canonical.as_str().to_owned()]).await?
-                    || repo::source::is_suppressed(&mut conn, "domain", &[domain.clone()]).await?
+                if repo::source::is_suppressed(&mut conn, "url", &[canonical.as_str().to_owned()])
+                    .await?
+                    || repo::source::is_suppressed(
+                        &mut conn,
+                        "domain",
+                        std::slice::from_ref(&domain),
+                    )
+                    .await?
                 {
-                    return Ok(FetchOutcome::Denied { reason: DenyReason::Suppressed });
+                    return Ok(FetchOutcome::Denied {
+                        reason: DenyReason::Suppressed,
+                    });
                 }
             }
             let hop = if self.replay.is_some() {
                 self.replay_hop(connector, &url).await?
             } else {
-                self.live_hop(connector, &url, &domain, req.accept, cond).await?
+                self.live_hop(connector, &url, &domain, req.accept, cond)
+                    .await?
             };
             let (resp, basis, robots_hash) = match hop {
                 Hop::Denied(reason) => return Ok(FetchOutcome::Denied { reason }),
@@ -229,17 +251,28 @@ impl Fetcher {
             match resp.status {
                 301 | 302 | 303 | 307 | 308 => {
                     let Some(location) = resp.header("location") else {
-                        return Err(Error::upstream_fatal(domain, format!("redirect {} without Location", resp.status)));
+                        return Err(Error::upstream_fatal(
+                            domain,
+                            format!("redirect {} without Location", resp.status),
+                        ));
                     };
-                    let next = url.join(location).map_err(|e| Error::upstream_fatal(domain.clone(), format!("bad redirect: {e}")))?;
+                    let next = url.join(location).map_err(|e| {
+                        Error::upstream_fatal(domain.clone(), format!("bad redirect: {e}"))
+                    })?;
                     redirects.push(next.as_str().to_owned());
                     if redirects.len() > max_redirects {
-                        return Ok(FetchOutcome::Denied { reason: DenyReason::TooManyRedirects });
+                        return Ok(FetchOutcome::Denied {
+                            reason: DenyReason::TooManyRedirects,
+                        });
                     }
                     url = next;
                 }
                 304 => return Ok(FetchOutcome::NotModified),
-                404 | 410 => return Ok(FetchOutcome::Gone { status: resp.status }),
+                404 | 410 => {
+                    return Ok(FetchOutcome::Gone {
+                        status: resp.status,
+                    })
+                }
                 200..=299 => {
                     return Ok(FetchOutcome::Fetched(Box::new(Fetched {
                         requested_url: req.url.as_str().to_owned(),
@@ -256,7 +289,9 @@ impl Fetcher {
                         fetched_at: self.env.clock.now(),
                     })));
                 }
-                500..=599 => return Err(Error::upstream(domain, format!("status {}", resp.status))),
+                500..=599 => {
+                    return Err(Error::upstream(domain, format!("status {}", resp.status)))
+                }
                 other => return Err(Error::upstream_fatal(domain, format!("status {other}"))),
             }
         }
@@ -280,7 +315,12 @@ impl Fetcher {
                         status: i16::try_from(meta.status).unwrap_or(500),
                         fetched_at: self.env.clock.now(),
                     },
-                    None => RobotsRow { origin: canon::origin(url), body: None, status: 404, fetched_at: self.env.clock.now() },
+                    None => RobotsRow {
+                        origin: canon::origin(url),
+                        body: None,
+                        status: 404,
+                        fetched_at: self.env.clock.now(),
+                    },
                 };
                 let state = RobotsState::from_row(&row, self.gate.token());
                 match self.gate.robots_permit(url, &state) {
@@ -290,21 +330,53 @@ impl Fetcher {
             }
         };
         let Some((meta, body)) = store.load(connector, url.as_str()).await? else {
-            return Err(Error::upstream_fatal("replay", format!("no fixture for {connector} GET {url} under {}", store.dir().display())));
+            return Err(Error::upstream_fatal(
+                "replay",
+                format!(
+                    "no fixture for {connector} GET {url} under {}",
+                    store.dir().display()
+                ),
+            ));
         };
-        let content_type = meta.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| client::media_type(v));
-        let headers = meta.headers.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.clone())).collect();
-        Ok(Hop::Response(RawResponse { status: meta.status, headers, content_type, body: Bytes::from(body) }, basis, robots_hash))
+        let content_type = meta
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+            .map(|(_, v)| client::media_type(v));
+        let headers = meta
+            .headers
+            .iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
+            .collect();
+        Ok(Hop::Response(
+            RawResponse {
+                status: meta.status,
+                headers,
+                content_type,
+                body: Bytes::from(body),
+            },
+            basis,
+            robots_hash,
+        ))
     }
 
     /// One hop over the network.
-    async fn live_hop(&self, connector: &str, url: &Url, domain: &str, accept: &str, cond: Option<&Conditional>) -> Result<Hop> {
+    async fn live_hop(
+        &self,
+        connector: &str,
+        url: &Url,
+        domain: &str,
+        accept: &str,
+        cond: Option<&Conditional>,
+    ) -> Result<Hop> {
         let Some(transport) = &self.transport else {
             return Err(Error::internal("transport missing"));
         };
         let f = &self.env.cfg.fetch;
         if f.contact_email.is_empty() && f.contact_url.is_empty() {
-            return Err(Error::forbidden("live fetching needs fetch.contact_email or fetch.contact_url (G-11)"));
+            return Err(Error::forbidden(
+                "live fetching needs fetch.contact_email or fetch.contact_url (G-11)",
+            ));
         }
         let now = self.env.clock.now();
         let default_delay = i32::try_from(f.default_delay_ms).unwrap_or(i32::MAX);
@@ -318,8 +390,13 @@ impl Fetcher {
         let mut probing = false;
         if let Some(until) = row.blocked_until {
             if until > now {
-                let secs = u64::try_from((until - now).whole_seconds()).unwrap_or(60).max(1);
-                return Err(Error::rate_limited(format!("{domain} is paused (circuit breaker)"), Some(secs)));
+                let secs = u64::try_from((until - now).whole_seconds())
+                    .unwrap_or(60)
+                    .max(1);
+                return Err(Error::rate_limited(
+                    format!("{domain} is paused (circuit breaker)"),
+                    Some(secs),
+                ));
             }
             probing = row.breaker_trips > 0;
         }
@@ -331,16 +408,16 @@ impl Fetcher {
             Some(Err(reason)) => return Ok(Hop::Denied(reason)),
             None => {
                 let state = self.robots_state(transport, url, false).await?;
-                match robots::effective_delay_ms(delay_ms, state.crawl_delay_ms) {
-                    Some(ms) => delay_ms = ms,
-                    None => {
-                        // Crawl-delay above the ceiling: the site does not
-                        // want crawlers; switch the domain off for review.
-                        let mut conn = bb_db::acquire(&self.env.pool).await?;
-                        repo::source::set_block(&mut conn, domain, None, row.breaker_trips, false).await?;
-                        tracing::warn!(domain, "crawl-delay above the ceiling; domain disabled");
-                        return Ok(Hop::Denied(DenyReason::CrawlDelay));
-                    }
+                if let Some(ms) = robots::effective_delay_ms(delay_ms, state.crawl_delay_ms) {
+                    delay_ms = ms;
+                } else {
+                    // Crawl-delay above the ceiling: the site does not
+                    // want crawlers; switch the domain off for review.
+                    let mut conn = bb_db::acquire(&self.env.pool).await?;
+                    repo::source::set_block(&mut conn, domain, None, row.breaker_trips, false)
+                        .await?;
+                    tracing::warn!(domain, "crawl-delay above the ceiling; domain disabled");
+                    return Ok(Hop::Denied(DenyReason::CrawlDelay));
                 }
                 match self.gate.robots_permit(url, &state) {
                     Ok(p) => p,
@@ -357,17 +434,42 @@ impl Fetcher {
         {
             let mut conn = bb_db::acquire(&self.env.pool).await?;
             let day = self.env.clock.today();
-            let connector_cap = self.gate.access(connector).and_then(|a| a.daily_cap).map(|c| i32::try_from(c).unwrap_or(i32::MAX));
-            let ok = repo::crawl::budget_try_consume(&mut conn, &format!("domain:{domain}"), day, row.daily_cap).await?
-                && repo::crawl::budget_try_consume(&mut conn, &format!("connector:{connector}"), day, connector_cap).await?;
+            let connector_cap = self
+                .gate
+                .access(connector)
+                .and_then(|a| a.daily_cap)
+                .map(|c| i32::try_from(c).unwrap_or(i32::MAX));
+            let ok = repo::crawl::budget_try_consume(
+                &mut conn,
+                &format!("domain:{domain}"),
+                day,
+                row.daily_cap,
+            )
+            .await?
+                && repo::crawl::budget_try_consume(
+                    &mut conn,
+                    &format!("connector:{connector}"),
+                    day,
+                    connector_cap,
+                )
+                .await?;
             if !ok {
-                return Err(Error::rate_limited(format!("daily budget for {domain} / {connector} is used up"), Some(secs_to_midnight(now))));
+                return Err(Error::rate_limited(
+                    format!("daily budget for {domain} / {connector} is used up"),
+                    Some(secs_to_midnight(now)),
+                ));
             }
         }
-        let _global = self.slots.acquire().await.map_err(|_| Error::internal("fetch semaphore closed"))?;
+        let _global = self
+            .slots
+            .acquire()
+            .await
+            .map_err(|_| Error::internal("fetch semaphore closed"))?;
         let basis = permit.basis();
         let robots_hash = permit.robots_hash().map(str::to_owned);
-        let sent = transport.send(connector, permit, accept, cond, BodyCap::Standard).await;
+        let sent = transport
+            .send(connector, permit, accept, cond, BodyCap::Standard)
+            .await;
         drop(slot);
         let resp = match sent {
             Ok(r) => r,
@@ -388,20 +490,27 @@ impl Fetcher {
         if breaker::is_block_signal(resp.status, resp.header("cf-mitigated"), &resp.body) {
             let pause = self.block_signal(&key, domain, &row, probing).await?;
             return Err(match pause {
-                Some(secs) => Error::rate_limited(format!("{domain} answered {} (block signal)", resp.status), Some(secs)),
+                Some(secs) => Error::rate_limited(
+                    format!("{domain} answered {} (block signal)", resp.status),
+                    Some(secs),
+                ),
                 None => Error::upstream(domain, format!("status {} (block signal)", resp.status)),
             });
         }
         if resp.status == 429 || resp.status == 503 {
             self.limiter.slow_down(&key);
-            let secs = breaker::retry_after_secs(resp.header("retry-after"), now).unwrap_or(DEFAULT_BACKOFF_SECS);
+            let secs = breaker::retry_after_secs(resp.header("retry-after"), now)
+                .unwrap_or(DEFAULT_BACKOFF_SECS);
             self.limiter.hold(&key, Duration::from_secs(secs));
             if resp.header("retry-after").is_some() {
                 let until = now + time::Duration::seconds(i64::try_from(secs).unwrap_or(3600));
                 let mut conn = bb_db::acquire(&self.env.pool).await?;
                 repo::source::set_blocked_until(&mut conn, domain, Some(until)).await?;
             }
-            return Err(Error::rate_limited(format!("{domain} answered {}", resp.status), Some(secs)));
+            return Err(Error::rate_limited(
+                format!("{domain} answered {}", resp.status),
+                Some(secs),
+            ));
         }
         self.limiter.note_success(&key);
         if probing && resp.status < 400 {
@@ -420,7 +529,10 @@ impl Fetcher {
                 Ok(slot) => return Ok(slot),
                 Err(wait) => {
                     if waited + wait > MAX_INLINE_WAIT {
-                        return Err(Error::rate_limited(format!("rate limit for {key}"), Some(wait.as_secs().max(1))));
+                        return Err(Error::rate_limited(
+                            format!("rate limit for {key}"),
+                            Some(wait.as_secs().max(1)),
+                        ));
                     }
                     tokio::time::sleep(wait).await;
                     waited += wait;
@@ -431,16 +543,24 @@ impl Fetcher {
 
     /// Records one block signal and applies the breaker's decision. Returns
     /// the pause in seconds when the breaker opened.
-    async fn block_signal(&self, key: &str, domain: &str, row: &SourceDomain, probing: bool) -> Result<Option<u64>> {
+    async fn block_signal(
+        &self,
+        key: &str,
+        domain: &str,
+        row: &SourceDomain,
+        probing: bool,
+    ) -> Result<Option<u64>> {
         let in_window = self.limiter.note_block_signal(key);
-        metrics::counter!("bb_fetch_block_signals_total", "domain" => domain.to_owned()).increment(1);
+        metrics::counter!("bb_fetch_block_signals_total", "domain" => domain.to_owned())
+            .increment(1);
         let now = self.env.clock.now();
         match breaker::on_block_signal(in_window, row.breaker_trips, row.strict, probing) {
             BreakerAction::Counted => Ok(None),
             BreakerAction::Open { for_secs, trips } => {
                 self.limiter.clear_block_signals(key);
                 self.limiter.hold(key, Duration::from_secs(for_secs));
-                let until = now + time::Duration::seconds(i64::try_from(for_secs).unwrap_or(86_400));
+                let until =
+                    now + time::Duration::seconds(i64::try_from(for_secs).unwrap_or(86_400));
                 let mut conn = bb_db::acquire(&self.env.pool).await?;
                 repo::source::set_block(&mut conn, domain, Some(until), trips, true).await?;
                 tracing::warn!(domain, for_secs, trips, "circuit breaker opened");
@@ -450,18 +570,30 @@ impl Fetcher {
                 self.limiter.clear_block_signals(key);
                 let mut conn = bb_db::acquire(&self.env.pool).await?;
                 repo::source::set_block(&mut conn, domain, None, trips, false).await?;
-                let entry = repo::audit::AuditEntry::new(repo::audit::actor::system("fetch"), "source_domain.auto_disable")
-                    .target("source_domain", domain)
-                    .payload(serde_json::json!({ "trips": trips }));
+                let entry = repo::audit::AuditEntry::new(
+                    repo::audit::actor::system("fetch"),
+                    "source_domain.auto_disable",
+                )
+                .target("source_domain", domain)
+                .payload(serde_json::json!({ "trips": trips }));
                 repo::audit::append(&mut conn, &entry).await?;
-                tracing::error!(domain, trips, "domain disabled after repeated block signals; needs a human");
+                tracing::error!(
+                    domain,
+                    trips,
+                    "domain disabled after repeated block signals; needs a human"
+                );
                 Ok(Some(86_400))
             }
         }
     }
 
     /// robots.txt state of a URL's origin: memory → `robots_cache` → network.
-    async fn robots_state(&self, transport: &Transport, url: &Url, force: bool) -> Result<RobotsState> {
+    async fn robots_state(
+        &self,
+        transport: &Transport,
+        url: &Url,
+        force: bool,
+    ) -> Result<RobotsState> {
         let origin = canon::origin(url);
         let now = self.env.clock.now();
         let ttl = self.env.cfg.fetch.robots_ttl_secs;
@@ -492,10 +624,22 @@ impl Fetcher {
             let Ok(permit) = self.gate.robots_txt_permit(&robots_url) else {
                 break;
             };
-            match transport.send("_robots", permit, "text/plain,*/*;q=0.5", None, BodyCap::Robots).await {
+            match transport
+                .send(
+                    "_robots",
+                    permit,
+                    "text/plain,*/*;q=0.5",
+                    None,
+                    BodyCap::Robots,
+                )
+                .await
+            {
                 Ok(resp) => {
                     if matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
-                        match resp.header("location").and_then(|l| robots_url.join(l).ok()) {
+                        match resp
+                            .header("location")
+                            .and_then(|l| robots_url.join(l).ok())
+                        {
                             Some(next) => {
                                 robots_url = next;
                                 continue;
@@ -513,7 +657,12 @@ impl Fetcher {
                 Err(_) => break,
             }
         }
-        let row = RobotsRow { origin: origin.clone(), body, status, fetched_at: now };
+        let row = RobotsRow {
+            origin: origin.clone(),
+            body,
+            status,
+            fetched_at: now,
+        };
         let mut conn = bb_db::acquire(&self.env.pool).await?;
         repo::source::robots_put(&mut conn, &row).await?;
         let state = RobotsState::from_row(&row, self.gate.token());
@@ -532,7 +681,8 @@ impl Fetcher {
         let Some(transport) = &self.transport else {
             return Ok(());
         };
-        let url = Url::parse(origin).map_err(|e| Error::invalid(format!("origin {origin}: {e}")))?;
+        let url =
+            Url::parse(origin).map_err(|e| Error::invalid(format!("origin {origin}: {e}")))?;
         if canon::is_excluded(&url) || !ssrf::host_allowed(&url) {
             return Ok(());
         }
@@ -543,19 +693,30 @@ impl Fetcher {
     /// length. Only URLs on the connector's registered dump surface are
     /// accepted. Returns the number of bytes in the file.
     pub async fn download(&self, connector: &str, url: &Url, dest: &Path) -> Result<u64> {
-        if self.gate.precheck(connector, url).is_err() || self.gate.surface_match(connector, url) != Some(EndpointKind::Dump) {
-            return Err(Error::forbidden(format!("{url} is not a registered dump URL of {connector}")));
+        if self.gate.precheck(connector, url).is_err()
+            || self.gate.surface_match(connector, url) != Some(EndpointKind::Dump)
+        {
+            return Err(Error::forbidden(format!(
+                "{url} is not a registered dump URL of {connector}"
+            )));
         }
         let permit: Permit = match self.gate.api_permit(connector, url) {
             Some(Ok(p)) => p,
-            _ => return Err(Error::forbidden(format!("connector {connector} may not download {url}"))),
+            _ => {
+                return Err(Error::forbidden(format!(
+                    "connector {connector} may not download {url}"
+                )))
+            }
         };
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
         if let Some(store) = &self.replay {
             let Some((_, body)) = store.load(connector, url.as_str()).await? else {
-                return Err(Error::upstream_fatal("replay", format!("no dump fixture for {url}")));
+                return Err(Error::upstream_fatal(
+                    "replay",
+                    format!("no dump fixture for {url}"),
+                ));
             };
             tokio::fs::write(dest, &body).await?;
             return Ok(body.len() as u64);
@@ -573,8 +734,14 @@ impl Fetcher {
             // Range not satisfiable: the file is already complete.
             416 if offset > 0 => Ok(offset),
             404 | 410 => Err(Error::not_found(format!("dump {url}"))),
-            s if s >= 500 => Err(Error::upstream(connector.to_owned(), format!("dump status {s}"))),
-            s => Err(Error::upstream_fatal(connector.to_owned(), format!("dump status {s}"))),
+            s if s >= 500 => Err(Error::upstream(
+                connector.to_owned(),
+                format!("dump status {s}"),
+            )),
+            s => Err(Error::upstream_fatal(
+                connector.to_owned(),
+                format!("dump status {s}"),
+            )),
         }
     }
 }

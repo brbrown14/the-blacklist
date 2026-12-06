@@ -83,7 +83,10 @@ impl TryFrom<EntityRow> for Entity {
             canonical_name: r.canonical_name,
             name_norm: r.name_norm,
             disambiguation: r.disambiguation,
-            country: r.country.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()),
+            country: r
+                .country
+                .map(|c| c.trim().to_owned())
+                .filter(|c| !c.is_empty()),
             begin_year: r.begin_year,
             end_year: r.end_year,
             status: r.status.parse()?,
@@ -102,7 +105,7 @@ impl TryFrom<EntityRow> for Entity {
 /// A new entity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewEntity {
-    /// ID chosen by the caller (UUIDv7).
+    /// ID chosen by the caller (`UUIDv7`).
     pub id: EntityId,
     /// Kind.
     pub kind: EntityKind,
@@ -152,17 +155,21 @@ pub async fn insert(conn: &mut Conn, e: &NewEntity) -> Result<()> {
 
 /// One entity by ID (any status).
 pub async fn get(conn: &mut Conn, id: EntityId) -> Result<Option<Entity>> {
-    let row: Option<EntityRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM entity WHERE id = $1")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<EntityRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM entity WHERE id = $1"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Entity::try_from).transpose()
 }
 
 /// One entity by ID, or `NotFound`.
 pub async fn require(conn: &mut Conn, id: EntityId) -> Result<Entity> {
-    get(conn, id).await?.ok_or_else(|| Error::NotFound(format!("entity {id}")))
+    get(conn, id)
+        .await?
+        .ok_or_else(|| Error::NotFound(format!("entity {id}")))
 }
 
 /// Several entities by ID, in no particular order.
@@ -171,26 +178,37 @@ pub async fn get_many(conn: &mut Conn, ids: &[EntityId]) -> Result<Vec<Entity>> 
         return Ok(Vec::new());
     }
     let raw: Vec<Uuid> = ids.iter().map(|i| i.0).collect();
-    let rows: Vec<EntityRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM entity WHERE id = ANY($1)")))
-        .bind(&raw)
-        .fetch_all(conn)
-        .await
-        .db()?;
+    let rows: Vec<EntityRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM entity WHERE id = ANY($1)"
+    )))
+    .bind(&raw)
+    .fetch_all(conn)
+    .await
+    .db()?;
     rows.into_iter().map(Entity::try_from).collect()
 }
 
 /// The survivor of an entity (itself unless merged).
 pub async fn resolve(conn: &mut Conn, id: EntityId) -> Result<EntityId> {
-    let survivor: Option<Uuid> = sqlx::query_scalar("SELECT resolve_entity($1) WHERE EXISTS (SELECT 1 FROM entity WHERE id = $1)")
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
-    survivor.map(EntityId).ok_or_else(|| Error::NotFound(format!("entity {id}")))
+    let survivor: Option<Uuid> = sqlx::query_scalar(
+        "SELECT resolve_entity($1) WHERE EXISTS (SELECT 1 FROM entity WHERE id = $1)",
+    )
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
+    survivor
+        .map(EntityId)
+        .ok_or_else(|| Error::NotFound(format!("entity {id}")))
 }
 
 /// Active entities with exactly this matching-form name.
-pub async fn find_by_name_norm(conn: &mut Conn, kind: Option<EntityKind>, name_norm: &str, limit: i64) -> Result<Vec<Entity>> {
+pub async fn find_by_name_norm(
+    conn: &mut Conn,
+    kind: Option<EntityKind>,
+    name_norm: &str,
+    limit: i64,
+) -> Result<Vec<Entity>> {
     let rows: Vec<EntityRow> = sqlx::query_as(crate::dynsql(&format!(
         "SELECT {COLS} FROM entity
          WHERE name_norm = $1 AND status = 'active' AND ($2::text IS NULL OR kind = $2::entity_kind)
@@ -226,8 +244,17 @@ pub struct EntityPatch {
 /// currently NULL (the connectors' "fill, do not overwrite" rule); the name
 /// and the scope flag are always written when given (`in_scope` only ever
 /// turns on in that mode).
-pub async fn patch(conn: &mut Conn, id: EntityId, p: &EntityPatch, only_missing: bool) -> Result<()> {
-    let name = p.canonical_name.as_deref().map(|n| nfc(n.trim())).filter(|n| !n.is_empty());
+pub async fn patch(
+    conn: &mut Conn,
+    id: EntityId,
+    p: &EntityPatch,
+    only_missing: bool,
+) -> Result<()> {
+    let name = p
+        .canonical_name
+        .as_deref()
+        .map(|n| nfc(n.trim()))
+        .filter(|n| !n.is_empty());
     let name_norm = name.as_deref().map(match_form);
     sqlx::query(
         "UPDATE entity SET
@@ -299,12 +326,13 @@ pub async fn lock(conn: &mut Conn, ids: &[EntityId]) -> Result<Vec<Entity>> {
     let mut raw: Vec<Uuid> = ids.iter().map(|i| i.0).collect();
     raw.sort_unstable();
     raw.dedup();
-    let rows: Vec<EntityRow> =
-        sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM entity WHERE id = ANY($1) ORDER BY id FOR UPDATE")))
-            .bind(&raw)
-            .fetch_all(conn)
-            .await
-            .db()?;
+    let rows: Vec<EntityRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM entity WHERE id = ANY($1) ORDER BY id FOR UPDATE"
+    )))
+    .bind(&raw)
+    .fetch_all(conn)
+    .await
+    .db()?;
     rows.into_iter().map(Entity::try_from).collect()
 }
 
@@ -328,7 +356,11 @@ pub struct ExternalId {
 }
 
 /// The entity that owns an external ID, resolved to its survivor.
-pub async fn find_by_external_id(conn: &mut Conn, source: &str, external_id: &str) -> Result<Option<EntityId>> {
+pub async fn find_by_external_id(
+    conn: &mut Conn,
+    source: &str,
+    external_id: &str,
+) -> Result<Option<EntityId>> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT COALESCE(e.merged_into, e.id) FROM entity_external_id x JOIN entity e ON e.id = x.entity_id
          WHERE x.source = $1 AND x.external_id = $2",
@@ -354,7 +386,9 @@ pub async fn add_external_id(
     asserted_by: &str,
 ) -> Result<EntityId> {
     if !bb_core::enums::EXTERNAL_ID_SOURCES.contains(&source) {
-        return Err(Error::Invalid(format!("unknown external ID source {source}")));
+        return Err(Error::Invalid(format!(
+            "unknown external ID source {source}"
+        )));
     }
     sqlx::query(
         "INSERT INTO entity_external_id (entity_id, source, external_id, url, asserted_by)
@@ -369,12 +403,14 @@ pub async fn add_external_id(
     .execute(&mut *conn)
     .await
     .db()?;
-    let owner: Uuid = sqlx::query_scalar("SELECT entity_id FROM entity_external_id WHERE source = $1 AND external_id = $2")
-        .bind(source)
-        .bind(external_id)
-        .fetch_one(conn)
-        .await
-        .db()?;
+    let owner: Uuid = sqlx::query_scalar(
+        "SELECT entity_id FROM entity_external_id WHERE source = $1 AND external_id = $2",
+    )
+    .bind(source)
+    .bind(external_id)
+    .fetch_one(conn)
+    .await
+    .db()?;
     Ok(EntityId(owner))
 }
 

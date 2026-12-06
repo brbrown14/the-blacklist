@@ -89,7 +89,11 @@ def feature_matrix(rows: Sequence[Mapping[str, Any]], names: Sequence[str]) -> n
 
 def targets(tiers: Sequence[int]) -> dict[str, np.ndarray]:
     t = np.asarray(tiers, dtype=np.int64)
-    return {"serious": (t >= 3).astype(np.int64), "explicit": (t == 4).astype(np.int64), "concern": (t >= 1).astype(np.int64)}
+    return {
+        "serious": (t >= 3).astype(np.int64),
+        "explicit": (t == 4).astype(np.int64),
+        "concern": (t >= 1).astype(np.int64),
+    }
 
 
 def hidden_columns(head: str, names: Sequence[str]) -> list[int]:
@@ -199,13 +203,15 @@ def fit_head(head: str, x: np.ndarray, y: np.ndarray, groups: Sequence[str], nam
             continue
         loss = _logloss(y[done], oof[done])
         if best is None or loss < best[0] - 1e-9:
-            best = (loss, combo, int(round(float(np.mean(rounds)))), oof)
+            best = (loss, combo, round(float(np.mean(rounds))), oof)
     if best is None:
         raise RuntimeError(f"scorer head {head}: no cross-validation fold had both classes")
     loss, combo, n_rounds, oof = best
-    final = lgb.train(_params(head, names, seed, combo), lgb.Dataset(x, label=y), num_boost_round=max(n_rounds, 10))
+    final = lgb.train(
+        _params(head, names, seed, combo), lgb.Dataset(x, label=y), num_boost_round=max(n_rounds, 10)
+    )
     oof = np.where(np.isnan(oof), final.predict(x), oof)
-    return final, oof, {"params": combo, "rounds": max(n_rounds, 10), "cv_logloss": loss, "n_rows": int(len(y))}
+    return final, oof, {"params": combo, "rounds": max(n_rounds, 10), "cv_logloss": loss, "n_rows": len(y)}
 
 
 def predict_head(head: str, booster, x: np.ndarray, names: Sequence[str]) -> np.ndarray:
@@ -220,7 +226,10 @@ def _head_to_onnx(booster, n_features: int, opset: int):
     from onnxmltools.convert.common.data_types import FloatTensorType
 
     return convert_lightgbm(
-        booster, initial_types=[("features", FloatTensorType([None, n_features]))], zipmap=False, target_opset=opset
+        booster,
+        initial_types=[("features", FloatTensorType([None, n_features]))],
+        zipmap=False,
+        target_opset=opset,
     )
 
 
@@ -272,7 +281,9 @@ def export_onnx(boosters: Mapping[str, Any], names: Sequence[str], path: Path, o
         else:
             index = numpy_helper.from_array(np.array(column, dtype=np.int64), name=f"{head}/positive_column")
             initializers.append(index)
-            nodes.append(helper.make_node("Gather", [source, index.name], [out_name], axis=1, name=f"{head}/output"))
+            nodes.append(
+                helper.make_node("Gather", [source, index.name], [out_name], axis=1, name=f"{head}/output")
+            )
         for imp in prefixed.opset_import:
             opsets[imp.domain] = max(opsets.get(imp.domain, 0), imp.version)
         ir_version = max(ir_version, prefixed.ir_version)
@@ -284,7 +295,9 @@ def export_onnx(boosters: Mapping[str, Any], names: Sequence[str], path: Path, o
         initializer=initializers,
     )
     merged = helper.make_model(
-        graph, opset_imports=[helper.make_opsetid(d, v) for d, v in sorted(opsets.items())], producer_name="blacklist-train"
+        graph,
+        opset_imports=[helper.make_opsetid(d, v) for d, v in sorted(opsets.items())],
+        producer_name="blacklist-train",
     )
     merged.ir_version = ir_version
     onnx.checker.check_model(merged)
@@ -324,19 +337,23 @@ def write_parity(path: Path, x: np.ndarray, source: Mapping[str, np.ndarray]) ->
             f.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 
-def validation_metrics(tiers: np.ndarray, probs: Mapping[str, np.ndarray], thresholds: Mapping[str, float]) -> dict[str, Any]:
+def validation_metrics(
+    tiers: np.ndarray, probs: Mapping[str, np.ndarray], thresholds: Mapping[str, float]
+) -> dict[str, Any]:
     serious = tiers >= 3
     p = probs["p_serious"]
     neg_max = float(p[~serious].max()) if (~serious).any() else 0.0
     t4 = tiers == 4
     flagged = p >= thresholds["theta_serious"]
     return {
-        "n": int(len(tiers)),
+        "n": len(tiers),
         "n_serious": int(serious.sum()),
         # Recall of serious bands at the highest threshold-free operating point with no false positive.
         "serious_recall_at_zero_fp": float((p[serious] > neg_max).mean()) if serious.any() else None,
         "serious_recall_at_theta": float(flagged[serious].mean()) if serious.any() else None,
         "false_positives_at_theta": int((flagged & ~serious).sum()),
-        "t4_recall": float((flagged & (probs["p_explicit"] >= thresholds["theta_explicit"]))[t4].mean()) if t4.any() else None,
+        "t4_recall": float((flagged & (probs["p_explicit"] >= thresholds["theta_explicit"]))[t4].mean())
+        if t4.any()
+        else None,
         "ece": ece(p, serious),
     }

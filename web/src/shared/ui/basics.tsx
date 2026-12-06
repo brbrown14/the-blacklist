@@ -119,8 +119,7 @@ export interface ErrorNoticeProps {
 /** Inline error state: 429 with the retry delay, 503 with a retry button, and a fallback. */
 export function ErrorNotice({ error, onRetry, className }: ErrorNoticeProps): ReactElement {
   const requestId = error instanceof ProblemError ? error.requestId : null;
-  const canRetry =
-    onRetry !== undefined && !(error instanceof ProblemError && error.isNotFound);
+  const canRetry = onRetry !== undefined && !(error instanceof ProblemError && error.isNotFound);
   return (
     <Notice tone="attention" role="alert" className={className}>
       <p>{errorMessage(error)}</p>

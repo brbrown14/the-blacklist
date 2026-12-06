@@ -1,2 +1,4 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+# The shared error enums carry context strings; boxing them buys nothing here.
+large-error-threshold = 256

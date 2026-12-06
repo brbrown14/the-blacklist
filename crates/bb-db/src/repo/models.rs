@@ -69,7 +69,11 @@ impl ModelVersion {
     /// The combined artefact hash (`sha256.combined`), empty when absent.
     #[must_use]
     pub fn combined_sha256(&self) -> String {
-        self.sha256.get("combined").and_then(Value::as_str).unwrap_or_default().to_owned()
+        self.sha256
+            .get("combined")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// What the loader needs to fetch and verify this version.
@@ -154,16 +158,23 @@ pub async fn insert_candidate(conn: &mut Conn, m: &NewModelVersion) -> Result<Mo
 
 /// One model by version stamp.
 pub async fn get_by_version(conn: &mut Conn, version: &str) -> Result<Option<ModelVersion>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM model_version WHERE version = $1")))
-        .bind(version)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM model_version WHERE version = $1"
+    )))
+    .bind(version)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(ModelVersion::try_from).transpose()
 }
 
 /// Models, newest first, optionally filtered.
-pub async fn list(conn: &mut Conn, role: Option<StageRole>, status: Option<ModelStatus>, limit: i64) -> Result<Vec<ModelVersion>> {
+pub async fn list(
+    conn: &mut Conn,
+    role: Option<StageRole>,
+    status: Option<ModelStatus>,
+    limit: i64,
+) -> Result<Vec<ModelVersion>> {
     let rows: Vec<Row> = sqlx::query_as(crate::dynsql(&format!(
         "SELECT {COLS} FROM model_version
          WHERE ($1::text IS NULL OR role = $1) AND ($2::text IS NULL OR status = $2::model_status)
@@ -180,20 +191,24 @@ pub async fn list(conn: &mut Conn, role: Option<StageRole>, status: Option<Model
 
 /// The active model of every stage that has one.
 pub async fn active(conn: &mut Conn) -> Result<Vec<ModelVersion>> {
-    let rows: Vec<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM model_version WHERE status = 'active' ORDER BY role")))
-        .fetch_all(conn)
-        .await
-        .db()?;
+    let rows: Vec<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM model_version WHERE status = 'active' ORDER BY role"
+    )))
+    .fetch_all(conn)
+    .await
+    .db()?;
     rows.into_iter().map(ModelVersion::try_from).collect()
 }
 
 /// The active model of one stage.
 pub async fn active_for(conn: &mut Conn, role: StageRole) -> Result<Option<ModelVersion>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM model_version WHERE status = 'active' AND role = $1")))
-        .bind(role.as_str())
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM model_version WHERE status = 'active' AND role = $1"
+    )))
+    .bind(role.as_str())
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(ModelVersion::try_from).transpose()
 }
 
@@ -212,9 +227,16 @@ pub async fn active_versions(conn: &mut Conn) -> Result<ModelVersions> {
 /// Sets the status of a model that is not active (`candidate` →
 /// `awaiting_approval` / `rejected`, …). Activation goes through
 /// [`activate`].
-pub async fn set_status(conn: &mut Conn, version: &str, status: ModelStatus, approved_by: Option<StaffId>) -> Result<bool> {
+pub async fn set_status(
+    conn: &mut Conn,
+    version: &str,
+    status: ModelStatus,
+    approved_by: Option<StaffId>,
+) -> Result<bool> {
     if status == ModelStatus::Active {
-        return Err(Error::Invalid("use models::activate to make a model active".into()));
+        return Err(Error::Invalid(
+            "use models::activate to make a model active".into(),
+        ));
     }
     let n = sqlx::query(
         "UPDATE model_version
@@ -247,7 +269,11 @@ pub async fn merge_metrics(conn: &mut Conn, version: &str, patch: &Value) -> Res
 /// Promotion and rollback: retires the stage's current active model, makes
 /// `version` active and issues `NOTIFY model_promoted, '<stage>'`. Run inside
 /// a transaction. Returns the version that was active before, if any.
-pub async fn activate(conn: &mut Conn, version: &str, approved_by: Option<StaffId>) -> Result<Option<String>> {
+pub async fn activate(
+    conn: &mut Conn,
+    version: &str,
+    approved_by: Option<StaffId>,
+) -> Result<Option<String>> {
     let target = get_by_version(conn, version)
         .await?
         .ok_or_else(|| Error::NotFound(format!("model {version}")))?;
@@ -255,7 +281,9 @@ pub async fn activate(conn: &mut Conn, version: &str, approved_by: Option<StaffI
         return Ok(Some(target.version));
     }
     if target.status == ModelStatus::Rejected {
-        return Err(Error::Conflict(format!("model {version} was rejected and cannot be activated")));
+        return Err(Error::Conflict(format!(
+            "model {version} was rejected and cannot be activated"
+        )));
     }
     let previous: Option<String> = sqlx::query_scalar(
         "UPDATE model_version SET status = 'retired', retired_at = now()
@@ -281,7 +309,11 @@ pub async fn activate(conn: &mut Conn, version: &str, approved_by: Option<StaffI
 
 /// Artefacts of the active chain stages, for the loader.
 pub async fn active_artefacts(conn: &mut Conn) -> Result<Vec<StageArtefact>> {
-    Ok(active(conn).await?.iter().map(ModelVersion::artefact).collect())
+    Ok(active(conn)
+        .await?
+        .iter()
+        .map(ModelVersion::artefact)
+        .collect())
 }
 
 /// Whether a SHA-256 appears among any registered model's artefact hashes.

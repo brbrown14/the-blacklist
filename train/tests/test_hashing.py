@@ -29,7 +29,11 @@ def test_combined_matches_the_rust_definition(tmp_path):
     (tmp_path / "pl" / "tokenizer.json").write_bytes(b"tok")
 
     expected = hashlib.sha256()
-    for rel, data in [("calibration.json", b"{}"), ("model.fp32.onnx", b"fp32"), ("pl/tokenizer.json", b"tok")]:
+    for rel, data in [
+        ("calibration.json", b"{}"),
+        ("model.fp32.onnx", b"fp32"),
+        ("pl/tokenizer.json", b"tok"),
+    ]:
         expected.update(rel.encode() + b"\x00" + _sha(data).encode() + b"\n")
 
     assert combined_sha256(tmp_path) == expected.hexdigest()

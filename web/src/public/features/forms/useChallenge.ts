@@ -101,7 +101,10 @@ export function useChallenge(): ChallengeHandle {
 
   const getToken = useCallback(async (): Promise<string | null> => {
     let job = jobRef.current;
-    if (job === null || (job.solved !== null && job.solved.expiresAt - Date.now() < EXPIRY_MARGIN_MS)) {
+    if (
+      job === null ||
+      (job.solved !== null && job.solved.expiresAt - Date.now() < EXPIRY_MARGIN_MS)
+    ) {
       job?.controller.abort();
       job = start();
     }

@@ -139,8 +139,7 @@ export function Layout({ children }: { children: ReactNode }): ReactElement {
                         activeOptions={{ exact: item.to === "/" }}
                         className="flex items-center justify-between rounded px-2 py-1 text-slate-900 hover:bg-slate-100"
                         activeProps={{
-                          className:
-                            "bg-slate-200 font-semibold shadow-[inset_3px_0_0_#1d4ed8]",
+                          className: "bg-slate-200 font-semibold shadow-[inset_3px_0_0_#1d4ed8]",
                         }}
                       >
                         <span>{item.label}</span>
@@ -175,12 +174,14 @@ export function Layout({ children }: { children: ReactNode }): ReactElement {
                 {/* The dashboard has the reviewer count but not the R-05 switch
                     (`review.t4_second_approval`), so the T4 rule is not stated here. */}
                 <Badge tone="neutral" mark={false} title="Active admins and reviewers">
-                  {data.active_reviewers} active {data.active_reviewers === 1 ? "reviewer" : "reviewers"}
+                  {data.active_reviewers} active{" "}
+                  {data.active_reviewers === 1 ? "reviewer" : "reviewers"}
                 </Badge>
                 {data.overdue_disputes > 0 ? (
                   <Link to="/disputes" search={{ overdue: true }}>
                     <Badge tone="danger">
-                      {data.overdue_disputes} overdue {data.overdue_disputes === 1 ? "dispute" : "disputes"}
+                      {data.overdue_disputes} overdue{" "}
+                      {data.overdue_disputes === 1 ? "dispute" : "disputes"}
                     </Badge>
                   </Link>
                 ) : null}

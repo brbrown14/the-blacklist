@@ -43,8 +43,13 @@ impl OnnxPairClassifier {
                 calibration.heads.len()
             )));
         }
-        let session = OnnxSession::load(&dir.join(files::graph_for(provider)), provider, cpu_threads)?;
-        let default_side = if role == StageRole::S5 { Truncate::OnlyFirst } else { Truncate::OnlySecond };
+        let session =
+            OnnxSession::load(&dir.join(files::graph_for(provider)), provider, cpu_threads)?;
+        let default_side = if role == StageRole::S5 {
+            Truncate::OnlyFirst
+        } else {
+            Truncate::OnlySecond
+        };
         let truncation = Truncate::from_extra(&calibration.extra, default_side);
         let encoder = TextEncoder::load(
             &dir.join(files::TOKENIZER),
@@ -54,7 +59,12 @@ impl OnnxPairClassifier {
             calibration.pad_token_id,
         )?;
         Ok(Self {
-            info: ModelInfo { role, version: version.to_owned(), provider, calibration },
+            info: ModelInfo {
+                role,
+                version: version.to_owned(),
+                provider,
+                calibration,
+            },
             session,
             encoder,
             batch_size: batch_size.max(1),
@@ -73,7 +83,11 @@ impl PairClassifier for OnnxPairClassifier {
         let mut encoded: Vec<Encoded> = Vec::with_capacity(batch.len());
         for (a, b) in batch {
             let mut windows = self.encoder.encode_windows(a, Some(b))?;
-            encoded.push(if windows.is_empty() { Encoded::default() } else { windows.swap_remove(0) });
+            encoded.push(if windows.is_empty() {
+                Encoded::default()
+            } else {
+                windows.swap_remove(0)
+            });
         }
         let mut out = Vec::with_capacity(batch.len());
         for group in encoded.chunks(self.batch_size) {

@@ -49,7 +49,15 @@ impl JobHandler for DiscoverHandler {
     type Payload = CrawlDiscover;
 
     async fn handle(&self, ctx: &JobCtx, payload: CrawlDiscover) -> JobOutcome {
-        match run(&self.ingest, &payload.connector, payload.seed, ctx.priority, Some(ctx)).await {
+        match run(
+            &self.ingest,
+            &payload.connector,
+            payload.seed,
+            ctx.priority,
+            Some(ctx),
+        )
+        .await
+        {
             Ok(summary) => {
                 tracing::info!(connector = %payload.connector, refs = summary.refs, enqueued = summary.enqueued, "discovery done");
                 JobOutcome::Done
@@ -62,17 +70,30 @@ impl JobHandler for DiscoverHandler {
 /// Seed as stored in `crawl_feed.seed`: a dump seed without its checkpoint.
 fn feed_seed_json(seed: &Seed) -> Result<serde_json::Value> {
     let plain = match seed {
-        Seed::Dump { file, .. } => Seed::Dump { file: file.clone(), checkpoint: None },
+        Seed::Dump { file, .. } => Seed::Dump {
+            file: file.clone(),
+            checkpoint: None,
+        },
         other => other.clone(),
     };
     Ok(serde_json::to_value(&plain)?)
 }
 
 /// Runs one discovery. Also used by `bb-cli crawl seed --now`.
-pub async fn run(ingest: &Arc<Ingest>, connector_name: &str, seed: Seed, priority: i16, job: Option<&JobCtx>) -> Result<DiscoverSummary> {
+pub async fn run(
+    ingest: &Arc<Ingest>,
+    connector_name: &str,
+    seed: Seed,
+    priority: i16,
+    job: Option<&JobCtx>,
+) -> Result<DiscoverSummary> {
     let env = &ingest.env;
     let connector = ingest.registry.enabled(connector_name)?;
-    let ctx = DiscoverCtx { ingest: Arc::clone(ingest), connector: connector.name().to_owned(), job: job.cloned() };
+    let ctx = DiscoverCtx {
+        ingest: Arc::clone(ingest),
+        connector: connector.name().to_owned(),
+        job: job.cloned(),
+    };
     let seed_json = feed_seed_json(&seed)?;
     let discovery = match connector.discover(&ctx, seed).await {
         Ok(d) => d,
@@ -85,7 +106,11 @@ pub async fn run(ingest: &Arc<Ingest>, connector_name: &str, seed: Seed, priorit
             return Err(e);
         }
     };
-    let mut summary = DiscoverSummary { refs: discovery.refs.len(), records_written: discovery.records_written, ..DiscoverSummary::default() };
+    let mut summary = DiscoverSummary {
+        refs: discovery.refs.len(),
+        records_written: discovery.records_written,
+        ..DiscoverSummary::default()
+    };
     let mut tx = bb_db::begin(&env.pool).await?;
     for r in &discovery.refs {
         if !ingest.registry.is_enabled(&r.connector) {
@@ -101,7 +126,16 @@ pub async fn run(ingest: &Arc<Ingest>, connector_name: &str, seed: Seed, priorit
         if !target.accept_ref(&r.fetch_ref, tier) {
             continue;
         }
-        if enqueue_fetch(&mut tx, &r.connector, &r.fetch_ref, r.entity_id, r.priority, None).await? {
+        if enqueue_fetch(
+            &mut tx,
+            &r.connector,
+            &r.fetch_ref,
+            r.entity_id,
+            r.priority,
+            None,
+        )
+        .await?
+        {
             summary.enqueued += 1;
         }
     }
@@ -111,7 +145,8 @@ pub async fn run(ingest: &Arc<Ingest>, connector_name: &str, seed: Seed, priorit
     }
     repo::crawl::feed_result(&mut tx, connector.name(), &seed_json, "ok").await?;
     bb_db::commit(tx).await?;
-    metrics::counter!("bb_discover_refs_total", "connector" => connector.name()).increment(summary.enqueued);
+    metrics::counter!("bb_discover_refs_total", "connector" => connector.name())
+        .increment(summary.enqueued);
     Ok(summary)
 }
 
@@ -121,8 +156,17 @@ mod tests {
 
     #[test]
     fn dump_seed_is_stored_without_checkpoint() {
-        let with = Seed::Dump { file: "artist.tar.xz".into(), checkpoint: Some(serde_json::json!({"records_done": 5})) };
-        let without = Seed::Dump { file: "artist.tar.xz".into(), checkpoint: None };
-        assert_eq!(feed_seed_json(&with).unwrap(), feed_seed_json(&without).unwrap());
+        let with = Seed::Dump {
+            file: "artist.tar.xz".into(),
+            checkpoint: Some(serde_json::json!({"records_done": 5})),
+        };
+        let without = Seed::Dump {
+            file: "artist.tar.xz".into(),
+            checkpoint: None,
+        };
+        assert_eq!(
+            feed_seed_json(&with).unwrap(),
+            feed_seed_json(&without).unwrap()
+        );
     }
 }

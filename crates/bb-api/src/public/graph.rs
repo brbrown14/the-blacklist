@@ -25,7 +25,14 @@ use crate::error::ApiResult;
 
 const CACHE_CONTROL: &str = "public, max-age=300";
 /// Edge kinds a client may ask for.
-pub const EDGE_KINDS: &[&str] = &["released_on", "split_with", "played_at", "collab", "sublabel_of", "shared_members"];
+pub const EDGE_KINDS: &[&str] = &[
+    "released_on",
+    "split_with",
+    "played_at",
+    "collab",
+    "sublabel_of",
+    "shared_members",
+];
 /// Rows read per query before giving up on completeness.
 const FETCH_LIMIT: i64 = 3000;
 
@@ -72,7 +79,8 @@ impl Edge {
     }
 
     fn to_json(&self) -> Value {
-        let mut v = json!({"src": self.src, "dst": self.dst, "kind": self.kind, "source": self.source});
+        let mut v =
+            json!({"src": self.src, "dst": self.dst, "kind": self.kind, "source": self.source});
         if let Some(obj) = v.as_object_mut() {
             if let Some(n) = self.count {
                 obj.insert("count".into(), json!(n));
@@ -102,7 +110,10 @@ fn direct_edge(r: &repo::GraphEdgeRow) -> Edge {
         kind: r.kind.clone(),
         start_year,
         end_year: r.end_date.map(Date::year),
-        via: via_text(r.via_name.as_deref(), r.via_year.map(i32::from).or(start_year)),
+        via: via_text(
+            r.via_name.as_deref(),
+            r.via_year.map(i32::from).or(start_year),
+        ),
         source: Some(r.source.clone()),
         count: None,
     }
@@ -135,7 +146,10 @@ pub struct Candidate {
 /// of edges that tie them in, then name (and ID, to be deterministic).
 pub fn rank(cands: &mut [Candidate]) {
     cands.sort_by(|a, b| {
-        let (ra, rb) = (a.tier.is_some_and(|t| t >= 2), b.tier.is_some_and(|t| t >= 2));
+        let (ra, rb) = (
+            a.tier.is_some_and(|t| t >= 2),
+            b.tier.is_some_and(|t| t >= 2),
+        );
         rb.cmp(&ra)
             .then_with(|| b.links.cmp(&a.links))
             .then_with(|| a.name.cmp(&b.name))
@@ -147,7 +161,10 @@ pub fn rank(cands: &mut [Candidate]) {
 #[must_use]
 pub fn dedup_edges(edges: Vec<Edge>) -> Vec<Edge> {
     let mut seen = HashSet::new();
-    edges.into_iter().filter(|e| seen.insert(e.dedup_key())).collect()
+    edges
+        .into_iter()
+        .filter(|e| seen.insert(e.dedup_key()))
+        .collect()
 }
 
 async fn edges_of(conn: &mut Conn, ids: &[Uuid], kinds: &[String]) -> ApiResult<(Vec<Edge>, bool)> {
@@ -228,7 +245,9 @@ pub async fn graph(
     if depth == 2 {
         s.limits.check_graph_deep(&client.key)?;
     }
-    let key = s.cache.entity_key("graph", id, &format!("{depth}:{}", kinds.join(",")));
+    let key = s
+        .cache
+        .entity_key("graph", id, &format!("{depth}:{}", kinds.join(",")));
     if let Some(hit) = s.cache.get(&key).await {
         return Ok(respond(&headers, &hit, CACHE_CONTROL));
     }
@@ -236,7 +255,10 @@ pub async fn graph(
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let band = match lookup_band(&mut conn, id).await? {
         BandLookup::Moved(to) => {
-            return Ok(permanent_redirect(&with_query(&format!("/api/v1/bands/{to}/graph"), raw.as_deref())));
+            return Ok(permanent_redirect(&with_query(
+                &format!("/api/v1/bands/{to}/graph"),
+                raw.as_deref(),
+            )));
         }
         BandLookup::Found(e) => e,
     };
@@ -248,7 +270,14 @@ pub async fn graph(
     let centre_set: HashSet<Uuid> = HashSet::from([center]);
     let (mut edges, limited) = edges_of(&mut conn, &[center], &kinds).await?;
     truncated |= limited;
-    let (hop1, dropped) = pick(&mut conn, &edges, &centre_set, &centre_set, max_nodes.saturating_sub(1)).await?;
+    let (hop1, dropped) = pick(
+        &mut conn,
+        &edges,
+        &centre_set,
+        &centre_set,
+        max_nodes.saturating_sub(1),
+    )
+    .await?;
     truncated |= dropped;
     let mut kept: Vec<(Candidate, u8)> = hop1.into_iter().map(|c| (c, 1)).collect();
     let mut kept_ids: HashSet<Uuid> = kept.iter().map(|(c, _)| c.id).collect();
@@ -256,8 +285,11 @@ pub async fn graph(
 
     // Hop 2: only through neighbours with a published tier of 2 or more.
     if depth == 2 {
-        let expandable: Vec<Uuid> =
-            kept.iter().filter(|(c, _)| c.tier.is_some_and(|t| t >= 2)).map(|(c, _)| c.id).collect();
+        let expandable: Vec<Uuid> = kept
+            .iter()
+            .filter(|(c, _)| c.tier.is_some_and(|t| t >= 2))
+            .map(|(c, _)| c.id)
+            .collect();
         if !expandable.is_empty() {
             let (more, limited) = edges_of(&mut conn, &expandable, &kinds).await?;
             truncated |= limited;
@@ -288,12 +320,17 @@ pub async fn graph(
     // Analysis states: `published` is known from the tier; the rest is asked.
     let mut all_ids: Vec<Uuid> = kept.iter().map(|(c, _)| c.id).collect();
     all_ids.push(center);
-    let states: HashMap<Uuid, repo::EntityState> =
-        repo::entity_states(&mut conn, &all_ids).await?.into_iter().map(|st| (st.id, st)).collect();
+    let states: HashMap<Uuid, repo::EntityState> = repo::entity_states(&mut conn, &all_ids)
+        .await?
+        .into_iter()
+        .map(|st| (st.id, st))
+        .collect();
     drop(conn);
     let node_state = |id: Uuid| -> (&'static str, Value) {
         match states.get(&id) {
-            Some(st) if st.state == "published" && st.tier.is_some() => ("published", json!(st.tier)),
+            Some(st) if st.state == "published" && st.tier.is_some() => {
+                ("published", json!(st.tier))
+            }
             Some(st) if st.state != "none" => ("pending", Value::Null),
             _ => ("none", Value::Null),
         }
@@ -327,7 +364,13 @@ mod tests {
     use super::*;
 
     fn cand(n: u128, name: &str, tier: Option<i16>, links: usize) -> Candidate {
-        Candidate { id: Uuid::from_u128(n), kind: "band".into(), name: name.into(), tier, links }
+        Candidate {
+            id: Uuid::from_u128(n),
+            kind: "band".into(),
+            name: name.into(),
+            tier,
+            links,
+        }
     }
 
     #[test]
@@ -353,7 +396,13 @@ mod tests {
     #[test]
     fn shared_member_pairs_collapse_to_one_edge() {
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let e = |src, dst| shared_edge(&repo::SharedMembersRow { src_id: src, dst_id: dst, shared_members: Some(2) });
+        let e = |src, dst| {
+            shared_edge(&repo::SharedMembersRow {
+                src_id: src,
+                dst_id: dst,
+                shared_members: Some(2),
+            })
+        };
         let out = dedup_edges(vec![e(a, b), e(b, a)]);
         assert_eq!(out.len(), 1);
         let v = out[0].to_json();
@@ -364,8 +413,14 @@ mod tests {
 
     #[test]
     fn via_text_names_the_release() {
-        assert_eq!(via_text(Some("Album Title"), Some(2001)).as_deref(), Some("Album Title (2001)"));
-        assert_eq!(via_text(Some("Album Title"), None).as_deref(), Some("Album Title"));
+        assert_eq!(
+            via_text(Some("Album Title"), Some(2001)).as_deref(),
+            Some("Album Title (2001)")
+        );
+        assert_eq!(
+            via_text(Some("Album Title"), None).as_deref(),
+            Some("Album Title")
+        );
         assert_eq!(via_text(None, Some(2001)), None);
     }
 }

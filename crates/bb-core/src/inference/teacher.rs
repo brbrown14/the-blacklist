@@ -91,7 +91,12 @@ impl TeacherModel for HttpTeacher {
         &self.stamp
     }
 
-    async fn complete_json(&self, messages: &[ChatMessage], schema: &Value, opts: &TeacherOptions) -> Result<Value> {
+    async fn complete_json(
+        &self,
+        messages: &[ChatMessage],
+        schema: &Value,
+        opts: &TeacherOptions,
+    ) -> Result<Value> {
         let body = json!({
             "model": self.model,
             "messages": messages,
@@ -115,7 +120,10 @@ impl TeacherModel for HttpTeacher {
             .next()
             .ok_or_else(|| Error::upstream(SERVICE, "no choices in reply"))?;
         if choice.finish_reason.as_deref() == Some("length") {
-            return Err(Error::upstream_fatal(SERVICE, "completion hit max_tokens before the JSON closed"));
+            return Err(Error::upstream_fatal(
+                SERVICE,
+                "completion hit max_tokens before the JSON closed",
+            ));
         }
         let content = choice.message.content.unwrap_or_default();
         serde_json::from_str(strip_wrapping(&content))
@@ -152,13 +160,25 @@ impl RecordedTeacher {
     /// An empty recording that answers every request with `fallback`.
     #[must_use]
     pub fn new(stamp: impl Into<String>, fallback: Option<Value>) -> Self {
-        Self { stamp: stamp.into(), replies: Mutex::new(BTreeMap::new()), fallback }
+        Self {
+            stamp: stamp.into(),
+            replies: Mutex::new(BTreeMap::new()),
+            fallback,
+        }
     }
 
     /// Loads a recording: a JSON object of `request_key → reply`.
-    pub fn from_file(stamp: impl Into<String>, path: &Path, fallback: Option<Value>) -> Result<Self> {
+    pub fn from_file(
+        stamp: impl Into<String>,
+        path: &Path,
+        fallback: Option<Value>,
+    ) -> Result<Self> {
         let map: BTreeMap<String, Value> = serde_json::from_slice(&std::fs::read(path)?)?;
-        Ok(Self { stamp: stamp.into(), replies: Mutex::new(map), fallback })
+        Ok(Self {
+            stamp: stamp.into(),
+            replies: Mutex::new(map),
+            fallback,
+        })
     }
 
     /// Adds a reply.
@@ -175,11 +195,20 @@ impl TeacherModel for RecordedTeacher {
         &self.stamp
     }
 
-    async fn complete_json(&self, messages: &[ChatMessage], schema: &Value, opts: &TeacherOptions) -> Result<Value> {
+    async fn complete_json(
+        &self,
+        messages: &[ChatMessage],
+        schema: &Value,
+        opts: &TeacherOptions,
+    ) -> Result<Value> {
         let key = request_key(messages, schema, opts);
         let hit = self.replies.lock().ok().and_then(|m| m.get(&key).cloned());
-        hit.or_else(|| self.fallback.clone())
-            .ok_or_else(|| Error::upstream_fatal(SERVICE, format!("no recorded reply for request {}", short_hash(&key))))
+        hit.or_else(|| self.fallback.clone()).ok_or_else(|| {
+            Error::upstream_fatal(
+                SERVICE,
+                format!("no recorded reply for request {}", short_hash(&key)),
+            )
+        })
     }
 }
 
@@ -196,12 +225,21 @@ mod tests {
 
     #[tokio::test]
     async fn recorded_teacher_replays() {
-        let opts = TeacherOptions { temperature: 0.0, seed: 1, max_tokens: 10, thinking: false, schema_name: "x".into() };
+        let opts = TeacherOptions {
+            temperature: 0.0,
+            seed: 1,
+            max_tokens: 10,
+            thinking: false,
+            schema_name: "x".into(),
+        };
         let msgs = [ChatMessage::user("hi")];
         let schema = json!({"type": "object"});
         let t = RecordedTeacher::new("stub@000000000000", None);
         assert!(t.complete_json(&msgs, &schema, &opts).await.is_err());
         t.record(request_key(&msgs, &schema, &opts), json!({"ok": true}));
-        assert_eq!(t.complete_json(&msgs, &schema, &opts).await.unwrap(), json!({"ok": true}));
+        assert_eq!(
+            t.complete_json(&msgs, &schema, &opts).await.unwrap(),
+            json!({"ok": true})
+        );
     }
 }

@@ -45,7 +45,13 @@ fn v6_allowed(ip: Ipv6Addr) -> bool {
         let [c, d] = seg[7].to_be_bytes();
         return v4_allowed(Ipv4Addr::new(a, b, c, d));
     }
-    !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || unique_local || link_local || site_local || documentation)
+    !(ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || unique_local
+        || link_local
+        || site_local
+        || documentation)
 }
 
 /// Whether an outbound connection to this address is allowed.
@@ -60,6 +66,7 @@ pub fn ip_allowed(ip: IpAddr) -> bool {
 /// Checks the host of a URL before any resolution: IP literals must be
 /// public, and names that can only be internal are refused.
 #[must_use]
+#[allow(clippy::case_sensitive_file_extension_comparisons)] // host suffixes, already lower-case
 pub fn host_allowed(url: &Url) -> bool {
     match url.host() {
         Some(Host::Ipv4(ip)) => v4_allowed(ip),
@@ -114,7 +121,13 @@ mod tests {
 
     #[test]
     fn allows_public_addresses() {
-        for ok in ["93.184.216.34", "1.1.1.1", "100.63.255.255", "2606:4700::1111", "::ffff:93.184.216.34"] {
+        for ok in [
+            "93.184.216.34",
+            "1.1.1.1",
+            "100.63.255.255",
+            "2606:4700::1111",
+            "::ffff:93.184.216.34",
+        ] {
             assert!(ip_allowed(ip(ok)), "{ok} must be allowed");
         }
     }

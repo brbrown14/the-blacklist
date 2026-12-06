@@ -32,7 +32,11 @@ pub struct FormsConfig {
 
 impl Default for FormsConfig {
     fn default() -> Self {
-        Self { disputes_enabled: true, tips_enabled: true, requests_enabled: true }
+        Self {
+            disputes_enabled: true,
+            tips_enabled: true,
+            requests_enabled: true,
+        }
     }
 }
 
@@ -156,25 +160,61 @@ impl ApiConfig {
     }
 
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.bind.parse::<std::net::SocketAddr>().is_ok(), "api.bind must be host:port");
-        check(problems, !self.public_host.is_empty(), "api.public_host must be set");
-        check(problems, !self.admin_host.is_empty(), "api.admin_host must be set");
+        check(
+            problems,
+            self.bind.parse::<std::net::SocketAddr>().is_ok(),
+            "api.bind must be host:port",
+        );
+        check(
+            problems,
+            !self.public_host.is_empty(),
+            "api.public_host must be set",
+        );
+        check(
+            problems,
+            !self.admin_host.is_empty(),
+            "api.admin_host must be set",
+        );
         check(
             problems,
             (8..=32).contains(&self.pow_difficulty_bits),
             "api.pow_difficulty_bits must be within 8..=32",
         );
         if cfg.profile == Profile::Prod {
-            check(problems, self.captcha != CaptchaMode::Off, "api.captcha = \"off\" is refused in prod");
-            check(problems, !self.single_host, "api.single_host is refused in prod (G-11)");
-            check(problems, self.public_host != self.admin_host, "api.public_host and api.admin_host must differ");
+            check(
+                problems,
+                self.captcha != CaptchaMode::Off,
+                "api.captcha = \"off\" is refused in prod",
+            );
+            check(
+                problems,
+                !self.single_host,
+                "api.single_host is refused in prod (G-11)",
+            );
+            check(
+                problems,
+                self.public_host != self.admin_host,
+                "api.public_host and api.admin_host must differ",
+            );
         }
         if cfg.profile.is_live() {
             let s = &cfg.secrets;
-            check(problems, !s.cursor_key.is_placeholder(), "secrets.cursor_key is unset");
-            check(problems, !s.contact_enc_key.is_placeholder(), "secrets.contact_enc_key is unset");
+            check(
+                problems,
+                !s.cursor_key.is_placeholder(),
+                "secrets.cursor_key is unset",
+            );
+            check(
+                problems,
+                !s.contact_enc_key.is_placeholder(),
+                "secrets.contact_enc_key is unset",
+            );
             if self.captcha == CaptchaMode::Pow {
-                check(problems, !s.challenge_hmac_key.is_placeholder(), "secrets.challenge_hmac_key is unset");
+                check(
+                    problems,
+                    !s.challenge_hmac_key.is_placeholder(),
+                    "secrets.challenge_hmac_key is unset",
+                );
             }
         }
     }

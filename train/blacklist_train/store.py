@@ -28,7 +28,9 @@ class ModelStore:
         }
         try:
             config = Config(
-                **options, request_checksum_calculation="when_required", response_checksum_validation="when_required"
+                **options,
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
             )
         except TypeError:  # older botocore without these options
             config = Config(**options)
@@ -52,7 +54,7 @@ class ModelStore:
                 kwargs["ContinuationToken"] = token
             page = self.client.list_objects_v2(**kwargs)
             for obj in page.get("Contents", []):
-                out[obj["Key"][len(prefix):]] = int(obj["Size"])
+                out[obj["Key"][len(prefix) :]] = int(obj["Size"])
             if not page.get("IsTruncated"):
                 return out
             token = page.get("NextContinuationToken")
@@ -74,7 +76,9 @@ class ModelStore:
             if remote == local:
                 log.info("s3://%s/%s already holds this artefact; not uploading again", self.bucket, prefix)
                 return []
-            raise RuntimeError(f"s3://{self.bucket}/{prefix} already exists with other content; not overwriting")
+            raise RuntimeError(
+                f"s3://{self.bucket}/{prefix} already exists with other content; not overwriting"
+            )
         keys = []
         for path in files:
             key = prefix + path.relative_to(directory).as_posix()
@@ -88,5 +92,5 @@ class ModelStore:
         for key in keys:
             try:
                 self.client.delete_object(Bucket=self.bucket, Key=key)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 log.warning("could not delete %s: %s", key, e)

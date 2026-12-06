@@ -86,7 +86,12 @@ pub struct ErConfig {
 
 impl Default for ErConfig {
     fn default() -> Self {
-        Self { auto_merge_p: 0.90, queue_p: 0.10, trgm_threshold: 0.55, max_candidates: 50 }
+        Self {
+            auto_merge_p: 0.90,
+            queue_p: 0.10,
+            trgm_threshold: 0.55,
+            max_candidates: 50,
+        }
     }
 }
 
@@ -104,7 +109,11 @@ pub struct MentionConfig {
 
 impl Default for MentionConfig {
     fn default() -> Self {
-        Self { min_store_confidence: 0.50, rebuild_interval_secs: 6 * 3600, delta_interval_secs: 300 }
+        Self {
+            min_store_confidence: 0.50,
+            rebuild_interval_secs: 6 * 3600,
+            delta_interval_secs: 300,
+        }
     }
 }
 
@@ -165,7 +174,9 @@ pub struct TriggerConfig {
 
 impl Default for TriggerConfig {
     fn default() -> Self {
-        Self { debounce_secs: 30 * 60 }
+        Self {
+            debounce_secs: 30 * 60,
+        }
     }
 }
 
@@ -192,11 +203,21 @@ impl PipelineConfig {
         let c = &self.chunk;
         check(
             problems,
-            c.min_tokens < c.target_tokens && c.target_tokens <= c.max_tokens && c.max_tokens <= 512,
+            c.min_tokens < c.target_tokens
+                && c.target_tokens <= c.max_tokens
+                && c.max_tokens <= 512,
             "pipeline.chunk: need min_tokens < target_tokens <= max_tokens <= 512",
         );
-        check(problems, c.overlap_tokens < c.target_tokens, "pipeline.chunk.overlap_tokens must be < target_tokens");
-        check(problems, !self.lang.allow.is_empty(), "pipeline.lang.allow must not be empty");
+        check(
+            problems,
+            c.overlap_tokens < c.target_tokens,
+            "pipeline.chunk.overlap_tokens must be < target_tokens",
+        );
+        check(
+            problems,
+            !self.lang.allow.is_empty(),
+            "pipeline.lang.allow must not be empty",
+        );
         check(
             problems,
             self.er.queue_p < self.er.auto_merge_p && self.er.auto_merge_p <= 1.0,
@@ -207,6 +228,10 @@ impl PipelineConfig {
             self.embed.job_batch > 0 && self.embed.job_batch <= 64,
             "pipeline.embed.job_batch must be within 1..=64",
         );
-        check(problems, self.embed.http_batch > 0, "pipeline.embed.http_batch must be > 0");
+        check(
+            problems,
+            self.embed.http_batch > 0,
+            "pipeline.embed.http_batch must be > 0",
+        );
     }
 }

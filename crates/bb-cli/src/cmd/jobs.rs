@@ -106,9 +106,18 @@ fn print_jobs(jobs: &[Job], ctx: &Ctx) -> anyhow::Result<()> {
     if ctx.json {
         return print_json(&jobs.iter().map(|j| job_json(j, true)).collect::<Vec<_>>());
     }
-    println!("{:<36}  {:<28} {:>3} {:>5}  {:<20}  error", "id", "kind", "pri", "try", "run_at");
+    println!(
+        "{:<36}  {:<28} {:>3} {:>5}  {:<20}  error",
+        "id", "kind", "pri", "try", "run_at"
+    );
     for j in jobs {
-        let err: String = j.last_error.as_deref().unwrap_or("").chars().take(80).collect();
+        let err: String = j
+            .last_error
+            .as_deref()
+            .unwrap_or("")
+            .chars()
+            .take(80)
+            .collect();
         println!(
             "{:<36}  {:<28} {:>3} {:>2}/{:<2}  {:<20}  {}",
             j.id,
@@ -125,7 +134,11 @@ fn print_jobs(jobs: &[Job], ctx: &Ctx) -> anyhow::Result<()> {
 }
 
 fn check_queue(name: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(queues::ALL.contains(&name), "unknown queue {name}; one of {}", queues::ALL.join(", "));
+    anyhow::ensure!(
+        queues::ALL.contains(&name),
+        "unknown queue {name}; one of {}",
+        queues::ALL.join(", ")
+    );
     Ok(())
 }
 
@@ -155,7 +168,10 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             if ctx.json {
                 print_json(&rows)?;
             } else {
-                println!("{:<9} {:>8} {:>10} {:>8} {:>6} {:>12}  paused", "queue", "ready", "scheduled", "running", "dead", "oldest (s)");
+                println!(
+                    "{:<9} {:>8} {:>10} {:>8} {:>6} {:>12}  paused",
+                    "queue", "ready", "scheduled", "running", "dead", "oldest (s)"
+                );
                 for r in &rows {
                     println!(
                         "{:<9} {:>8} {:>10} {:>8} {:>6} {:>12.0}  {}",
@@ -170,31 +186,43 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
                 }
             }
         }
-        Cmd::List { status, kind, limit } => {
+        Cmd::List {
+            status,
+            kind,
+            limit,
+        } => {
             let status: JobStatus = status.parse().context("--status")?;
             let jobs = queue::list_by_status(&mut conn, status, kind.as_deref(), limit).await?;
             print_jobs(&jobs, ctx)?;
         }
         Cmd::Dead { kind, limit } => {
-            let jobs = queue::list_by_status(&mut conn, JobStatus::Dead, kind.as_deref(), limit).await?;
+            let jobs =
+                queue::list_by_status(&mut conn, JobStatus::Dead, kind.as_deref(), limit).await?;
             print_jobs(&jobs, ctx)?;
         }
         Cmd::Show { id } => {
-            let job = queue::get(&mut conn, JobId(id)).await?.with_context(|| format!("no job {id}"))?;
+            let job = queue::get(&mut conn, JobId(id))
+                .await?
+                .with_context(|| format!("no job {id}"))?;
             print_json(&job_json(&job, true))?;
         }
         Cmd::Retry { id, kind, since } => {
             let mut retried = 0u64;
             match (id, kind) {
                 (Some(id), _) => {
-                    anyhow::ensure!(queue::retry_dead(&mut conn, JobId(id)).await?, "job {id} is not dead (or does not exist)");
+                    anyhow::ensure!(
+                        queue::retry_dead(&mut conn, JobId(id)).await?,
+                        "job {id} is not dead (or does not exist)"
+                    );
                     retried = 1;
                 }
                 (None, Some(kind)) => {
                     let since = since.as_deref().map(parse_ts).transpose()?;
                     // Retried jobs leave the dead list, so each pass sees new rows.
                     loop {
-                        let dead = queue::list_by_status(&mut conn, JobStatus::Dead, Some(&kind), 500).await?;
+                        let dead =
+                            queue::list_by_status(&mut conn, JobStatus::Dead, Some(&kind), 500)
+                                .await?;
                         let mut progressed = false;
                         for j in &dead {
                             if since.is_some_and(|s| j.finished_at.is_none_or(|f| f < s)) {
@@ -211,7 +239,9 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
                     }
                     audit::append(
                         &mut conn,
-                        &audit::AuditEntry::new(actor, "jobs.retry").target("job_kind", &kind).payload(json!({ "retried": retried })),
+                        &audit::AuditEntry::new(actor, "jobs.retry")
+                            .target("job_kind", &kind)
+                            .payload(json!({ "retried": retried })),
                     )
                     .await?;
                 }
@@ -220,10 +250,15 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             println!("{retried} job(s) set back to ready");
         }
         Cmd::Cancel { id, reason } => {
-            anyhow::ensure!(queue::cancel(&mut conn, JobId(id), &reason).await?, "job {id} is not ready or running");
+            anyhow::ensure!(
+                queue::cancel(&mut conn, JobId(id), &reason).await?,
+                "job {id} is not ready or running"
+            );
             audit::append(
                 &mut conn,
-                &audit::AuditEntry::new(actor, "jobs.cancel").target("job", id).payload(json!({ "reason": reason })),
+                &audit::AuditEntry::new(actor, "jobs.cancel")
+                    .target("job", id)
+                    .payload(json!({ "reason": reason })),
             )
             .await?;
             println!("job {id} cancelled");
@@ -239,13 +274,18 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             .await?;
             println!("{n} dead job(s) deleted");
         }
-        Cmd::Pause { queue: names, reason } => {
+        Cmd::Pause {
+            queue: names,
+            reason,
+        } => {
             for q in &names {
                 check_queue(q)?;
                 queue::pause(&mut conn, q, &reason).await?;
                 audit::append(
                     &mut conn,
-                    &audit::AuditEntry::new(actor.clone(), "queue.pause").target("queue", q).payload(json!({ "reason": reason })),
+                    &audit::AuditEntry::new(actor.clone(), "queue.pause")
+                        .target("queue", q)
+                        .payload(json!({ "reason": reason })),
                 )
                 .await?;
                 println!("queue {q} paused ({reason})");
@@ -255,7 +295,11 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             for q in &names {
                 check_queue(q)?;
                 if queue::resume(&mut conn, q, None).await? {
-                    audit::append(&mut conn, &audit::AuditEntry::new(actor.clone(), "queue.resume").target("queue", q)).await?;
+                    audit::append(
+                        &mut conn,
+                        &audit::AuditEntry::new(actor.clone(), "queue.resume").target("queue", q),
+                    )
+                    .await?;
                     println!("queue {q} resumed");
                 } else {
                     println!("queue {q} was not paused");

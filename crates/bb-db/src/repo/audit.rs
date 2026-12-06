@@ -60,7 +60,13 @@ pub struct AuditEntry {
 impl AuditEntry {
     /// An entry with an empty payload.
     pub fn new(actor: impl Into<String>, action: impl Into<String>) -> Self {
-        Self { actor: actor.into(), action: action.into(), target_type: None, target_id: None, payload: json!({}) }
+        Self {
+            actor: actor.into(),
+            action: action.into(),
+            target_type: None,
+            target_id: None,
+            payload: json!({}),
+        }
     }
 
     /// Sets the target.
@@ -167,20 +173,24 @@ pub fn chain_hash(prev_hash: &[u8], canonical: &str) -> [u8; 32] {
 /// Appends an event inside the caller's transaction and returns its `id`.
 /// Appends are serialised with a transaction-level advisory lock.
 pub async fn append(conn: &mut Conn, entry: &AuditEntry) -> Result<i64> {
-    sqlx::query(crate::dynsql(&format!("SELECT pg_advisory_xact_lock({AUDIT_LOCK_KEY})")))
-        .execute(&mut *conn)
-        .await
-        .db()?;
-    let prev: Option<Vec<u8>> = sqlx::query_scalar("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1")
-        .fetch_optional(&mut *conn)
-        .await
-        .db()?;
+    sqlx::query(crate::dynsql(&format!(
+        "SELECT pg_advisory_xact_lock({AUDIT_LOCK_KEY})"
+    )))
+    .execute(&mut *conn)
+    .await
+    .db()?;
+    let prev: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1")
+            .fetch_optional(&mut *conn)
+            .await
+            .db()?;
     let prev = prev.unwrap_or_else(|| GENESIS.to_vec());
     // Postgres keeps microseconds, so `at` read back later is identical.
-    let (id, at): (i64, OffsetDateTime) = sqlx::query_as("SELECT nextval('audit_log_id_seq'), date_trunc('microseconds', now())")
-        .fetch_one(&mut *conn)
-        .await
-        .db()?;
+    let (id, at): (i64, OffsetDateTime) =
+        sqlx::query_as("SELECT nextval('audit_log_id_seq'), date_trunc('microseconds', now())")
+            .fetch_one(&mut *conn)
+            .await
+            .db()?;
     let canon = canonical(
         id,
         at,
@@ -224,7 +234,12 @@ pub async fn page(conn: &mut Conn, after_id: i64, limit: i64) -> Result<Vec<Audi
 }
 
 /// Rows for one target, newest first (history panels, exports by entity).
-pub async fn for_target(conn: &mut Conn, target_type: &str, target_id: &str, limit: i64) -> Result<Vec<AuditRow>> {
+pub async fn for_target(
+    conn: &mut Conn,
+    target_type: &str,
+    target_id: &str,
+    limit: i64,
+) -> Result<Vec<AuditRow>> {
     sqlx::query_as(
         "SELECT id, at, actor, action, target_type, target_id, payload, prev_hash, hash
          FROM audit_log WHERE target_type = $1 AND target_id = $2 ORDER BY id DESC LIMIT $3",
@@ -238,7 +253,13 @@ pub async fn for_target(conn: &mut Conn, target_type: &str, target_id: &str, lim
 }
 
 /// Rows in a time range, in chain order (exports).
-pub async fn in_range(conn: &mut Conn, from: OffsetDateTime, to: OffsetDateTime, after_id: i64, limit: i64) -> Result<Vec<AuditRow>> {
+pub async fn in_range(
+    conn: &mut Conn,
+    from: OffsetDateTime,
+    to: OffsetDateTime,
+    after_id: i64,
+    limit: i64,
+) -> Result<Vec<AuditRow>> {
     sqlx::query_as(
         "SELECT id, at, actor, action, target_type, target_id, payload, prev_hash, hash
          FROM audit_log WHERE at >= $1 AND at < $2 AND id > $3 ORDER BY id LIMIT $4",
@@ -294,14 +315,20 @@ pub async fn verify(conn: &mut Conn, from_id: i64, max_rows: u64) -> Result<Veri
     let mut prev: Vec<u8> = if from_id <= 0 {
         GENESIS.to_vec()
     } else {
-        let h: Option<Vec<u8>> = sqlx::query_scalar("SELECT hash FROM audit_log WHERE id <= $1 ORDER BY id DESC LIMIT 1")
-            .bind(from_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .db()?;
+        let h: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT hash FROM audit_log WHERE id <= $1 ORDER BY id DESC LIMIT 1",
+        )
+        .bind(from_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .db()?;
         h.unwrap_or_else(|| GENESIS.to_vec())
     };
-    let mut report = VerifyReport { rows: 0, last_id: from_id.max(0), first_bad_id: None };
+    let mut report = VerifyReport {
+        rows: 0,
+        last_id: from_id.max(0),
+        first_bad_id: None,
+    };
     loop {
         let rows = page(conn, report.last_id, 2000).await?;
         if rows.is_empty() {
@@ -338,7 +365,16 @@ mod tests {
     #[test]
     fn canonical_is_sorted_and_stable() {
         let at = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
-        let c = canonical(7, at, "system:test", "x.y", Some("entity"), None, &json!({"b": 1, "a": [true, null]})).unwrap();
+        let c = canonical(
+            7,
+            at,
+            "system:test",
+            "x.y",
+            Some("entity"),
+            None,
+            &json!({"b": 1, "a": [true, null]}),
+        )
+        .unwrap();
         assert_eq!(
             c,
             r#"{"action":"x.y","actor":"system:test","at":"2023-11-14T22:13:20.000000Z","id":7,"payload":{"a":[true,null],"b":1},"target_id":null,"target_type":"entity"}"#

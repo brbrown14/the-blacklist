@@ -51,15 +51,31 @@ impl Default for OidcConfig {
 impl OidcConfig {
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
         if cfg.profile.is_live() {
-            check(problems, self.dev_bypass_sub.is_none(), "oidc.dev_bypass_sub is refused in personal/prod");
-            check(problems, is_http_url(&self.issuer), "oidc.issuer must be an http(s) URL");
-            check(problems, is_http_url(&self.redirect_url), "oidc.redirect_url must be an http(s) URL");
+            check(
+                problems,
+                self.dev_bypass_sub.is_none(),
+                "oidc.dev_bypass_sub is refused in personal/prod",
+            );
+            check(
+                problems,
+                is_http_url(&self.issuer),
+                "oidc.issuer must be an http(s) URL",
+            );
+            check(
+                problems,
+                is_http_url(&self.redirect_url),
+                "oidc.redirect_url must be an http(s) URL",
+            );
             check(
                 problems,
                 !cfg.secrets.oidc_client_secret.is_placeholder(),
                 "secrets.oidc_client_secret is unset",
             );
-            check(problems, !cfg.secrets.session_key.is_placeholder(), "secrets.session_key is unset");
+            check(
+                problems,
+                !cfg.secrets.session_key.is_placeholder(),
+                "secrets.session_key is unset",
+            );
         }
     }
 }
@@ -97,7 +113,15 @@ impl Default for AdminConfig {
 
 impl AdminConfig {
     pub(crate) fn validate(&self, _cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.session_idle_minutes > 0, "admin.session_idle_minutes must be > 0");
-        check(problems, self.queue_page_size > 0 && self.queue_page_size <= 200, "admin.queue_page_size must be within 1..=200");
+        check(
+            problems,
+            self.session_idle_minutes > 0,
+            "admin.session_idle_minutes must be > 0",
+        );
+        check(
+            problems,
+            self.queue_page_size > 0 && self.queue_page_size <= 200,
+            "admin.queue_page_size must be within 1..=200",
+        );
     }
 }

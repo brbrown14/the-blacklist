@@ -21,7 +21,10 @@ use serde_json::{json, Value};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use super::ctx::{check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_id, read_json, record, required_text, Params, Rec};
+use super::ctx::{
+    check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_id, read_json, record,
+    required_text, Params, Rec,
+};
 use super::AdminState;
 use crate::auth::{Actor, Permission};
 use crate::error::{ApiError, ApiResult};
@@ -44,15 +47,26 @@ pub fn over_limit_weeks(b: &Backlog, limit_items: u32, limit_days: u32) -> u8 {
     }
 }
 
-async fn banner_state(st: &AdminState, conn: &mut Conn, now: OffsetDateTime) -> ApiResult<(Backlog, u8, bool)> {
+async fn banner_state(
+    st: &AdminState,
+    conn: &mut Conn,
+    now: OffsetDateTime,
+) -> ApiResult<(Backlog, u8, bool)> {
     let b = review::backlog(conn, now).await?;
-    let weeks = over_limit_weeks(&b, st.app.cfg.admin.backlog_revisit_items, st.app.cfg.admin.backlog_revisit_days);
+    let weeks = over_limit_weeks(
+        &b,
+        st.app.cfg.admin.backlog_revisit_items,
+        st.app.cfg.admin.backlog_revisit_days,
+    );
     let banner = weeks >= 2 && !review::banner_dismissed(conn, now).await?;
     Ok((b, weeks, banner))
 }
 
 /// `GET /dashboard`
-pub async fn dashboard(State(st): State<AdminState>, Extension(actor): Extension<Actor>) -> ApiResult<Json<Value>> {
+pub async fn dashboard(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::View)?;
     let now = st.now();
     let mut conn = st.conn().await?;
@@ -93,11 +107,20 @@ pub async fn review_load(
 }
 
 /// `POST /review-load/banner/dismiss`
-pub async fn dismiss_banner(State(st): State<AdminState>, Extension(actor): Extension<Actor>) -> ApiResult<StatusCode> {
+pub async fn dismiss_banner(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+) -> ApiResult<StatusCode> {
     actor.require(Permission::DismissBanner)?;
     let now = st.now();
     let mut tx = st.begin().await?;
-    record(&mut tx, &actor, now, Rec::new("review_load.banner_dismiss", "review_load")).await?;
+    record(
+        &mut tx,
+        &actor,
+        now,
+        Rec::new("review_load.banner_dismiss", "review_load"),
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -126,7 +149,11 @@ pub async fn assessment_queue(
 // DEVIATION: soft locks write no `review_action` or audit row. They are
 // taken every time a reviewer opens an item and expire by themselves;
 // recording them would drown the review-load figures in non-decisions.
-pub async fn lock(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn lock(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::ClaimItem)?;
     let id: EntityId = parse_id(&id, "entity")?;
     let now = st.now();
@@ -204,33 +231,50 @@ pub async fn next_unreviewed(
 }
 
 /// `GET /entities/{id}`
-pub async fn detail(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn detail(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::View)?;
     let id: EntityId = parse_id(&id, "entity")?;
     let mut conn = st.conn().await?;
-    let body = review::entity_detail_json(&mut conn, id).await?.ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
+    let body = review::entity_detail_json(&mut conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
     Ok(json_with_etag(StatusCode::OK, body))
 }
 
 /// `GET /entities/{id}/review`
-pub async fn review_bundle(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn review_bundle(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::View)?;
     let id: EntityId = parse_id(&id, "entity")?;
     let mut conn = st.conn().await?;
-    let body =
-        review::review_bundle_json(&mut conn, id, st.now()).await?.ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
+    let body = review::review_bundle_json(&mut conn, id, st.now())
+        .await?
+        .ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
     Ok(Json(body))
 }
 
 /// `GET /entities/{id}/history`
-pub async fn history(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn history(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
     actor.require(Permission::View)?;
     let id: EntityId = parse_id(&id, "entity")?;
     let mut conn = st.conn().await?;
     if entity::get(&mut conn, id).await?.is_none() {
         return Err(ApiError::not_found("No entity has this ID."));
     }
-    Ok(Json(json!({ "items": review::entity_history_json(&mut conn, id).await? })))
+    Ok(Json(
+        json!({ "items": review::entity_history_json(&mut conn, id).await? }),
+    ))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -258,20 +302,36 @@ pub async fn patch_entity(
         Some("hidden") => Some(true),
         Some(_) => return Err(invalid("status", "invalid", "Use active or hidden.")),
     };
-    let disambiguation = input.disambiguation.as_deref().map(str::trim).map(str::to_owned);
-    if disambiguation.as_deref().is_some_and(|d| d.chars().count() > 200) {
-        return Err(invalid("disambiguation", "length", "At most 200 characters."));
+    let disambiguation = input
+        .disambiguation
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_owned);
+    if disambiguation
+        .as_deref()
+        .is_some_and(|d| d.chars().count() > 200)
+    {
+        return Err(invalid(
+            "disambiguation",
+            "length",
+            "At most 200 characters.",
+        ));
     }
     if disambiguation.is_none() && input.in_scope.is_none() && hide.is_none() {
         return Err(invalid("body", "empty", "Nothing to change."));
     }
     let now = st.now();
     let mut tx = st.begin().await?;
-    let etag = review::lock_etag(&mut tx, Versioned::Entity, id.0).await?.ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
+    let etag = review::lock_etag(&mut tx, Versioned::Entity, id.0)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
     check_etag(&headers, &etag)?;
     let before = entity::require(&mut tx, id).await?;
     if before.status == EntityStatus::Merged {
-        return Err(conflict("merged", "This entity was merged into another one."));
+        return Err(conflict(
+            "merged",
+            "This entity was merged into another one.",
+        ));
     }
     if disambiguation.is_some() || input.in_scope.is_some() {
         let p = EntityPatch {
@@ -285,7 +345,9 @@ pub async fn patch_entity(
         entity::patch(&mut tx, id, &p, false).await?;
     }
     if let Some(hidden) = hide {
-        if hidden != (before.status == EntityStatus::Hidden) && !entity::set_hidden(&mut tx, id, hidden).await? {
+        if hidden != (before.status == EntityStatus::Hidden)
+            && !entity::set_hidden(&mut tx, id, hidden).await?
+        {
             return Err(conflict("merged", "This entity can no longer be changed."));
         }
     }
@@ -309,7 +371,9 @@ pub async fn patch_entity(
     bb_db::notify(&mut tx, channels::PUBLIC_INVALIDATE, &id.to_string()).await?;
     bb_db::commit(tx).await?;
     let mut conn = st.conn().await?;
-    let body = review::entity_detail_json(&mut conn, id).await?.ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
+    let body = review::entity_detail_json(&mut conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No entity has this ID."))?;
     Ok(json_with_etag(StatusCode::OK, body))
 }
 
@@ -319,7 +383,11 @@ struct ReasonBody {
 }
 
 fn accepted(job_id: Option<bb_core::ids::JobId>) -> Response {
-    (StatusCode::ACCEPTED, Json(json!({ "job_id": job_id, "already_queued": job_id.is_none() }))).into_response()
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({ "job_id": job_id, "already_queued": job_id.is_none() })),
+    )
+        .into_response()
 }
 
 /// `POST /entities/{id}/reanalyse`
@@ -338,12 +406,21 @@ pub async fn reanalyse(
     if entity::get(&mut tx, id).await?.is_none() {
         return Err(ApiError::not_found("No entity has this ID."));
     }
-    let job = queue::enqueue(&mut tx, &AnalysisRun::new(id, AnalysisTrigger::Staff), EnqueueOpts::priority(priority::STAFF)).await?;
+    let job = queue::enqueue(
+        &mut tx,
+        &AnalysisRun::new(id, AnalysisTrigger::Staff),
+        EnqueueOpts::priority(priority::STAFF),
+    )
+    .await?;
     record(
         &mut tx,
         &actor,
         now,
-        Rec::new("entity.reanalyse", "entity").id(id.0).entity(id).reason(Some(reason)).after(json!({ "job_id": job })),
+        Rec::new("entity.reanalyse", "entity")
+            .id(id.0)
+            .entity(id)
+            .reason(Some(reason))
+            .after(json!({ "job_id": job })),
     )
     .await?;
     bb_db::commit(tx).await?;
@@ -351,7 +428,11 @@ pub async fn reanalyse(
 }
 
 /// `POST /entities/{id}/rescore`
-pub async fn rescore(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn rescore(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::Reanalyse)?;
     let id: EntityId = parse_id(&id, "entity")?;
     let now = st.now();
@@ -362,7 +443,16 @@ pub async fn rescore(State(st): State<AdminState>, Extension(actor): Extension<A
     let mut payload = AssessmentScore::new(id);
     payload.reason = Some("rescore".to_owned());
     let job = queue::enqueue(&mut tx, &payload, EnqueueOpts::priority(priority::STAFF)).await?;
-    record(&mut tx, &actor, now, Rec::new("entity.rescore", "entity").id(id.0).entity(id).after(json!({ "job_id": job }))).await?;
+    record(
+        &mut tx,
+        &actor,
+        now,
+        Rec::new("entity.rescore", "entity")
+            .id(id.0)
+            .entity(id)
+            .after(json!({ "job_id": job })),
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(accepted(job))
 }
@@ -394,7 +484,12 @@ struct DecideBody {
 }
 
 async fn enqueue_analysis(conn: &mut Conn, id: EntityId) -> ApiResult<()> {
-    queue::enqueue(conn, &AnalysisRun::new(id, AnalysisTrigger::Staff), EnqueueOpts::priority(priority::STAFF)).await?;
+    queue::enqueue(
+        conn,
+        &AnalysisRun::new(id, AnalysisTrigger::Staff),
+        EnqueueOpts::priority(priority::STAFF),
+    )
+    .await?;
     Ok(())
 }
 
@@ -412,10 +507,15 @@ pub async fn decide_merge(
     let note = clean(input.note.as_deref());
     let now = st.now();
     let mut tx = st.begin().await?;
-    let row = review::merge_candidate_lock(&mut tx, id).await?.ok_or_else(|| ApiError::not_found("No merge candidate has this ID."))?;
+    let row = review::merge_candidate_lock(&mut tx, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No merge candidate has this ID."))?;
     check_etag(&headers, &row.etag)?;
     if !matches!(row.status, MergeStatus::Pending | MergeStatus::Deferred) {
-        return Err(conflict("already_decided", "This pair has already been decided."));
+        return Err(conflict(
+            "already_decided",
+            "This pair has already been decided.",
+        ));
     }
     let pair = json!({ "a_id": row.a_id, "b_id": row.b_id, "status": row.status.as_str() });
     let out = match input.decision.as_deref() {
@@ -423,24 +523,46 @@ pub async fn decide_merge(
             let survivor = match clean(input.survivor_id.as_deref()) {
                 None => review::default_survivor(&mut tx, row.a_id, row.b_id).await?,
                 Some(s) => {
-                    let s: EntityId = s.parse().map_err(|_| invalid("survivor_id", "invalid", "This is not an entity ID."))?;
+                    let s: EntityId = s.parse().map_err(|_| {
+                        invalid("survivor_id", "invalid", "This is not an entity ID.")
+                    })?;
                     if s != row.a_id && s != row.b_id {
-                        return Err(invalid("survivor_id", "not_in_pair", "The survivor must be one of the two entities."));
+                        return Err(invalid(
+                            "survivor_id",
+                            "not_in_pair",
+                            "The survivor must be one of the two entities.",
+                        ));
                     }
                     s
                 }
             };
-            let merged = if survivor == row.a_id { row.b_id } else { row.a_id };
+            let merged = if survivor == row.a_id {
+                row.b_id
+            } else {
+                row.a_id
+            };
             let published_survivor = review::published_assessment(&mut tx, survivor).await?;
             let published_merged = review::published_assessment(&mut tx, merged).await?;
             // The merged entity leaves the site; its published result must
             // not survive as an orphan. The survivor is analysed afresh.
             if let Some((assessment_id, _)) = published_merged {
-                assessment::withdraw(&mut tx, assessment_id, &actor.audit_actor(), &format!("entity merged into {survivor}"), now).await?;
+                assessment::withdraw(
+                    &mut tx,
+                    assessment_id,
+                    &actor.audit_actor(),
+                    &format!("entity merged into {survivor}"),
+                    now,
+                )
+                .await?;
             }
-            let merge_log_id = er::merge_entities(&mut tx, survivor, merged, &actor.audit_actor()).await?;
-            review::set_merge_status(&mut tx, id, MergeStatus::Merged, Some(actor.id()), now).await?;
-            let flagged = [published_survivor, published_merged].iter().flatten().any(|(_, tier)| *tier >= 1);
+            let merge_log_id =
+                er::merge_entities(&mut tx, survivor, merged, &actor.audit_actor()).await?;
+            review::set_merge_status(&mut tx, id, MergeStatus::Merged, Some(actor.id()), now)
+                .await?;
+            let flagged = [published_survivor, published_merged]
+                .iter()
+                .flatten()
+                .any(|(_, tier)| *tier >= 1);
             if flagged {
                 enqueue_analysis(&mut tx, survivor).await?;
             }
@@ -478,17 +600,28 @@ pub async fn decide_merge(
             json!({ "status": "distinct" })
         }
         Some("deferred") => {
-            review::set_merge_status(&mut tx, id, MergeStatus::Deferred, Some(actor.id()), now).await?;
+            review::set_merge_status(&mut tx, id, MergeStatus::Deferred, Some(actor.id()), now)
+                .await?;
             record(
                 &mut tx,
                 &actor,
                 now,
-                Rec::new("merge_candidate.defer", "merge_candidate").id(id.0).reason(note).before(pair).after(json!({ "decision": "deferred" })),
+                Rec::new("merge_candidate.defer", "merge_candidate")
+                    .id(id.0)
+                    .reason(note)
+                    .before(pair)
+                    .after(json!({ "decision": "deferred" })),
             )
             .await?;
             json!({ "status": "deferred" })
         }
-        _ => return Err(invalid("decision", "invalid", "Use merged, distinct or deferred.")),
+        _ => {
+            return Err(invalid(
+                "decision",
+                "invalid",
+                "Use merged, distinct or deferred.",
+            ))
+        }
     };
     bb_db::commit(tx).await?;
     Ok(Json(out))
@@ -513,13 +646,20 @@ pub async fn undo_merge(
     let reason = required_text("reason", input.reason.as_deref(), 5)?;
     let now = st.now();
     let mut tx = st.begin().await?;
-    let row = review::merge_log_lock(&mut tx, id).await?.ok_or_else(|| ApiError::not_found("No merge has this ID."))?;
+    let row = review::merge_log_lock(&mut tx, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No merge has this ID."))?;
     if row.undone_at.is_some() {
-        return Err(conflict("already_undone", "This merge has already been undone."));
+        return Err(conflict(
+            "already_undone",
+            "This merge has already been undone.",
+        ));
     }
     if !may_undo(actor.is_admin(), row.at, now) {
-        return Err(ApiError::forbidden("Reviewers can undo a merge for seven days; ask an admin.")
-            .with_extra(json!({ "code": "undo_window_passed" })));
+        return Err(ApiError::forbidden(
+            "Reviewers can undo a merge for seven days; ask an admin.",
+        )
+        .with_extra(json!({ "code": "undo_window_passed" })));
     }
     er::undo_merge(&mut tx, id, &actor.audit_actor()).await?;
     review::reopen_merge_candidate(&mut tx, row.survivor_id, row.merged_id).await?;
@@ -537,10 +677,22 @@ pub async fn undo_merge(
             .audited_by_callee(),
     )
     .await?;
-    bb_db::notify(&mut tx, channels::PUBLIC_INVALIDATE, &row.survivor_id.to_string()).await?;
-    bb_db::notify(&mut tx, channels::PUBLIC_INVALIDATE, &row.merged_id.to_string()).await?;
+    bb_db::notify(
+        &mut tx,
+        channels::PUBLIC_INVALIDATE,
+        &row.survivor_id.to_string(),
+    )
+    .await?;
+    bb_db::notify(
+        &mut tx,
+        channels::PUBLIC_INVALIDATE,
+        &row.merged_id.to_string(),
+    )
+    .await?;
     bb_db::commit(tx).await?;
-    Ok(Json(json!({ "status": "undone", "survivor_id": row.survivor_id, "restored_id": row.merged_id })))
+    Ok(Json(
+        json!({ "status": "undone", "survivor_id": row.survivor_id, "restored_id": row.merged_id }),
+    ))
 }
 
 #[cfg(test)]
@@ -549,10 +701,26 @@ mod tests {
 
     #[test]
     fn banner_needs_two_weeks_over_the_limit() {
-        let within = Backlog { items: 100, items_week_ago: 50, oldest_days: 3.0 };
-        let fresh = Backlog { items: 250, items_week_ago: 100, oldest_days: 10.0 };
-        let stuck = Backlog { items: 250, items_week_ago: 230, oldest_days: 10.0 };
-        let old = Backlog { items: 10, items_week_ago: 5, oldest_days: 40.0 };
+        let within = Backlog {
+            items: 100,
+            items_week_ago: 50,
+            oldest_days: 3.0,
+        };
+        let fresh = Backlog {
+            items: 250,
+            items_week_ago: 100,
+            oldest_days: 10.0,
+        };
+        let stuck = Backlog {
+            items: 250,
+            items_week_ago: 230,
+            oldest_days: 10.0,
+        };
+        let old = Backlog {
+            items: 10,
+            items_week_ago: 5,
+            oldest_days: 40.0,
+        };
         assert_eq!(over_limit_weeks(&within, 200, 30), 0);
         assert_eq!(over_limit_weeks(&fresh, 200, 30), 1);
         assert_eq!(over_limit_weeks(&stuck, 200, 30), 2);

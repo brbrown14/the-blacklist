@@ -66,10 +66,22 @@ impl Default for DatabaseConfig {
 
 impl DatabaseConfig {
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.max_connections > 0, "database.max_connections must be > 0");
-        check(problems, self.statement_timeout_ms > 0, "database.statement_timeout_ms must be > 0");
+        check(
+            problems,
+            self.max_connections > 0,
+            "database.max_connections must be > 0",
+        );
+        check(
+            problems,
+            self.statement_timeout_ms > 0,
+            "database.statement_timeout_ms must be > 0",
+        );
         if cfg.profile.is_live() {
-            check(problems, !self.url.is_placeholder(), "database.url is unset or still a placeholder");
+            check(
+                problems,
+                !self.url.is_placeholder(),
+                "database.url is unset or still a placeholder",
+            );
             check(
                 problems,
                 !self.skip_migration_check,
@@ -142,8 +154,14 @@ impl Default for ObjectStoreConfig {
 
 impl ObjectStoreConfig {
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        let known = ["s3://", "file://", "memory://"].iter().any(|p| self.url.starts_with(p));
-        check(problems, known, "object_store.url must start with s3://, file:// or memory://");
+        let known = ["s3://", "file://", "memory://"]
+            .iter()
+            .any(|p| self.url.starts_with(p));
+        check(
+            problems,
+            known,
+            "object_store.url must start with s3://, file:// or memory://",
+        );
         if self.url.starts_with("s3://") {
             check(
                 problems,
@@ -153,7 +171,8 @@ impl ObjectStoreConfig {
             if cfg.profile.is_live() {
                 check(
                     problems,
-                    !cfg.secrets.s3_access_key.is_placeholder() && !cfg.secrets.s3_secret_key.is_placeholder(),
+                    !cfg.secrets.s3_access_key.is_placeholder()
+                        && !cfg.secrets.s3_secret_key.is_placeholder(),
                     "secrets.s3_access_key / s3_secret_key are unset or placeholders",
                 );
             }
@@ -213,12 +232,30 @@ pub struct QueueConfig {
 impl Default for QueueConfig {
     fn default() -> Self {
         Self {
-            fetch: QueueSettings { concurrency: 8, lease_secs: 120 },
-            cpu: QueueSettings { concurrency: 2, lease_secs: 300 },
-            embed: QueueSettings { concurrency: 1, lease_secs: 600 },
-            analysis: QueueSettings { concurrency: 1, lease_secs: 600 },
-            gpu: QueueSettings { concurrency: 1, lease_secs: 900 },
-            maint: QueueSettings { concurrency: 1, lease_secs: 1800 },
+            fetch: QueueSettings {
+                concurrency: 8,
+                lease_secs: 120,
+            },
+            cpu: QueueSettings {
+                concurrency: 2,
+                lease_secs: 300,
+            },
+            embed: QueueSettings {
+                concurrency: 1,
+                lease_secs: 600,
+            },
+            analysis: QueueSettings {
+                concurrency: 1,
+                lease_secs: 600,
+            },
+            gpu: QueueSettings {
+                concurrency: 1,
+                lease_secs: 900,
+            },
+            maint: QueueSettings {
+                concurrency: 1,
+                lease_secs: 1800,
+            },
             poll_interval_secs: 5,
             sweep_interval_secs: 30,
             scheduler_tick_secs: 60,
@@ -246,12 +283,28 @@ impl QueueConfig {
     pub(crate) fn validate(&self, _cfg: &Config, problems: &mut Vec<String>) {
         for name in queue::ALL {
             if let Some(s) = self.settings(name) {
-                check(problems, s.concurrency > 0, format!("queue.{name}.concurrency must be > 0"));
-                check(problems, s.lease_secs >= 30, format!("queue.{name}.lease_secs must be >= 30"));
+                check(
+                    problems,
+                    s.concurrency > 0,
+                    format!("queue.{name}.concurrency must be > 0"),
+                );
+                check(
+                    problems,
+                    s.lease_secs >= 30,
+                    format!("queue.{name}.lease_secs must be >= 30"),
+                );
             }
         }
-        check(problems, self.gpu.concurrency == 1, "queue.gpu.concurrency must be 1 (one GPU mode at a time)");
-        check(problems, self.poll_interval_secs > 0, "queue.poll_interval_secs must be > 0");
+        check(
+            problems,
+            self.gpu.concurrency == 1,
+            "queue.gpu.concurrency must be 1 (one GPU mode at a time)",
+        );
+        check(
+            problems,
+            self.poll_interval_secs > 0,
+            "queue.poll_interval_secs must be > 0",
+        );
     }
 }
 
@@ -292,10 +345,18 @@ impl Default for WorkerConfig {
 impl WorkerConfig {
     pub(crate) fn validate(&self, _cfg: &Config, problems: &mut Vec<String>) {
         for q in &self.queues {
-            check(problems, queue::ALL.contains(&q.as_str()), format!("worker.queues: unknown queue {q}"));
+            check(
+                problems,
+                queue::ALL.contains(&q.as_str()),
+                format!("worker.queues: unknown queue {q}"),
+            );
         }
         if self.queues.iter().any(|q| q == queue::GPU) {
-            check(problems, self.leader, "worker.queues contains gpu, which requires worker.leader = true");
+            check(
+                problems,
+                self.leader,
+                "worker.queues contains gpu, which requires worker.leader = true",
+            );
         }
     }
 }
@@ -369,12 +430,32 @@ impl Default for InferenceConfig {
 
 impl InferenceConfig {
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, is_http_url(&self.embed.base_url), "inference.embed.base_url must be an http(s) URL");
-        check(problems, is_http_url(&self.rerank.base_url), "inference.rerank.base_url must be an http(s) URL");
-        check(problems, self.embed.batch > 0, "inference.embed.batch must be > 0");
-        check(problems, self.embed_dim == 1024, "inference.embed_dim must be 1024 (halfvec(1024))");
+        check(
+            problems,
+            is_http_url(&self.embed.base_url),
+            "inference.embed.base_url must be an http(s) URL",
+        );
+        check(
+            problems,
+            is_http_url(&self.rerank.base_url),
+            "inference.rerank.base_url must be an http(s) URL",
+        );
+        check(
+            problems,
+            self.embed.batch > 0,
+            "inference.embed.batch must be > 0",
+        );
+        check(
+            problems,
+            self.embed_dim == 1024,
+            "inference.embed_dim must be 1024 (halfvec(1024))",
+        );
         if cfg.profile.is_live() {
-            check(problems, !self.fake, "inference.fake is not allowed in personal/prod");
+            check(
+                problems,
+                !self.fake,
+                "inference.fake is not allowed in personal/prod",
+            );
         }
     }
 }
@@ -440,14 +521,34 @@ impl Default for ChainConfig {
 
 impl ChainConfig {
     pub(crate) fn validate(&self, cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, self.cpu_threads > 0, "chain.cpu_threads must be > 0");
-        check(problems, self.batch_size > 0 && self.tag_batch_size > 0, "chain batch sizes must be > 0");
-        check(problems, self.max_tokens == 512, "chain.max_tokens is fixed at 512 by the models");
+        check(
+            problems,
+            self.cpu_threads > 0,
+            "chain.cpu_threads must be > 0",
+        );
+        check(
+            problems,
+            self.batch_size > 0 && self.tag_batch_size > 0,
+            "chain batch sizes must be > 0",
+        );
+        check(
+            problems,
+            self.max_tokens == 512,
+            "chain.max_tokens is fixed at 512 by the models",
+        );
         for (k, v) in &self.thresholds {
-            check(problems, (0.0..=1.0).contains(v), format!("chain.thresholds.{k} must be within 0..=1"));
+            check(
+                problems,
+                (0.0..=1.0).contains(v),
+                format!("chain.thresholds.{k} must be within 0..=1"),
+            );
         }
         if cfg.profile.is_live() {
-            check(problems, !self.fake, "chain.fake is not allowed in personal/prod");
+            check(
+                problems,
+                !self.fake,
+                "chain.fake is not allowed in personal/prod",
+            );
         }
     }
 }
@@ -499,7 +600,11 @@ pub struct GpuConfig {
 
 impl Default for GpuConfig {
     fn default() -> Self {
-        Self { enabled: false, schedule: GpuSchedule::default(), agent_timeout_secs: 180 }
+        Self {
+            enabled: false,
+            schedule: GpuSchedule::default(),
+            agent_timeout_secs: 180,
+        }
     }
 }
 
@@ -547,6 +652,7 @@ pub struct ScorerConfig {
 }
 
 impl ScorerConfig {
+    #[allow(clippy::unused_self)] // same signature as every other section
     pub(crate) fn validate(&self, _cfg: &Config, _problems: &mut Vec<String>) {}
 }
 
@@ -572,7 +678,13 @@ pub struct SpotCheckConfig {
 
 impl Default for SpotCheckConfig {
     fn default() -> Self {
-        Self { t0: 5, t2: 3, hard_negative: 4, disagreement: 8, expire_days: 14 }
+        Self {
+            t0: 5,
+            t2: 3,
+            hard_negative: 4,
+            disagreement: 8,
+            expire_days: 14,
+        }
     }
 }
 
@@ -591,7 +703,11 @@ pub struct ReviewConfig {
 
 impl Default for ReviewConfig {
     fn default() -> Self {
-        Self { mode: ReviewMode::Before, t4_second_approval: false, spot_checks: SpotCheckConfig::default() }
+        Self {
+            mode: ReviewMode::Before,
+            t4_second_approval: false,
+            spot_checks: SpotCheckConfig::default(),
+        }
     }
 }
 
@@ -636,13 +752,21 @@ pub struct TelemetryConfig {
 
 impl Default for TelemetryConfig {
     fn default() -> Self {
-        Self { log_level: "info".into(), log_format: LogFormat::Json, otlp_endpoint: None }
+        Self {
+            log_level: "info".into(),
+            log_format: LogFormat::Json,
+            otlp_endpoint: None,
+        }
     }
 }
 
 impl TelemetryConfig {
     pub(crate) fn validate(&self, _cfg: &Config, problems: &mut Vec<String>) {
-        check(problems, !self.log_level.trim().is_empty(), "telemetry.log_level must not be empty");
+        check(
+            problems,
+            !self.log_level.trim().is_empty(),
+            "telemetry.log_level must not be empty",
+        );
     }
 }
 

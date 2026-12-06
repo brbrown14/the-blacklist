@@ -28,8 +28,8 @@ pub fn periodic(cfg: &Config) -> Vec<Periodic> {
         Periodic::maint(kind::MAINT_SITE_STATS, Duration::from_secs(3600)),
         Periodic::maint(kind::MAINT_JOURNAL_EXPORT, Duration::from_secs(3600)),
         Periodic::maint(kind::MAINT_DISK_GUARD, Duration::from_secs(300)),
-        Periodic::maint(kind::MAINT_QUEUE_VACUUM, Duration::from_secs(6 * 3600)),
-        Periodic::maint(kind::MAINT_AUDIT_VERIFY, Duration::from_secs(24 * 3600)),
+        Periodic::maint(kind::MAINT_QUEUE_VACUUM, Duration::from_hours(6)),
+        Periodic::maint(kind::MAINT_AUDIT_VERIFY, Duration::from_hours(24)),
     ]);
     // A kind listed twice would only ever fire once (singleton dedup), but
     // keep the list clean so the log is truthful.

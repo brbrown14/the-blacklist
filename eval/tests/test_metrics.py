@@ -19,11 +19,31 @@ from .conftest import B3, EXAMPLE_REF, EXAMPLE_RUN
 CTX = MetricContext(mode=C.MODE_PROVISIONAL, seed=7, draws=50)
 
 
-def outcome(i: int, g: int, p: int | None, *, hard_negative: str | None = None,
-            origin: str = "review", split: str = "val") -> BandOutcome:
-    return BandOutcome(ref_id=f"b-{i}", name=f"Fictional Band {i}", split=split, group=f"g{i}",
-                       g=g, p=p, model_tier=p, origin=origin, hard_negative=hard_negative,
-                       score=None, confidence=None, errored=p is None, linked=False, as_of=None)
+def outcome(
+    i: int,
+    g: int,
+    p: int | None,
+    *,
+    hard_negative: str | None = None,
+    origin: str = "review",
+    split: str = "val",
+) -> BandOutcome:
+    return BandOutcome(
+        ref_id=f"b-{i}",
+        name=f"Fictional Band {i}",
+        split=split,
+        group=f"g{i}",
+        g=g,
+        p=p,
+        model_tier=p,
+        origin=origin,
+        hard_negative=hard_negative,
+        score=None,
+        confidence=None,
+        errored=p is None,
+        linked=False,
+        as_of=None,
+    )
 
 
 def by_key(metrics: list[Metric]) -> dict[str, Metric]:
@@ -36,12 +56,12 @@ def by_key(metrics: list[Metric]) -> dict[str, Metric]:
 def test_tier_metrics() -> None:
     outcomes = [
         outcome(1, 4, 4),
-        outcome(2, 4, 3),                       # serious, but the wrong serious tier
-        outcome(3, 3, 0, origin="override"),    # under-call
+        outcome(2, 4, 3),  # serious, but the wrong serious tier
+        outcome(3, 3, 0, origin="override"),  # under-call
         outcome(4, 0, 0),
         outcome(5, 0, 3, hard_negative="hn_pagan"),  # T3 false positive on a hard negative
         outcome(6, 2, 2),
-        outcome(7, 0, None),                    # errored band: no prediction
+        outcome(7, 0, None),  # errored band: no prediction
     ]
     m = by_key(tiers.tier_metrics(outcomes, CTX))
     assert (m["tier.precision.t4"].x, m["tier.precision.t4"].n) == (1, 1)
@@ -51,8 +71,10 @@ def test_tier_metrics() -> None:
     assert (m["tier.fp_serious"].value, m["tier.fp_serious"].n) == (1.0, 4)
     assert m["tier.serious_recall"].value == pytest.approx(2 / 3)
     assert m["tier.under_call"].value == pytest.approx(1 / 3)
-    assert (m["tier.serious_recall_miss_origins"].x,
-            m["tier.serious_recall_miss_origins"].n) == (0, 1)
+    assert (m["tier.serious_recall_miss_origins"].x, m["tier.serious_recall_miss_origins"].n) == (
+        0,
+        1,
+    )
     assert m["tier.accuracy"].value == pytest.approx(3 / 7)
     assert (m["tier.hn_fp.hn_pagan"].value, m["tier.hn_fp.hn_pagan"].n) == (1.0, 1)
     assert m["tier.hn_fp_total"].value == 1.0
@@ -93,7 +115,7 @@ def test_join_with_the_example_run() -> None:
 def test_span_overlap() -> None:
     assert spans.overlap_bytes((0, 10), (5, 20)) == 5
     assert spans.overlap_bytes((0, 5), (5, 9)) == 0
-    assert spans.covers((0, 5), (0, 10))          # exactly half of the reference
+    assert spans.covers((0, 5), (0, 10))  # exactly half of the reference
     assert not spans.covers((0, 4), (0, 10))
 
 
@@ -115,8 +137,9 @@ def test_ignored_spans_are_neither_right_nor_wrong() -> None:
 
 
 def test_per_chunk_counts_skip_chunks_without_reference() -> None:
-    counts = spans.per_chunk_counts({"a": [(0, 5)], "b": [(0, 5)]}, {"a": [(0, 5)], "c": [(1, 2)]},
-                                    exact=True)
+    counts = spans.per_chunk_counts(
+        {"a": [(0, 5)], "b": [(0, 5)]}, {"a": [(0, 5)], "c": [(1, 2)]}, exact=True
+    )
     assert set(counts) == {"a", "c"}
     summed = spans.total(counts)
     assert (summed.matched_ref, summed.n_ref, summed.n_pred) == (1, 2, 1)
@@ -145,8 +168,11 @@ def test_s4_cannot_tell() -> None:
 
 
 def test_s1_recall_counts_errored_bands_as_misses() -> None:
-    m = by_key(stages.s1_metrics([0.9, 0.5, 0.05, None], n_failed=1,
-                                 all_probs=[0.9, 0.5, 0.05, 0.01], theta=0.1, ctx=CTX))
+    m = by_key(
+        stages.s1_metrics(
+            [0.9, 0.5, 0.05, None], n_failed=1, all_probs=[0.9, 0.5, 0.05, 0.01], theta=0.1, ctx=CTX
+        )
+    )
     # 3 scored positives, 2 at or above θ₁, plus 1 positive of an errored band
     assert (m["stage.s1.recall"].x, m["stage.s1.recall"].n) == (2, 4)
     assert m["stage.s1.pass_rate"].value == pytest.approx(0.5)

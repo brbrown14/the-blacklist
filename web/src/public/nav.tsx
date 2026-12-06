@@ -179,7 +179,10 @@ export type AppRoute =
   | { to: "/crawler" };
 
 /** Route of a band page; the slug is cosmetic, the ID is authoritative. */
-export function bandRoute(band: { id: string; slug?: string | null }, search?: BandSearch): AppRoute {
+export function bandRoute(
+  band: { id: string; slug?: string | null },
+  search?: BandSearch,
+): AppRoute {
   if (band.slug) {
     return { to: "/band/$id/$slug", params: { id: band.id, slug: band.slug }, search };
   }
@@ -211,8 +214,7 @@ type LooseLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & LooseTarget;
 
 const LooseLink = Link as unknown as ComponentType<LooseLinkProps>;
 
-export interface AppLinkProps
-  extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> {
+export interface AppLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> {
   route: AppRoute;
   hash?: string;
   replace?: boolean;

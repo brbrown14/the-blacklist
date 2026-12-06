@@ -206,7 +206,11 @@ impl Volume {
     fn surge_bits(&self, now_unix: i64) -> u8 {
         let idx = now_unix.div_euclid(BUCKET_SECS);
         let oldest = idx - i64::try_from(BUCKETS_KEPT).unwrap_or(1008);
-        let current = self.buckets.iter().find(|(b, _)| *b == idx).map_or(0, |(_, n)| *n);
+        let current = self
+            .buckets
+            .iter()
+            .find(|(b, _)| *b == idx)
+            .map_or(0, |(_, n)| *n);
         let mut past: Vec<u32> = self
             .buckets
             .iter()
@@ -250,7 +254,9 @@ impl std::fmt::Debug for PowChallenge {
 fn valid_nonce(nonce: &str) -> bool {
     !nonce.is_empty()
         && nonce.len() <= 64
-        && nonce.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && nonce
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// Whether `SHA-256(salt || nonce)` meets `bits` (both taken as text).
@@ -267,7 +273,11 @@ impl PowChallenge {
     /// random one is used for the life of the process.
     #[must_use]
     pub fn new(api: &ApiConfig, key: &Secret) -> Self {
-        let key = if key.is_empty() { random_bytes::<32>().to_vec() } else { key.expose().as_bytes().to_vec() };
+        let key = if key.is_empty() {
+            random_bytes::<32>().to_vec()
+        } else {
+            key.expose().as_bytes().to_vec()
+        };
         Self::with_key(key, api.captcha, api.pow_difficulty_bits, api.pow_ttl_secs)
     }
 
@@ -295,12 +305,20 @@ impl PowChallenge {
     /// challenge asked for without a purpose is issued at the dispute level
     /// so that it is good for every route.
     #[must_use]
-    pub fn required_bits(&self, purpose: Option<Purpose>, flooded: bool, now: OffsetDateTime) -> u8 {
+    pub fn required_bits(
+        &self,
+        purpose: Option<Purpose>,
+        flooded: bool,
+        now: OffsetDateTime,
+    ) -> u8 {
         let mut bits = self.base_bits;
         if matches!(purpose, Some(Purpose::Disputes) | None) {
             bits = bits.saturating_add(DISPUTE_EXTRA_BITS);
         }
-        let surge = self.volume.lock().map_or(0, |v| v.surge_bits(now.unix_timestamp()));
+        let surge = self
+            .volume
+            .lock()
+            .map_or(0, |v| v.surge_bits(now.unix_timestamp()));
         bits = bits.saturating_add(surge);
         if flooded {
             bits = bits.saturating_add(FLOOD_EXTRA_BITS);
@@ -316,7 +334,10 @@ impl PowChallenge {
     }
 
     fn mac(&self, issued_at: i64, difficulty: u8, salt: &str) -> String {
-        b64(&hmac_sha256(&self.key, format!("v1.{issued_at}.{difficulty}.{salt}").as_bytes()))
+        b64(&hmac_sha256(
+            &self.key,
+            format!("v1.{issued_at}.{difficulty}.{salt}").as_bytes(),
+        ))
     }
 
     /// Issues a challenge at `difficulty`.
@@ -341,7 +362,10 @@ impl PowChallenge {
         min_age_secs: i64,
         now: OffsetDateTime,
     ) -> Result<(), ChallengeError> {
-        let header = header.map(str::trim).filter(|h| !h.is_empty()).ok_or(ChallengeError::Missing)?;
+        let header = header
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
+            .ok_or(ChallengeError::Missing)?;
         if header.len() > 512 {
             return Err(ChallengeError::Malformed);
         }
@@ -434,17 +458,32 @@ mod tests {
         assert_eq!(issued.expires_at, NOW + time::Duration::seconds(300));
         assert_eq!(issued.challenge.split('.').count(), 5);
         let header = solve(&issued.challenge, 8);
-        assert_eq!(p.verify(Some(&header), 8, 0, NOW + time::Duration::seconds(10)), Ok(()));
+        assert_eq!(
+            p.verify(Some(&header), 8, 0, NOW + time::Duration::seconds(10)),
+            Ok(())
+        );
     }
 
     #[test]
     fn missing_and_malformed() {
         let p = pow(8);
         assert_eq!(p.verify(None, 8, 0, NOW), Err(ChallengeError::Missing));
-        assert_eq!(p.verify(Some("  "), 8, 0, NOW), Err(ChallengeError::Missing));
-        assert_eq!(p.verify(Some("v1.1.2.3"), 8, 0, NOW), Err(ChallengeError::Malformed));
-        assert_eq!(p.verify(Some("v2.1.8.c2FsdA.bWFj.1"), 8, 0, NOW), Err(ChallengeError::Malformed));
-        assert_eq!(p.verify(Some("v1.x.8.c2FsdA.bWFj.1"), 8, 0, NOW), Err(ChallengeError::Malformed));
+        assert_eq!(
+            p.verify(Some("  "), 8, 0, NOW),
+            Err(ChallengeError::Missing)
+        );
+        assert_eq!(
+            p.verify(Some("v1.1.2.3"), 8, 0, NOW),
+            Err(ChallengeError::Malformed)
+        );
+        assert_eq!(
+            p.verify(Some("v2.1.8.c2FsdA.bWFj.1"), 8, 0, NOW),
+            Err(ChallengeError::Malformed)
+        );
+        assert_eq!(
+            p.verify(Some("v1.x.8.c2FsdA.bWFj.1"), 8, 0, NOW),
+            Err(ChallengeError::Malformed)
+        );
     }
 
     #[test]
@@ -453,10 +492,16 @@ mod tests {
         let issued = p.issue(8, NOW);
         let header = solve(&issued.challenge, 8);
         let other = PowChallenge::with_key(b"rotated".to_vec(), CaptchaMode::Pow, 8, 300);
-        assert_eq!(other.verify(Some(&header), 8, 0, NOW), Err(ChallengeError::BadMac));
+        assert_eq!(
+            other.verify(Some(&header), 8, 0, NOW),
+            Err(ChallengeError::BadMac)
+        );
         // Raising the difficulty field by hand breaks the MAC.
         let forged = header.replacen(".8.", ".1.", 1);
-        assert_eq!(p.verify(Some(&forged), 1, 0, NOW), Err(ChallengeError::BadMac));
+        assert_eq!(
+            p.verify(Some(&forged), 1, 0, NOW),
+            Err(ChallengeError::BadMac)
+        );
     }
 
     #[test]
@@ -468,8 +513,14 @@ mod tests {
             p.verify(Some(&header), 8, 0, NOW + time::Duration::seconds(301)),
             Err(ChallengeError::Expired)
         );
-        assert_eq!(p.verify(Some(&header), 10, 0, NOW), Err(ChallengeError::TooEasy));
-        assert_eq!(p.verify(Some(&header), 8, 3, NOW + time::Duration::seconds(1)), Err(ChallengeError::TooFast));
+        assert_eq!(
+            p.verify(Some(&header), 10, 0, NOW),
+            Err(ChallengeError::TooEasy)
+        );
+        assert_eq!(
+            p.verify(Some(&header), 8, 3, NOW + time::Duration::seconds(1)),
+            Err(ChallengeError::TooFast)
+        );
 
         // A nonce that does not meet the condition.
         let salt = issued.challenge.split('.').nth(3).unwrap().to_owned();
@@ -478,10 +529,19 @@ mod tests {
             n += 1;
         }
         let bad = format!("{}.{n}", issued.challenge);
-        assert_eq!(p.verify(Some(&bad), 8, 0, NOW), Err(ChallengeError::WrongSolution));
+        assert_eq!(
+            p.verify(Some(&bad), 8, 0, NOW),
+            Err(ChallengeError::WrongSolution)
+        );
 
-        assert_eq!(p.verify(Some(&header), 8, 3, NOW + time::Duration::seconds(4)), Ok(()));
-        assert_eq!(p.verify(Some(&header), 8, 3, NOW + time::Duration::seconds(5)), Err(ChallengeError::Replayed));
+        assert_eq!(
+            p.verify(Some(&header), 8, 3, NOW + time::Duration::seconds(4)),
+            Ok(())
+        );
+        assert_eq!(
+            p.verify(Some(&header), 8, 3, NOW + time::Duration::seconds(5)),
+            Err(ChallengeError::Replayed)
+        );
     }
 
     #[test]
@@ -495,13 +555,19 @@ mod tests {
     fn difficulty_by_purpose_flood_and_cap() {
         let p = pow(20);
         assert_eq!(p.required_bits(Some(Purpose::Tips), false, NOW), 20);
-        assert_eq!(p.required_bits(Some(Purpose::RequestAnalysis), false, NOW), 20);
+        assert_eq!(
+            p.required_bits(Some(Purpose::RequestAnalysis), false, NOW),
+            20
+        );
         assert_eq!(p.required_bits(Some(Purpose::Disputes), false, NOW), 22);
         assert_eq!(p.required_bits(None, false, NOW), 22);
         assert_eq!(p.required_bits(Some(Purpose::Tips), true, NOW), 24);
         assert_eq!(p.required_bits(Some(Purpose::Disputes), true, NOW), 26);
         let high = pow(25);
-        assert_eq!(high.required_bits(Some(Purpose::Disputes), true, NOW), MAX_BITS);
+        assert_eq!(
+            high.required_bits(Some(Purpose::Disputes), true, NOW),
+            MAX_BITS
+        );
     }
 
     #[test]
@@ -522,9 +588,21 @@ mod tests {
 
     #[test]
     fn problem_statuses() {
-        assert_eq!(ChallengeError::Missing.into_api_error(20).status.as_u16(), 428);
-        assert_eq!(ChallengeError::Missing.into_api_error(20).slug, "challenge-required");
-        assert_eq!(ChallengeError::Replayed.into_api_error(20).status.as_u16(), 422);
-        assert_eq!(ChallengeError::Expired.into_api_error(20).slug, "challenge-invalid");
+        assert_eq!(
+            ChallengeError::Missing.into_api_error(20).status.as_u16(),
+            428
+        );
+        assert_eq!(
+            ChallengeError::Missing.into_api_error(20).slug,
+            "challenge-required"
+        );
+        assert_eq!(
+            ChallengeError::Replayed.into_api_error(20).status.as_u16(),
+            422
+        );
+        assert_eq!(
+            ChallengeError::Expired.into_api_error(20).slug,
+            "challenge-invalid"
+        );
     }
 }

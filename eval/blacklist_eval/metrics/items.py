@@ -43,8 +43,13 @@ class ItemPrediction:
     dedup_key: str | None = None
 
 
-def best_match(item: ClaimItem, candidates: Sequence[ClaimRow], *,
-               same_type: bool = False, usable_only: bool = False) -> ClaimRow | None:
+def best_match(
+    item: ClaimItem,
+    candidates: Sequence[ClaimRow],
+    *,
+    same_type: bool = False,
+    usable_only: bool = False,
+) -> ClaimRow | None:
     """The candidate claim that best covers a reference item.
 
     Candidates must be in the same document and cover ≥ 50% of the item's
@@ -64,8 +69,12 @@ def best_match(item: ClaimItem, candidates: Sequence[ClaimRow], *,
         span = (cand.quote_start, cand.quote_end)
         if not covers(span, ref_span):
             continue
-        rank = (0 if cand.usable else 1, -overlap_bytes(span, ref_span), cand.quote_start,
-                cand.dedup_key)
+        rank = (
+            0 if cand.usable else 1,
+            -overlap_bytes(span, ref_span),
+            cand.quote_start,
+            cand.dedup_key,
+        )
         if best_rank is None or rank < best_rank:
             best, best_rank = cand, rank
     return best
@@ -89,8 +98,9 @@ def best_item(claim: ClaimRow, items: Sequence[ClaimItem]) -> ClaimItem | None:
     return best
 
 
-def predict_items(items: Sequence[ClaimItem], run: Run,
-                  errored_bands: set[str]) -> dict[str, ItemPrediction]:
+def predict_items(
+    items: Sequence[ClaimItem], run: Run, errored_bands: set[str]
+) -> dict[str, ItemPrediction]:
     """`ref_claim_id → ItemPrediction` for the given reference items."""
     by_band = run.claims_by_band()
     out: dict[str, ItemPrediction] = {}
@@ -99,8 +109,12 @@ def predict_items(items: Sequence[ClaimItem], run: Run,
         forced = run.items.get(item.ref_claim_id)
         if forced is not None:
             out[item.ref_claim_id] = ItemPrediction(
-                matched=True, forced=True, errored=errored,
-                claim_type=forced.claim_type, p_type=forced.p_type, polarity=forced.polarity,
+                matched=True,
+                forced=True,
+                errored=errored,
+                claim_type=forced.claim_type,
+                p_type=forced.p_type,
+                polarity=forced.polarity,
                 subject=forced.subject if forced.subject in C.SUBJECT_LABELS else None,
                 s5_label=forced.s5_label if forced.s5_label in C.VERDICTS else None,
                 p_entail=forced.p_entail,
@@ -112,7 +126,9 @@ def predict_items(items: Sequence[ClaimItem], run: Run,
             out[item.ref_claim_id] = ItemPrediction(matched=False, forced=False, errored=errored)
             continue
         out[item.ref_claim_id] = ItemPrediction(
-            matched=True, forced=False, errored=False,
+            matched=True,
+            forced=False,
+            errored=False,
             claim_type=cand.claim_type or None,
             p_type=cand.prob("s3_type"),
             polarity=cand.polarity,
@@ -150,8 +166,9 @@ class StageExample:
     matched: bool = True
 
 
-def examples_from_clicks(items: Sequence[ClaimItem], predictions: dict[str, ItemPrediction],
-                         namesake_ref_ids: set[str]) -> list[StageExample]:
+def examples_from_clicks(
+    items: Sequence[ClaimItem], predictions: dict[str, ItemPrediction], namesake_ref_ids: set[str]
+) -> list[StageExample]:
     """Stage examples from claim clicks and the run's predictions for them.
 
     Items without a model label (`source_unreliable`, `duplicate`, …) are
@@ -169,19 +186,21 @@ def examples_from_clicks(items: Sequence[ClaimItem], predictions: dict[str, Item
         else:
             # No candidate claim came out of the span.
             type_pred = C.S3_NONE
-        out.append(StageExample(
-            lang=item.lang,
-            type_true=item.claim_type,
-            type_pred=type_pred,
-            p_type=pred.p_type,
-            polarity_true=item.polarity if item.claim_type != C.S3_NONE else None,
-            polarity_pred=pred.polarity if pred.matched else None,
-            subject_true=item.subject if item.subject in ("yes", "no") else None,
-            subject_pred=pred.subject if pred.matched else None,
-            namesake=item.subject == "no" and item.ref_id in namesake_ref_ids,
-            s5_true=item.s5_label,
-            s5_pred=pred.s5_label if pred.matched else None,
-            p_entail=pred.p_entail,
-            matched=pred.matched,
-        ))
+        out.append(
+            StageExample(
+                lang=item.lang,
+                type_true=item.claim_type,
+                type_pred=type_pred,
+                p_type=pred.p_type,
+                polarity_true=item.polarity if item.claim_type != C.S3_NONE else None,
+                polarity_pred=pred.polarity if pred.matched else None,
+                subject_true=item.subject if item.subject in ("yes", "no") else None,
+                subject_pred=pred.subject if pred.matched else None,
+                namesake=item.subject == "no" and item.ref_id in namesake_ref_ids,
+                s5_true=item.s5_label,
+                s5_pred=pred.s5_label if pred.matched else None,
+                p_entail=pred.p_entail,
+                matched=pred.matched,
+            )
+        )
     return out

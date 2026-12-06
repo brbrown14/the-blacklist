@@ -14,8 +14,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::{
-    labels, Calibration, ChainModels, Embedder, HeadSpec, ModelInfo, PairClassifier, Probs, Reranker, SeqClassifier,
-    SeqInput, SeqOutput, TagSpan, TokenTagger, Translator,
+    labels, Calibration, ChainModels, Embedder, HeadSpec, ModelInfo, PairClassifier, Probs,
+    Reranker, SeqClassifier, SeqInput, SeqOutput, TagSpan, TokenTagger, Translator,
 };
 use crate::enums::{ClaimType, Provider, StageRole};
 use crate::error::Result;
@@ -26,9 +26,30 @@ pub const FAKE_SUFFIX: &str = "@fake";
 
 /// Terms the fakes treat as extremism-related (match form).
 const KEYWORDS: &[&str] = &[
-    "nazi", "nsbm", "national socialis", "fascis", "white power", "white suprem", "antisemit", "anti-semit",
-    "swastika", "racist", "racism", "holocaust", "aryan", "far-right", "far right", "extremis", "hate group",
-    "blood & honour", "blood and honour", "rac ", "skinhead", "convicted", "disavow", "distanced",
+    "nazi",
+    "nsbm",
+    "national socialis",
+    "fascis",
+    "white power",
+    "white suprem",
+    "antisemit",
+    "anti-semit",
+    "swastika",
+    "racist",
+    "racism",
+    "holocaust",
+    "aryan",
+    "far-right",
+    "far right",
+    "extremis",
+    "hate group",
+    "blood & honour",
+    "blood and honour",
+    "rac ",
+    "skinhead",
+    "convicted",
+    "disavow",
+    "distanced",
 ];
 
 fn has_keyword(text_match_form: &str) -> bool {
@@ -53,7 +74,11 @@ fn overlap(a: &str, b: &str) -> f32 {
 }
 
 fn one_hot(n: usize, idx: usize, p: f32) -> Probs {
-    let rest = if n > 1 { (1.0 - p) / (n - 1) as f32 } else { 0.0 };
+    let rest = if n > 1 {
+        (1.0 - p) / (n - 1) as f32
+    } else {
+        0.0
+    };
     (0..n).map(|i| if i == idx { p } else { rest }).collect()
 }
 
@@ -67,7 +92,10 @@ fn info(role: StageRole, heads: Vec<HeadSpec>, thresholds: &[(&str, f32)]) -> Mo
             stage: role.as_str().to_owned(),
             inputs: vec!["input_ids".into(), "attention_mask".into()],
             heads,
-            thresholds: thresholds.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect::<BTreeMap<_, _>>(),
+            thresholds: thresholds
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), *v))
+                .collect::<BTreeMap<_, _>>(),
             max_length: 512,
             pad_token_id: 1,
             extra: serde_json::Value::Null,
@@ -106,7 +134,11 @@ pub struct FakeRelevance(ModelInfo);
 
 impl Default for FakeRelevance {
     fn default() -> Self {
-        Self(info(StageRole::S1, vec![head("relevance", labels::S1)], &[(labels::theta::S1, 0.5)]))
+        Self(info(
+            StageRole::S1,
+            vec![head("relevance", labels::S1)],
+            &[(labels::theta::S1, 0.5)],
+        ))
     }
 }
 
@@ -122,7 +154,9 @@ impl SeqClassifier for FakeRelevance {
             .map(|i| {
                 let text = match_form(i.b.as_deref().unwrap_or(&i.a));
                 let p = if has_keyword(&text) { 0.95 } else { 0.03 };
-                SeqOutput { heads: vec![vec![1.0 - p, p]] }
+                SeqOutput {
+                    heads: vec![vec![1.0 - p, p]],
+                }
             })
             .collect())
     }
@@ -144,7 +178,12 @@ impl Default for FakeTagger {
             tags.push(format!("B-{s}"));
             tags.push(format!("I-{s}"));
         }
-        let h = HeadSpec { name: "tags".into(), output: "logits".into(), labels: tags, temperature: 1.0 };
+        let h = HeadSpec {
+            name: "tags".into(),
+            output: "logits".into(),
+            labels: tags,
+            temperature: 1.0,
+        };
         Self(info(StageRole::S2, vec![h], &[]))
     }
 }
@@ -191,7 +230,12 @@ impl TokenTagger for FakeTagger {
                 for (s, e) in sentences(text) {
                     if has_keyword(&match_form(&text[s..e])) {
                         if let Some((s, e)) = trim_range(text, s, e) {
-                            spans.push(TagSpan { label: "EVIDENCE".into(), start: s, end: e, score: 0.9 });
+                            spans.push(TagSpan {
+                                label: "EVIDENCE".into(),
+                                start: s,
+                                end: e,
+                                score: 0.9,
+                            });
                         }
                     }
                 }
@@ -204,9 +248,15 @@ impl TokenTagger for FakeTagger {
                     if before_ok
                         && after_ok
                         && window.iter().all(u8::is_ascii_digit)
-                        && (window[0] == b'1' && window[1] == b'9' || window[0] == b'2' && window[1] == b'0')
+                        && (window[0] == b'1' && window[1] == b'9'
+                            || window[0] == b'2' && window[1] == b'0')
                     {
-                        spans.push(TagSpan { label: "DATE".into(), start: i, end: i + 4, score: 0.9 });
+                        spans.push(TagSpan {
+                            label: "DATE".into(),
+                            start: i,
+                            end: i + 4,
+                            score: 0.9,
+                        });
                         i += 4;
                     } else {
                         i += 1;
@@ -235,7 +285,11 @@ impl Default for FakeClaimClassifier {
         h_type.output = "logits_type".into();
         let mut h_pol = head("polarity", labels::S3_POLARITY);
         h_pol.output = "logits_polarity".into();
-        Self(info(StageRole::S3, vec![h_type, h_pol], &[(labels::theta::S3_TYPE, 0.5)]))
+        Self(info(
+            StageRole::S3,
+            vec![h_type, h_pol],
+            &[(labels::theta::S3_TYPE, 0.5)],
+        ))
     }
 }
 
@@ -296,13 +350,20 @@ impl SeqClassifier for FakeClaimClassifier {
                 // second the context with the span marked `⟨e⟩ … ⟨/e⟩`
                 // (`bb_analysis::teacher::inputs::s3`); classify the span.
                 let ty = fake_claim_type(marked_span(i.b.as_deref().unwrap_or(&i.a)));
-                let type_idx = ty.map_or(n_types - 1, |t| ClaimType::ALL.iter().position(|c| *c == t).unwrap_or(0));
+                let type_idx = ty.map_or(n_types - 1, |t| {
+                    ClaimType::ALL.iter().position(|c| *c == t).unwrap_or(0)
+                });
                 let polarity_idx = match ty {
                     Some(ClaimType::Disavowal | ClaimType::Denial) => 1,
                     Some(_) => 0,
                     None => 2,
                 };
-                SeqOutput { heads: vec![one_hot(n_types, type_idx, 0.9), one_hot(3, polarity_idx, 0.9)] }
+                SeqOutput {
+                    heads: vec![
+                        one_hot(n_types, type_idx, 0.9),
+                        one_hot(3, polarity_idx, 0.9),
+                    ],
+                }
             })
             .collect())
     }
@@ -318,7 +379,11 @@ pub struct FakeSubject(ModelInfo);
 
 impl Default for FakeSubject {
     fn default() -> Self {
-        Self(info(StageRole::S4, vec![head("subject", labels::S4)], &[(labels::theta::S4_YES, 0.5)]))
+        Self(info(
+            StageRole::S4,
+            vec![head("subject", labels::S4)],
+            &[(labels::theta::S4_YES, 0.5)],
+        ))
     }
 }
 
@@ -368,7 +433,9 @@ impl PairClassifier for FakeNli {
         Ok(batch
             .iter()
             .map(|(premise, hypothesis)| {
-                let idx = if has_keyword(&match_form(premise)) || overlap(premise, hypothesis) >= 0.34 { 0 } else { 1 };
+                let idx = usize::from(
+                    !(has_keyword(&match_form(premise)) || overlap(premise, hypothesis) >= 0.34),
+                );
                 one_hot(3, idx, 0.9)
             })
             .collect())
@@ -385,7 +452,7 @@ pub struct FakeTranslator;
 
 #[async_trait]
 impl Translator for FakeTranslator {
-    fn version(&self) -> &str {
+    fn version(&self) -> &'static str {
         "s6@fake"
     }
 
@@ -446,7 +513,7 @@ fn fnv1a(s: &str) -> u64 {
 
 #[async_trait]
 impl Embedder for FakeEmbedder {
-    fn model_stamp(&self) -> &str {
+    fn model_stamp(&self) -> &'static str {
         "bge-m3@fake#i1"
     }
 
@@ -480,14 +547,21 @@ pub struct FakeReranker;
 
 #[async_trait]
 impl Reranker for FakeReranker {
-    fn model(&self) -> &str {
+    fn model(&self) -> &'static str {
         "bge-reranker-v2-m3@fake"
     }
 
     async fn rerank(&self, query: &str, documents: &[String]) -> Result<Vec<f32>> {
         Ok(documents
             .iter()
-            .map(|d| overlap(query, d) + if has_keyword(&match_form(d)) { 0.5 } else { 0.0 })
+            .map(|d| {
+                overlap(query, d)
+                    + if has_keyword(&match_form(d)) {
+                        0.5
+                    } else {
+                        0.0
+                    }
+            })
             .collect())
     }
 }
@@ -500,15 +574,32 @@ mod tests {
     async fn fake_chain_extracts_a_conviction() {
         let chain = fake_chain();
         assert!(chain.extraction_ready());
-        let text = "Formed in 1994. The singer was convicted of incitement in 2004 over neo-nazi lyrics.".to_owned();
-        let spans = chain.s2.as_ref().unwrap().tag(&[text.clone()]).await.unwrap();
+        let text =
+            "Formed in 1994. The singer was convicted of incitement in 2004 over neo-nazi lyrics."
+                .to_owned();
+        let spans = chain
+            .s2
+            .as_ref()
+            .unwrap()
+            .tag(std::slice::from_ref(&text))
+            .await
+            .unwrap();
         let ev: Vec<_> = spans[0].iter().filter(|s| s.label == "EVIDENCE").collect();
         assert_eq!(ev.len(), 1);
         let quote = &text[ev[0].start..ev[0].end];
         assert!(quote.starts_with("The singer"));
-        let out = chain.s3.as_ref().unwrap().classify(&[SeqInput::single(quote)]).await.unwrap();
+        let out = chain
+            .s3
+            .as_ref()
+            .unwrap()
+            .classify(&[SeqInput::single(quote)])
+            .await
+            .unwrap();
         let (idx, _) = out[0].argmax(0).unwrap();
-        assert_eq!(chain.s3.as_ref().unwrap().info().head_labels(0)[idx], "conviction");
+        assert_eq!(
+            chain.s3.as_ref().unwrap().info().head_labels(0)[idx],
+            "conviction"
+        );
         assert_eq!(spans[0].iter().filter(|s| s.label == "DATE").count(), 2);
     }
 
@@ -517,7 +608,10 @@ mod tests {
         let s4 = FakeSubject::default();
         let card = "TARGET: Graveland | kind: band | PL".to_owned();
         let p = s4
-            .classify_pairs(&[(card.clone(), "Graveland played there.".into()), (card, "Another band played.".into())])
+            .classify_pairs(&[
+                (card.clone(), "Graveland played there.".into()),
+                (card, "Another band played.".into()),
+            ])
             .await
             .unwrap();
         assert!(p[0][0] > 0.5 && p[1][2] > 0.5);
@@ -527,7 +621,11 @@ mod tests {
     async fn fake_embeddings_reflect_overlap() {
         let e = FakeEmbedder::new(256);
         let v = e
-            .embed(&["black metal band from Poland".into(), "Polish black metal band".into(), "tax law reform".into()])
+            .embed(&[
+                "black metal band from Poland".into(),
+                "Polish black metal band".into(),
+                "tax law reform".into(),
+            ])
             .await
             .unwrap();
         let near = crate::inference::embed::cosine(&v[0], &v[1]);

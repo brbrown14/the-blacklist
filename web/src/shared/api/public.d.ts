@@ -192,13 +192,7 @@ export interface components {
       | "method_change"
       | "dormancy_noted";
     ClaimantRole: "band_member" | "representative" | "third_party";
-    DisputeState:
-      | "open"
-      | "investigating"
-      | "upheld"
-      | "partially_upheld"
-      | "rejected"
-      | "closed";
+    DisputeState: "open" | "investigating" | "upheld" | "partially_upheld" | "rejected" | "closed";
     MethodStatus: "provisional" | "reviewed";
 
     BandSearchItem: {

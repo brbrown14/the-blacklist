@@ -39,25 +39,42 @@ const EMBED_BACKFILL_EVERY: Duration = Duration::from_secs(600);
 /// How often new aliases are searched for in old chunks.
 const MENTION_BACKFILL_EVERY: Duration = Duration::from_secs(3600);
 /// How often the lexicon version is checked for a recount.
-const LEXICON_RECOUNT_EVERY: Duration = Duration::from_secs(900);
+const LEXICON_RECOUNT_EVERY: Duration = Duration::from_mins(15);
 /// How often per-domain boilerplate is recomputed.
-const BOILERPLATE_EVERY: Duration = Duration::from_secs(86_400);
+const BOILERPLATE_EVERY: Duration = Duration::from_hours(24);
 
 /// Registers the handlers of `er.resolve`, `doc.chunk`, `chunk.embed` and
 /// the pipeline's `maint.*` jobs.
 pub fn register_handlers(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
     let chunk_cfg = &env.cfg.pipeline.chunk;
     if chunk_cfg.target_tokens == 0 || chunk_cfg.max_tokens < chunk_cfg.target_tokens {
-        return Err(bb_core::Error::invalid("pipeline.chunk: max_tokens must be at least target_tokens, and both positive"));
+        return Err(bb_core::Error::invalid(
+            "pipeline.chunk: max_tokens must be at least target_tokens, and both positive",
+        ));
     }
     reg.register(kind::ER_RESOLVE, handlers::ErResolveHandler(env.clone()));
     reg.register(kind::DOC_CHUNK, handlers::DocChunkHandler(env.clone()));
     reg.register(kind::CHUNK_EMBED, handlers::ChunkEmbedHandler(env.clone()));
-    reg.register(kind::MAINT_MENTION_BACKFILL, handlers::MentionBackfillHandler(env.clone()));
-    reg.register(kind::MAINT_EMBED_BACKFILL, handlers::EmbedBackfillHandler(env.clone()));
-    reg.register(kind::MAINT_LEXICON_RECOUNT, handlers::LexiconRecountHandler(env.clone()));
-    reg.register(kind::MAINT_ALIAS_AUTOMATON, handlers::AliasAutomatonHandler(env.clone()));
-    reg.register(kind::MAINT_BOILERPLATE, handlers::BoilerplateHandler(env.clone()));
+    reg.register(
+        kind::MAINT_MENTION_BACKFILL,
+        handlers::MentionBackfillHandler(env.clone()),
+    );
+    reg.register(
+        kind::MAINT_EMBED_BACKFILL,
+        handlers::EmbedBackfillHandler(env.clone()),
+    );
+    reg.register(
+        kind::MAINT_LEXICON_RECOUNT,
+        handlers::LexiconRecountHandler(env.clone()),
+    );
+    reg.register(
+        kind::MAINT_ALIAS_AUTOMATON,
+        handlers::AliasAutomatonHandler(env.clone()),
+    );
+    reg.register(
+        kind::MAINT_BOILERPLATE,
+        handlers::BoilerplateHandler(env.clone()),
+    );
     Ok(())
 }
 
@@ -66,10 +83,13 @@ pub fn register_handlers(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
 pub fn periodic_jobs(cfg: &Config) -> Vec<Periodic> {
     let rebuild = Duration::from_secs(cfg.pipeline.mention.rebuild_interval_secs.max(600));
     vec![
-        Periodic::maint(kind::MAINT_EMBED_BACKFILL, EMBED_BACKFILL_EVERY).with_priority(priority::SCHEDULED),
+        Periodic::maint(kind::MAINT_EMBED_BACKFILL, EMBED_BACKFILL_EVERY)
+            .with_priority(priority::SCHEDULED),
         Periodic::maint(kind::MAINT_ALIAS_AUTOMATON, rebuild).with_priority(priority::BACKFILL_MAX),
-        Periodic::maint(kind::MAINT_MENTION_BACKFILL, MENTION_BACKFILL_EVERY).with_priority(priority::BACKFILL_MIN),
-        Periodic::maint(kind::MAINT_LEXICON_RECOUNT, LEXICON_RECOUNT_EVERY).with_priority(priority::BACKFILL_MIN),
+        Periodic::maint(kind::MAINT_MENTION_BACKFILL, MENTION_BACKFILL_EVERY)
+            .with_priority(priority::BACKFILL_MIN),
+        Periodic::maint(kind::MAINT_LEXICON_RECOUNT, LEXICON_RECOUNT_EVERY)
+            .with_priority(priority::BACKFILL_MIN),
         Periodic::maint(kind::MAINT_BOILERPLATE, BOILERPLATE_EVERY),
     ]
 }

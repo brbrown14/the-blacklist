@@ -25,7 +25,10 @@ impl QueryParams {
         for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
             let name: &str = &k;
             if !allowed.contains(&name) {
-                return Err(ApiError::bad_request(format!("Unknown query parameter: {}", printable(name, 40))));
+                return Err(ApiError::bad_request(format!(
+                    "Unknown query parameter: {}",
+                    printable(name, 40)
+                )));
             }
             if pairs.len() >= 64 {
                 return Err(ApiError::bad_request("Too many query parameters."));
@@ -41,7 +44,9 @@ impl QueryParams {
         for (k, v) in &self.pairs {
             if k == name {
                 if found.is_some() {
-                    return Err(ApiError::bad_request(format!("Query parameter {name} may be given only once.")));
+                    return Err(ApiError::bad_request(format!(
+                        "Query parameter {name} may be given only once."
+                    )));
                 }
                 found = Some(v.as_str());
             }
@@ -52,7 +57,11 @@ impl QueryParams {
     /// Every value of a repeatable parameter.
     #[must_use]
     pub fn all(&self, name: &str) -> Vec<&str> {
-        self.pairs.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect()
+        self.pairs
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+            .collect()
     }
 
     /// `limit`: absent → `default`; otherwise clamped to `1..=max`. A value
@@ -72,7 +81,10 @@ impl QueryParams {
 /// A user-supplied string made safe to echo in an error message.
 #[must_use]
 pub fn printable(s: &str, max_chars: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).take(max_chars).collect()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect()
 }
 
 /// Parses a path ID. Anything that is not a UUID is a 404, not a 400, so
@@ -91,14 +103,27 @@ fn content_type_is_json(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
-        .is_some_and(|mime| mime == "application/json" || (mime.starts_with("application/") && mime.ends_with("+json")))
+        .map(|v| {
+            v.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .is_some_and(|mime| {
+            mime == "application/json"
+                || (mime.starts_with("application/") && mime.ends_with("+json"))
+        })
 }
 
 /// Reads a JSON request body: `Content-Type: application/json` or 415, at
 /// most `max_bytes` or 413, well-formed JSON or 400, the expected shape with
 /// no unknown fields or 422.
-pub async fn read_json<T: DeserializeOwned>(headers: &HeaderMap, body: Body, max_bytes: usize) -> ApiResult<T> {
+pub async fn read_json<T: DeserializeOwned>(
+    headers: &HeaderMap,
+    body: Body,
+    max_bytes: usize,
+) -> ApiResult<T> {
     if !content_type_is_json(headers) {
         return Err(ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -122,7 +147,9 @@ pub async fn read_json<T: DeserializeOwned>(headers: &HeaderMap, body: Body, max
     if declared.is_some_and(|n| n > max_bytes) {
         return Err(too_large());
     }
-    let bytes = axum::body::to_bytes(body, max_bytes).await.map_err(|_| too_large())?;
+    let bytes = axum::body::to_bytes(body, max_bytes)
+        .await
+        .map_err(|_| too_large())?;
     parse_json(&bytes)
 }
 
@@ -131,7 +158,9 @@ pub fn parse_json<T: DeserializeOwned>(bytes: &[u8]) -> ApiResult<T> {
     use serde_json::error::Category;
     serde_json::from_slice::<T>(bytes).map_err(|e| match e.classify() {
         Category::Data => field_error("body", "invalid_shape", printable(&e.to_string(), 200)),
-        Category::Syntax | Category::Eof | Category::Io => ApiError::bad_request("The request body is not valid JSON."),
+        Category::Syntax | Category::Eof | Category::Io => {
+            ApiError::bad_request("The request body is not valid JSON.")
+        }
     })
 }
 
@@ -141,7 +170,10 @@ pub fn no_store_json(status: StatusCode, value: &Value) -> Response {
     let mut resp = Response::new(Body::from(value.to_string()));
     *resp.status_mut() = status;
     let headers = resp.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(super::cache::JSON));
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(super::cache::JSON),
+    );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }
@@ -157,7 +189,10 @@ pub fn permanent_redirect(location: &str) -> Response {
         }
         Err(_) => *resp.status_mut() = StatusCode::NOT_FOUND,
     }
-    resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"));
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=60"),
+    );
     resp
 }
 
@@ -172,8 +207,11 @@ pub fn with_query(path: &str, raw_query: Option<&str>) -> String {
 
 /// Percent-encodes one path segment (slugs may hold non-ASCII letters).
 #[must_use]
+#[allow(dead_code)] // not called by any handler yet
 pub fn encode_segment(segment: &str) -> String {
-    url::form_urlencoded::byte_serialize(segment.as_bytes()).collect::<String>().replace('+', "%20")
+    url::form_urlencoded::byte_serialize(segment.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20")
 }
 
 /// RFC 3339 UTC timestamp for a response body.
@@ -218,7 +256,11 @@ mod tests {
 
     #[test]
     fn repeatable_and_single_parameters() {
-        let q = QueryParams::parse(Some("type=denial&type=conviction&polarity=refutes"), &["type", "polarity"]).unwrap();
+        let q = QueryParams::parse(
+            Some("type=denial&type=conviction&polarity=refutes"),
+            &["type", "polarity"],
+        )
+        .unwrap();
         assert_eq!(q.all("type"), vec!["denial", "conviction"]);
         assert!(q.one("type").is_err());
         assert_eq!(q.one("polarity").unwrap(), Some("refutes"));
@@ -257,18 +299,30 @@ mod tests {
     #[test]
     fn json_errors_by_category() {
         assert!(parse_json::<Body1>(b"{\"a\": 1}").is_ok());
-        assert_eq!(parse_json::<Body1>(b"{\"a\": ").unwrap_err().status, StatusCode::BAD_REQUEST);
-        assert_eq!(parse_json::<Body1>(b"not json").unwrap_err().status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            parse_json::<Body1>(b"{\"a\": ").unwrap_err().status,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            parse_json::<Body1>(b"not json").unwrap_err().status,
+            StatusCode::BAD_REQUEST
+        );
         let unknown = parse_json::<Body1>(b"{\"a\": 1, \"b\": 2}").unwrap_err();
         assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(parse_json::<Body1>(b"{}").unwrap_err().status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            parse_json::<Body1>(b"{}").unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 
     #[test]
     fn content_types() {
         let mut h = HeaderMap::new();
         assert!(!content_type_is_json(&h));
-        h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json; charset=utf-8"),
+        );
         assert!(content_type_is_json(&h));
         h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
         assert!(!content_type_is_json(&h));
@@ -278,7 +332,10 @@ mod tests {
     fn redirects_and_segments() {
         let r = permanent_redirect("/api/v1/bands/abc");
         assert_eq!(r.status(), StatusCode::PERMANENT_REDIRECT);
-        assert_eq!(r.headers().get(header::LOCATION).unwrap(), "/api/v1/bands/abc");
+        assert_eq!(
+            r.headers().get(header::LOCATION).unwrap(),
+            "/api/v1/bands/abc"
+        );
         assert_eq!(with_query("/a", Some("x=1")), "/a?x=1");
         assert_eq!(with_query("/a", None), "/a");
         assert_eq!(encode_segment("example-band"), "example-band");
@@ -289,7 +346,10 @@ mod tests {
     fn dates_and_timestamps() {
         use time::macros::{date as d, datetime};
         assert_eq!(date(d!(2004 - 01 - 01)), "2004-01-01");
-        assert_eq!(ts(datetime!(2027-03-02 10:15:00 UTC)), "2027-03-02T10:15:00Z");
+        assert_eq!(
+            ts(datetime!(2027-03-02 10:15:00 UTC)),
+            "2027-03-02T10:15:00Z"
+        );
         assert_eq!(ts_opt(None), Value::Null);
     }
 }

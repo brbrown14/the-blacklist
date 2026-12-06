@@ -66,7 +66,11 @@ function draftError(draft: Draft): string | null {
     return "Weight is a number from 0 to 1.";
   }
   if (draft.independence_group.trim().length === 0) return "Enter an independence group.";
-  if (!Number.isInteger(draft.min_delay_ms) || draft.min_delay_ms < 0 || draft.min_delay_ms > 600_000) {
+  if (
+    !Number.isInteger(draft.min_delay_ms) ||
+    draft.min_delay_ms < 0 ||
+    draft.min_delay_ms > 600_000
+  ) {
     return "Minimum delay is a whole number of milliseconds, at most 600000.";
   }
   return null;
@@ -209,8 +213,8 @@ function EditDialog({
         )}
       </Field>
       <p className="text-sm text-slate-700">
-        Saving does not re-score anything. After the save you see how many entities cite this
-        domain and can start the re-score.
+        Saving does not re-score anything. After the save you see how many entities cite this domain
+        and can start the re-score.
       </p>
       {failure !== null ? (
         <div className="mt-3">
@@ -225,7 +229,9 @@ export function SourcesScreen(): ReactElement {
   const queryClient = useQueryClient();
   const canEdit = useCan("edit_sources");
   const [filters, setFilters] = useState<SourceDomainQuery>({});
-  const list = usePaged(keys.sources(filters), (cursor) => listSourceDomains({ ...filters, cursor }));
+  const list = usePaged(keys.sources(filters), (cursor) =>
+    listSourceDomains({ ...filters, cursor }),
+  );
   const [editing, setEditing] = useState<SourceDomain | null>(null);
   const [rescoring, setRescoring] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -342,7 +348,9 @@ export function SourcesScreen(): ReactElement {
               <tr key={source.domain}>
                 <td>
                   <span className="font-medium">{source.domain}</span>
-                  {source.notes ? <div className="text-xs text-slate-700">{source.notes}</div> : null}
+                  {source.notes ? (
+                    <div className="text-xs text-slate-700">{source.notes}</div>
+                  ) : null}
                 </td>
                 <td>{REPUTATION_LABELS[source.reputation]}</td>
                 <td className="tabular-nums">{source.weight.toFixed(2)}</td>
@@ -353,7 +361,10 @@ export function SourcesScreen(): ReactElement {
                   {source.review_reputation ||
                   highRejection(source.claims_approved, source.claims_rejected) ? (
                     <Badge tone="warn">
-                      {formatPercent(source.claims_rejected, source.claims_approved + source.claims_rejected)}{" "}
+                      {formatPercent(
+                        source.claims_rejected,
+                        source.claims_approved + source.claims_rejected,
+                      )}{" "}
                       rejected
                     </Badge>
                   ) : null}
@@ -431,8 +442,8 @@ export function SourcesScreen(): ReactElement {
         }}
       >
         <p>
-          Every entity with a claim from this domain is scored again with the current reputation
-          and weight. Published tiers may change; changes into T1, T3 or T4 still wait for review.
+          Every entity with a claim from this domain is scored again with the current reputation and
+          weight. Published tiers may change; changes into T1, T3 or T4 still wait for review.
         </p>
         {rescore.isError ? (
           <div className="mt-3">

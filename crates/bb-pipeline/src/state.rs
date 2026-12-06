@@ -82,7 +82,9 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f).await.map_err(|e| Error::internal(format!("blocking task failed: {e}")))?
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| Error::internal(format!("blocking task failed: {e}")))?
 }
 
 /// Runs CPU-bound work off the async threads.
@@ -100,14 +102,21 @@ where
 
 async fn generation(env: &Env) -> Result<i64> {
     let mut conn = bb_db::acquire(&env.pool).await?;
-    Ok(settings::get_state(&mut conn, KV_GAZETTEER_GENERATION).await?.and_then(|v| v.as_i64()).unwrap_or(0))
+    Ok(settings::get_state(&mut conn, KV_GAZETTEER_GENERATION)
+        .await?
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0))
 }
 
 /// Bumps the shared generation counter, so that every process rebuilds its
 /// gazetteer. Returns the new value.
 pub async fn bump_generation(env: &Env) -> Result<i64> {
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let next = settings::get_state(&mut conn, KV_GAZETTEER_GENERATION).await?.and_then(|v| v.as_i64()).unwrap_or(0) + 1;
+    let next = settings::get_state(&mut conn, KV_GAZETTEER_GENERATION)
+        .await?
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+        + 1;
     settings::set_state(&mut conn, KV_GAZETTEER_GENERATION, &serde_json::json!(next)).await?;
     Ok(next)
 }
@@ -155,8 +164,16 @@ async fn build_full(env: &Env) -> Result<(Arc<Gazetteer>, BuildReport)> {
     let (automaton, set_true, set_false, ambiguous) = blocking(move || {
         let ambiguous = compute_ambiguity(&rows, data::common_words());
         let automaton = Automaton::build(&rows, &ambiguous)?;
-        let set_true: Vec<Uuid> = rows.iter().filter(|r| !r.ambiguous && ambiguous.contains(&r.id)).map(|r| r.id).collect();
-        let set_false: Vec<Uuid> = rows.iter().filter(|r| r.ambiguous && !ambiguous.contains(&r.id)).map(|r| r.id).collect();
+        let set_true: Vec<Uuid> = rows
+            .iter()
+            .filter(|r| !r.ambiguous && ambiguous.contains(&r.id))
+            .map(|r| r.id)
+            .collect();
+        let set_false: Vec<Uuid> = rows
+            .iter()
+            .filter(|r| r.ambiguous && !ambiguous.contains(&r.id))
+            .map(|r| r.id)
+            .collect();
         Ok((automaton, set_true, set_false, ambiguous.len()))
     })
     .await?;
@@ -181,8 +198,15 @@ async fn build_full(env: &Env) -> Result<(Arc<Gazetteer>, BuildReport)> {
     };
     metrics::gauge!("bb_pipeline_automaton_patterns").set(report.patterns as f64);
     metrics::gauge!("bb_pipeline_automaton_bytes").set(report.memory_bytes as f64);
-    metrics::histogram!("bb_pipeline_automaton_build_seconds").record(started.elapsed().as_secs_f64());
-    tracing::info!(aliases, patterns = report.patterns, ambiguous, build_ms = report.build_ms, "alias automaton built");
+    metrics::histogram!("bb_pipeline_automaton_build_seconds")
+        .record(started.elapsed().as_secs_f64());
+    tracing::info!(
+        aliases,
+        patterns = report.patterns,
+        ambiguous,
+        build_ms = report.build_ms,
+        "alias automaton built"
+    );
     let now = Instant::now();
     let gaz = Gazetteer {
         full: Arc::new(automaton),
@@ -231,10 +255,19 @@ async fn refresh_delta(env: &Env, current: &Arc<Gazetteer>) -> Result<Option<Arc
     let (generation, built) = (current.generation, current.built);
     let gaz = blocking(move || {
         let delta = rebuild_delta(&full, &rows)?;
-        Ok(Gazetteer { full, delta, delta_rows: rows, max_alias_id, generation, built, delta_checked: now })
+        Ok(Gazetteer {
+            full,
+            delta,
+            delta_rows: rows,
+            max_alias_id,
+            generation,
+            built,
+            delta_checked: now,
+        })
     })
     .await?;
-    metrics::gauge!("bb_pipeline_automaton_delta_patterns").set(gaz.delta.as_ref().map_or(0, |d| d.len()) as f64);
+    metrics::gauge!("bb_pipeline_automaton_delta_patterns")
+        .set(gaz.delta.as_ref().map_or(0, |d| d.len()) as f64);
     Ok(Some(Arc::new(gaz)))
 }
 
@@ -258,7 +291,8 @@ fn rebuild_delta(full: &Automaton, rows: &[GazetteerRow]) -> Result<Option<Arc<A
 pub async fn gazetteer(env: &Env) -> Result<Arc<Gazetteer>> {
     let st = state();
     let delta_interval = Duration::from_secs(env.cfg.pipeline.mention.delta_interval_secs.max(1));
-    let rebuild_interval = Duration::from_secs(env.cfg.pipeline.mention.rebuild_interval_secs.max(60));
+    let rebuild_interval =
+        Duration::from_secs(env.cfg.pipeline.mention.rebuild_interval_secs.max(60));
     if let Some(g) = st.gazetteer.load_full() {
         if g.delta_checked.elapsed() < delta_interval {
             return Ok(g);
@@ -287,7 +321,12 @@ pub async fn gazetteer(env: &Env) -> Result<Arc<Gazetteer>> {
 /// Lease length of the queue a job runs on.
 #[must_use]
 pub fn lease_for(cfg: &Config, queue: &str) -> Duration {
-    Duration::from_secs(cfg.queue.settings(queue).map_or(300, |s| s.lease_secs).max(30))
+    Duration::from_secs(
+        cfg.queue
+            .settings(queue)
+            .map_or(300, |s| s.lease_secs)
+            .max(30),
+    )
 }
 
 /// Extends the lease of a running job. Failures are logged, not returned:
@@ -296,7 +335,8 @@ pub async fn heartbeat(env: &Env, ctx: &JobCtx) {
     let lease = lease_for(&env.cfg, &ctx.queue);
     match bb_db::acquire(&ctx.pool).await {
         Ok(mut conn) => {
-            if let Err(e) = bb_db::queue::heartbeat(&mut conn, ctx.job_id, &ctx.worker, lease).await {
+            if let Err(e) = bb_db::queue::heartbeat(&mut conn, ctx.job_id, &ctx.worker, lease).await
+            {
                 tracing::warn!(error = %e, job = %ctx.job_id, "heartbeat failed");
             }
         }
@@ -308,7 +348,9 @@ pub async fn heartbeat(env: &Env, ctx: &JobCtx) {
 /// lease is extended while it waits.
 pub async fn gazetteer_for_job(env: &Env, ctx: &JobCtx) -> Result<Arc<Gazetteer>> {
     if let Some(g) = state().gazetteer.load_full() {
-        if g.delta_checked.elapsed() < Duration::from_secs(env.cfg.pipeline.mention.delta_interval_secs.max(1)) {
+        if g.delta_checked.elapsed()
+            < Duration::from_secs(env.cfg.pipeline.mention.delta_interval_secs.max(1))
+        {
             return Ok(g);
         }
     }
@@ -371,7 +413,9 @@ pub async fn token_counter(env: &Env) -> Result<Option<Arc<dyn TokenCounter>>> {
 
 /// The language detector.
 pub fn lang_detector(env: &Env) -> &'static LangDetector {
-    state().lang.get_or_init(|| LangDetector::new(&env.cfg.pipeline.lang))
+    state()
+        .lang
+        .get_or_init(|| LangDetector::new(&env.cfg.pipeline.lang))
 }
 
 /// Per-domain boilerplate hashes (cached for ten minutes).

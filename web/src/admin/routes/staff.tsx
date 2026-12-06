@@ -37,8 +37,19 @@ function nameOf(user: Pick<StaffUser, "id" | "display_name" | "email">): string 
   return staffLabel(user.id);
 }
 
-function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (name: string) => void }): ReactElement {
-  const [form, setForm] = useState({ oidc_sub: "", email: "", display_name: "", role: "reviewer" as Role });
+function AddDialog({
+  onClose,
+  onDone,
+}: {
+  onClose: () => void;
+  onDone: (name: string) => void;
+}): ReactElement {
+  const [form, setForm] = useState({
+    oidc_sub: "",
+    email: "",
+    display_name: "",
+    role: "reviewer" as Role,
+  });
   const [touched, setTouched] = useState(false);
   // The API requires only the subject and the role; name and email are optional.
   const email = form.email.trim();
@@ -264,7 +275,9 @@ export function StaffScreen(): ReactElement {
                     </label>
                   </td>
                   <td>
-                    <Badge tone={user.active ? "ok" : "neutral"}>{user.active ? "active" : "deactivated"}</Badge>
+                    <Badge tone={user.active ? "ok" : "neutral"}>
+                      {user.active ? "active" : "deactivated"}
+                    </Badge>
                   </td>
                   <td>{user.last_login_at ? formatDateTime(user.last_login_at) : "never"}</td>
                   <td>

@@ -101,8 +101,15 @@ BAND_ORIGINS: Final[tuple[str, ...]] = (
 )
 #: Origins that can show a miss (metrics.md, "What clicks can and cannot see").
 MISS_CAPABLE_ORIGINS: Final[frozenset[str]] = frozenset(
-    {"override", "spot_random_t0", "spot_random_t2", "spot_hard_negative",
-     "spot_disagreement", "dispute", "labelled"}
+    {
+        "override",
+        "spot_random_t0",
+        "spot_random_t2",
+        "spot_hard_negative",
+        "spot_disagreement",
+        "dispute",
+        "labelled",
+    }
 )
 #: Hard-negative categories with their long-run targets.
 HN_CATEGORIES: Final[dict[str, int]] = {
@@ -116,13 +123,28 @@ HN_CATEGORIES: Final[dict[str, int]] = {
 }
 ER_LABELS: Final[tuple[str, ...]] = ("same", "different")
 ER_CATEGORIES: Final[tuple[str, ...]] = (
-    "namesake", "transliteration", "rename", "side_project", "other",
+    "namesake",
+    "transliteration",
+    "rename",
+    "side_project",
+    "other",
 )
 ER_ORIGINS: Final[tuple[str, ...]] = ("merge_queue", "split_of_auto_merge")
 
 #: Languages the coverage targets name (gold-set-spec.md, "Other coverage targets").
 COVERAGE_LANGS: Final[tuple[str, ...]] = (
-    "de", "pl", "ru", "uk", "fi", "el", "fr", "pt", "es", "it", "sv", "cs",
+    "de",
+    "pl",
+    "ru",
+    "uk",
+    "fi",
+    "el",
+    "fr",
+    "pt",
+    "es",
+    "it",
+    "sv",
+    "cs",
 )
 
 # --- models and runs --------------------------------------------------------
@@ -134,7 +156,11 @@ RUN_SPLITS: Final[tuple[str, ...]] = ("val", "train", "test", "ci", "all")
 RUN_STAGES: Final[tuple[str, ...]] = ("all", "retrieve", "chain", "score")
 SCORER_RULES_ONLY: Final[str] = "rules-only"
 TEACHER_STREAMS: Final[tuple[str, ...]] = (
-    "uncertainty", "disagreement", "coverage", "fresh", "random",
+    "uncertainty",
+    "disagreement",
+    "coverage",
+    "fresh",
+    "random",
 )
 
 #: Default seed for bootstrap draws when `run.json` records none

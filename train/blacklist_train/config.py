@@ -157,14 +157,17 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     secrets_path = env.get("BB_SECRETS_FILE") or DEFAULT_SECRETS_FILE
     secrets = load_secrets(secrets_path)
 
-    path_style = _first(env.get("BB_OBJECT_STORE__PATH_STYLE"), _dig(toml, "object_store", "path_style"), True)
+    path_style = _first(
+        env.get("BB_OBJECT_STORE__PATH_STYLE"), _dig(toml, "object_store", "path_style"), True
+    )
     workdir = _first(env.get("BB_TRAIN_WORKDIR"), env.get("TRAIN_TMP_DIR"))
     if not workdir:
         workdir = str(Path(tempfile.gettempdir()) / "blacklist-train")
 
     return Settings(
         database_url=str(
-            _first(env.get("BB_DATABASE_URL"), env.get("BB_DATABASE__URL"), _dig(secrets, "database", "url")) or ""
+            _first(env.get("BB_DATABASE_URL"), env.get("BB_DATABASE__URL"), _dig(secrets, "database", "url"))
+            or ""
         ),
         s3_endpoint=str(
             _first(
@@ -174,7 +177,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             )
             or ""
         ),
-        s3_region=str(_first(env.get("BB_OBJECT_STORE__REGION"), _dig(toml, "object_store", "region"), "garage")),
+        s3_region=str(
+            _first(env.get("BB_OBJECT_STORE__REGION"), _dig(toml, "object_store", "region"), "garage")
+        ),
         s3_path_style=path_style if isinstance(path_style, bool) else _truthy(path_style),
         s3_access_key=str(
             _first(

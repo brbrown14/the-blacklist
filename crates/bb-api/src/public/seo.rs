@@ -63,8 +63,14 @@ const FALLBACK_SHELL: &str = "<!doctype html>\n<html lang=\"en\">\n  <head>\n   
 /// `seo-prerender.md`): indexable only when published, checked by a person,
 /// not T0 and not under dispute.
 #[must_use]
-pub fn robots_for(state: &str, tier: Option<i16>, reviewed: bool, under_dispute: bool) -> &'static str {
-    let indexable = state == "published" && reviewed && !under_dispute && matches!(tier, Some(1..=4));
+pub fn robots_for(
+    state: &str,
+    tier: Option<i16>,
+    reviewed: bool,
+    under_dispute: bool,
+) -> &'static str {
+    let indexable =
+        state == "published" && reviewed && !under_dispute && matches!(tier, Some(1..=4));
     if indexable {
         "index, follow"
     } else {
@@ -170,16 +176,35 @@ fn without_title(shell: &str) -> String {
 pub fn render_shell(shell: &str, head: &Head) -> String {
     let mut head_block = String::new();
     head_block.push_str(&format!("<title>{}</title>\n", escape_html(&head.title)));
-    head_block.push_str(&format!("<meta name=\"description\" content=\"{}\">\n", escape_html(&head.description)));
+    head_block.push_str(&format!(
+        "<meta name=\"description\" content=\"{}\">\n",
+        escape_html(&head.description)
+    ));
     if let Some(canonical) = &head.canonical {
-        head_block.push_str(&format!("<link rel=\"canonical\" href=\"{}\">\n", escape_html(canonical)));
-        head_block.push_str(&format!("<meta property=\"og:url\" content=\"{}\">\n", escape_html(canonical)));
+        head_block.push_str(&format!(
+            "<link rel=\"canonical\" href=\"{}\">\n",
+            escape_html(canonical)
+        ));
+        head_block.push_str(&format!(
+            "<meta property=\"og:url\" content=\"{}\">\n",
+            escape_html(canonical)
+        ));
     }
-    head_block.push_str(&format!("<meta name=\"robots\" content=\"{}\">\n", head.robots));
-    head_block.push_str(&format!("<meta property=\"og:title\" content=\"{}\">\n", escape_html(&head.og_title)));
-    head_block.push_str(&format!("<meta property=\"og:description\" content=\"{NEUTRAL_DESCRIPTION}\">\n"));
+    head_block.push_str(&format!(
+        "<meta name=\"robots\" content=\"{}\">\n",
+        head.robots
+    ));
+    head_block.push_str(&format!(
+        "<meta property=\"og:title\" content=\"{}\">\n",
+        escape_html(&head.og_title)
+    ));
+    head_block.push_str(&format!(
+        "<meta property=\"og:description\" content=\"{NEUTRAL_DESCRIPTION}\">\n"
+    ));
     head_block.push_str("<meta property=\"og:type\" content=\"website\">\n");
-    head_block.push_str(&format!("<meta property=\"og:site_name\" content=\"{SITE_NAME}\">\n"));
+    head_block.push_str(&format!(
+        "<meta property=\"og:site_name\" content=\"{SITE_NAME}\">\n"
+    ));
     for doc in &head.json_ld {
         head_block.push_str(&format!(
             "<script type=\"application/ld+json\">{}</script>\n",
@@ -200,7 +225,11 @@ pub fn render_shell(shell: &str, head: &Head) -> String {
 
     let mut doc = match (shell.find(HEAD_OPEN), shell.find(HEAD_CLOSE)) {
         (Some(start), Some(end)) if end > start => {
-            format!("{}{head_block}{}", &shell[..start], &shell[end + HEAD_CLOSE.len()..])
+            format!(
+                "{}{head_block}{}",
+                &shell[..start],
+                &shell[end + HEAD_CLOSE.len()..]
+            )
         }
         _ => {
             let base = without_title(shell);
@@ -225,9 +254,16 @@ pub fn render_shell(shell: &str, head: &Head) -> String {
         }
     }
     if doc.contains(NOSCRIPT_MARK) {
-        doc = doc.replacen(NOSCRIPT_MARK, &format!("{} ", escape_html(&head.noscript)), 1);
+        doc = doc.replacen(
+            NOSCRIPT_MARK,
+            &format!("{} ", escape_html(&head.noscript)),
+            1,
+        );
     } else {
-        body_block.push_str(&format!("<noscript>{}</noscript>\n", escape_html(&head.noscript)));
+        body_block.push_str(&format!(
+            "<noscript>{}</noscript>\n",
+            escape_html(&head.noscript)
+        ));
     }
     if body_block.is_empty() {
         return doc;
@@ -262,8 +298,16 @@ pub fn band_head(band: &Value, origin: &str, bootstrap: String) -> Head {
     let canonical = format!("{origin}/band/{id}/{slug}");
     let assessment = band.get("assessment").filter(|a| a.is_object());
     let state = text_of(band, "analysis_state").unwrap_or("none");
-    let tier = assessment.and_then(|a| a.get("tier")).and_then(Value::as_i64).and_then(|t| i16::try_from(t).ok());
-    let flag = |key: &str| assessment.and_then(|a| a.get(key)).and_then(Value::as_bool).unwrap_or(false);
+    let tier = assessment
+        .and_then(|a| a.get("tier"))
+        .and_then(Value::as_i64)
+        .and_then(|t| i16::try_from(t).ok());
+    let flag = |key: &str| {
+        assessment
+            .and_then(|a| a.get(key))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
 
     let mut qualifiers: Vec<String> = Vec::new();
     if let Some(country) = text_of(band, "country") {
@@ -277,7 +321,10 @@ pub fn band_head(band: &Value, origin: &str, bootstrap: String) -> Head {
     let title = if qualifiers.is_empty() {
         format!("{name} \u{2014} evidence record | {SITE_NAME}")
     } else {
-        format!("{name} ({}) \u{2014} evidence record | {SITE_NAME}", qualifiers.join(", "))
+        format!(
+            "{name} ({}) \u{2014} evidence record | {SITE_NAME}",
+            qualifiers.join(", ")
+        )
     };
     let description = match text_of(band, "disambiguation") {
         Some(d) => format!("Evidence record for {name}, {d}. {NEUTRAL_DESCRIPTION}"),
@@ -292,7 +339,10 @@ pub fn band_head(band: &Value, origin: &str, bootstrap: String) -> Head {
     let noscript = if meaning.is_empty() {
         format!("{name}. This page needs JavaScript to show the evidence.")
     } else {
-        format!("{name}. {}. This page needs JavaScript to show the evidence.", meaning.trim_end_matches('.'))
+        format!(
+            "{name}. {}. This page needs JavaScript to show the evidence.",
+            meaning.trim_end_matches('.')
+        )
     };
 
     // Identity only: no rating, review or person types.
@@ -340,7 +390,10 @@ fn html_response(status: StatusCode, html: String, cache_control: &'static str) 
     *resp.status_mut() = status;
     let headers = resp.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache_control));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(cache_control),
+    );
     resp
 }
 
@@ -355,8 +408,15 @@ fn not_found_page(s: &PublicState) -> Response {
         json_ld: Vec::new(),
         noscript: "This page does not exist.".to_owned(),
     };
-    let mut resp = html_response(StatusCode::NOT_FOUND, render_shell(&s.shell, &head), "no-store");
-    resp.headers_mut().insert(header::HeaderName::from_static("x-robots-tag"), HeaderValue::from_static("noindex"));
+    let mut resp = html_response(
+        StatusCode::NOT_FOUND,
+        render_shell(&s.shell, &head),
+        "no-store",
+    );
+    resp.headers_mut().insert(
+        header::HeaderName::from_static("x-robots-tag"),
+        HeaderValue::from_static("noindex"),
+    );
     resp
 }
 
@@ -427,7 +487,11 @@ pub fn robots_text(origin: &str) -> String {
 
 /// `GET /robots.txt`
 pub async fn robots_txt(State(s): State<PublicState>, headers: HeaderMap) -> Response {
-    respond(&headers, &Cached::new(robots_text(&s.origin()), TEXT), SITEMAP_CACHE_CONTROL)
+    respond(
+        &headers,
+        &Cached::new(robots_text(&s.origin()), TEXT),
+        SITEMAP_CACHE_CONTROL,
+    )
 }
 
 /// One sitemap entry.
@@ -449,7 +513,11 @@ pub fn sitemap_chunks(urls: usize) -> usize {
 #[must_use]
 pub fn parse_sitemap_file(file: &str) -> Option<usize> {
     let digits = file.strip_prefix("sitemap-")?.strip_suffix(".xml")?;
-    if digits.is_empty() || digits.len() > 4 || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if digits.is_empty()
+        || digits.len() > 4
+        || digits.starts_with('0')
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
         return None;
     }
     digits.parse().ok()
@@ -462,7 +530,10 @@ pub fn sitemap_index_xml(origin: &str, chunks: usize) -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
     for n in 1..=chunks {
-        out.push_str(&format!("  <sitemap><loc>{}/sitemap-{n}.xml</loc></sitemap>\n", escape_html(origin)));
+        out.push_str(&format!(
+            "  <sitemap><loc>{}/sitemap-{n}.xml</loc></sitemap>\n",
+            escape_html(origin)
+        ));
     }
     out.push_str("</sitemapindex>\n");
     out
@@ -490,26 +561,43 @@ pub fn sitemap_urlset_xml(urls: &[SitemapUrl]) -> String {
 /// Every URL of the sitemap: static pages, then indexable band pages by ID.
 async fn sitemap_urls(s: &PublicState) -> ApiResult<Vec<SitemapUrl>> {
     let origin = s.origin();
-    let mut urls: Vec<SitemapUrl> =
-        STATIC_PAGES.iter().map(|p| SitemapUrl { loc: format!("{origin}{p}"), lastmod: None }).collect();
+    let mut urls: Vec<SitemapUrl> = STATIC_PAGES
+        .iter()
+        .map(|p| SitemapUrl {
+            loc: format!("{origin}{p}"),
+            lastmod: None,
+        })
+        .collect();
     let mut conn = bb_db::acquire(&s.app.public_pool).await?;
     let rows = repo::sitemap_rows(&mut conn, SITEMAP_MAX_ROWS).await?;
     drop(conn);
     urls.extend(rows.into_iter().map(|r| SitemapUrl {
-        loc: format!("{origin}/band/{}/{}", r.entity_id, bb_core::text::slugify(&r.canonical_name)),
+        loc: format!(
+            "{origin}/band/{}/{}",
+            r.entity_id,
+            bb_core::text::slugify(&r.canonical_name)
+        ),
         lastmod: r.published_at.map(ts),
     }));
     Ok(urls)
 }
 
 /// `GET /sitemap.xml`: the sitemap index.
-pub async fn sitemap_index(State(s): State<PublicState>, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn sitemap_index(
+    State(s): State<PublicState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     if let Some(hit) = s.cache.get_sitemap("index").await {
         return Ok(respond(&headers, &hit, SITEMAP_CACHE_CONTROL));
     }
     let urls = sitemap_urls(&s).await?;
-    let cached = Cached::new(sitemap_index_xml(&s.origin(), sitemap_chunks(urls.len())), XML);
-    s.cache.put_sitemap("index".to_owned(), cached.clone()).await;
+    let cached = Cached::new(
+        sitemap_index_xml(&s.origin(), sitemap_chunks(urls.len())),
+        XML,
+    );
+    s.cache
+        .put_sitemap("index".to_owned(), cached.clone())
+        .await;
     Ok(respond(&headers, &cached, SITEMAP_CACHE_CONTROL))
 }
 
@@ -562,7 +650,11 @@ mod tests {
             ("published", None, true, false, "noindex, follow"),
         ];
         for (state, tier, reviewed, dispute, want) in table {
-            assert_eq!(robots_for(state, tier, reviewed, dispute), want, "{state} {tier:?} {reviewed} {dispute}");
+            assert_eq!(
+                robots_for(state, tier, reviewed, dispute),
+                want,
+                "{state} {tier:?} {reviewed} {dispute}"
+            );
         }
     }
 
@@ -600,7 +692,10 @@ mod tests {
         let b = band();
         let head = band_head(&b, "https://example.org", b.to_string());
         assert_eq!(head.robots, "index, follow");
-        assert_eq!(head.title, "Ex<ample> \"Band\" (NO, since 1991) \u{2014} evidence record | The Blacklist");
+        assert_eq!(
+            head.title,
+            "Ex<ample> \"Band\" (NO, since 1991) \u{2014} evidence record | The Blacklist"
+        );
         assert!(!head.title.contains("Documented") && !head.og_title.contains("Documented"));
         let html = render_shell(FALLBACK_SHELL, &head);
         assert_eq!(html.matches("<title>").count(), 1);
@@ -610,7 +705,9 @@ mod tests {
         ));
         assert!(html.contains("<meta name=\"robots\" content=\"index, follow\">"));
         assert!(html.contains("id=\"bb-bootstrap\">{"));
-        assert!(html.contains("<noscript>Ex&lt;ample&gt; &quot;Band&quot;. Documented ties to the scene. This page"));
+        assert!(html.contains(
+            "<noscript>Ex&lt;ample&gt; &quot;Band&quot;. Documented ties to the scene. This page"
+        ));
         assert!(html.contains("\"sameAs\":[\"https://musicbrainz.org/artist/x\"]"));
         assert!(!html.contains("Rating") && !html.contains("ClaimReview"));
         assert!(html.find("bb-bootstrap").unwrap() < html.find("</body>").unwrap());
@@ -632,15 +729,28 @@ mod tests {
     fn sitemap_names_and_chunks() {
         assert_eq!(parse_sitemap_file("sitemap-1.xml"), Some(1));
         assert_eq!(parse_sitemap_file("sitemap-12.xml"), Some(12));
-        for bad in ["sitemap-0.xml", "sitemap-01.xml", "sitemap-.xml", "sitemap-x.xml", "favicon.ico", "sitemap-1.xml.gz"] {
+        for bad in [
+            "sitemap-0.xml",
+            "sitemap-01.xml",
+            "sitemap-.xml",
+            "sitemap-x.xml",
+            "favicon.ico",
+            "sitemap-1.xml.gz",
+        ] {
             assert_eq!(parse_sitemap_file(bad), None, "{bad}");
         }
         assert_eq!(sitemap_chunks(0), 1);
         assert_eq!(sitemap_chunks(10_000), 1);
         assert_eq!(sitemap_chunks(10_001), 2);
-        let xml = sitemap_urlset_xml(&[SitemapUrl { loc: "https://example.org/a?b&c".into(), lastmod: Some("2027-03-02T10:00:00Z".into()) }]);
-        assert!(xml.contains("<loc>https://example.org/a?b&amp;c</loc><lastmod>2027-03-02T10:00:00Z</lastmod>"));
-        assert!(sitemap_index_xml("https://example.org", 2).contains("https://example.org/sitemap-2.xml"));
+        let xml = sitemap_urlset_xml(&[SitemapUrl {
+            loc: "https://example.org/a?b&c".into(),
+            lastmod: Some("2027-03-02T10:00:00Z".into()),
+        }]);
+        assert!(xml.contains(
+            "<loc>https://example.org/a?b&amp;c</loc><lastmod>2027-03-02T10:00:00Z</lastmod>"
+        ));
+        assert!(sitemap_index_xml("https://example.org", 2)
+            .contains("https://example.org/sitemap-2.xml"));
     }
 
     #[test]

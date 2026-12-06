@@ -8,7 +8,7 @@
 //! - **Read models are built as JSON in SQL** (`jsonb_build_object`) and
 //!   returned as `serde_json::Value`; the admin API passes them through.
 //!   Timestamps in them are ISO 8601 as Postgres prints them.
-//! - **ETags are computed in SQL** by [`etag_sql`] from `updated_at`, in the
+//! - **`ETags` are computed in SQL** by [`etag_sql`] from `updated_at`, in the
 //!   read models and in the `…_lock` functions alike, so that the value a
 //!   client read and the value a mutation compares can never drift apart.
 //!   Every mutation here sets `updated_at = clock_timestamp()`.
@@ -18,14 +18,14 @@
 //!   `repo::assessment` and `repo::er`.
 
 use bb_core::enums::{
-    AssessmentStatus, ClaimPolarity, ClaimType, DatePrecision, EffectiveSource, MergeStatus, ReputationTier,
-    ReviewStatus, Verdict,
+    AssessmentStatus, ClaimPolarity, ClaimType, DatePrecision, EffectiveSource, MergeStatus,
+    ReputationTier, ReviewStatus, Verdict,
 };
 use bb_core::ids::{
-    AssessmentId, ChunkId, ClaimId, DisputeId, DocId, EntityId, LexiconTermId, MergeCandidateId, ReviewActionId,
-    SpotCheckId, StaffId,
+    AssessmentId, ChunkId, ClaimId, DisputeId, DocId, EntityId, LexiconTermId, MergeCandidateId,
+    ReviewActionId, SpotCheckId, StaffId,
 };
-use bb_core::text::match_form;
+use bb_core::text::{match_form, squash_whitespace};
 use bb_core::{Error, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -38,14 +38,14 @@ use crate::{Conn, DbResultExt};
 // ETags and generic row locks
 // ---------------------------------------------------------------------------
 
-/// SQL expression for the ETag of a row, from its `updated_at` column:
+/// SQL expression for the `ETag` of a row, from its `updated_at` column:
 /// the quoted hex of the timestamp in microseconds.
 #[must_use]
 pub fn etag_sql(col: &str) -> String {
     format!("('\"' || to_hex((extract(epoch FROM {col}) * 1000000)::bigint) || '\"')")
 }
 
-/// Tables whose rows carry an ETag and can be locked by primary key with
+/// Tables whose rows carry an `ETag` and can be locked by primary key with
 /// [`lock_etag`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Versioned {
@@ -53,7 +53,7 @@ pub enum Versioned {
     Entity,
     /// `lexicon_term`
     LexiconTerm,
-    /// `spot_check` (no `updated_at`; the ETag covers the answer state)
+    /// `spot_check` (no `updated_at`; the `ETag` covers the answer state)
     SpotCheck,
 }
 
@@ -80,14 +80,18 @@ const SPOT_CHECK_ETAG: &str =
 const MODEL_ETAG: &str = "('\"' || md5(status::text || COALESCE(promoted_at::text, '') || COALESCE(retired_at::text, '') \
                           || COALESCE(approved_by::text, '')) || '\"')";
 
-/// Locks one row `FOR UPDATE` and returns its current ETag, or `None` when
+/// Locks one row `FOR UPDATE` and returns its current `ETag`, or `None` when
 /// the row does not exist.
 pub async fn lock_etag(conn: &mut Conn, table: Versioned, id: Uuid) -> Result<Option<String>> {
-    sqlx::query_scalar(crate::dynsql(&format!("SELECT {} FROM {} WHERE id = $1 FOR UPDATE", table.etag(), table.table())))
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_scalar(crate::dynsql(&format!(
+        "SELECT {} FROM {} WHERE id = $1 FOR UPDATE",
+        table.etag(),
+        table.table()
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 // ---------------------------------------------------------------------------
@@ -98,7 +102,7 @@ pub async fn lock_etag(conn: &mut Conn, table: Versioned, id: Uuid) -> Result<Op
 /// R-14).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewReviewAction {
-    /// Primary key (UUIDv7).
+    /// Primary key (`UUIDv7`).
     pub id: ReviewActionId,
     /// Who acted.
     pub actor_id: StaffId,
@@ -144,7 +148,12 @@ pub async fn insert_action(conn: &mut Conn, a: &NewReviewAction) -> Result<()> {
 }
 
 /// Review actions on one target, newest first (history panels).
-pub async fn actions_for_target(conn: &mut Conn, target_type: &str, target_id: Uuid, limit: i64) -> Result<Vec<Value>> {
+pub async fn actions_for_target(
+    conn: &mut Conn,
+    target_type: &str,
+    target_id: Uuid,
+    limit: i64,
+) -> Result<Vec<Value>> {
     sqlx::query_scalar(
         "SELECT jsonb_build_object('id', ra.id, 'actor_id', ra.actor_id,
                                    'actor_name', (SELECT s.display_name FROM staff_user s WHERE s.id = ra.actor_id),
@@ -164,7 +173,10 @@ pub async fn actions_for_target(conn: &mut Conn, target_type: &str, target_id: U
 
 /// Who set the override that is currently on an assessment (the actor of
 /// the newest `assessment.override_set` action on it).
-pub async fn override_setter(conn: &mut Conn, assessment_id: AssessmentId) -> Result<Option<StaffId>> {
+pub async fn override_setter(
+    conn: &mut Conn,
+    assessment_id: AssessmentId,
+) -> Result<Option<StaffId>> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT actor_id FROM review_action
          WHERE target_type = 'assessment' AND target_id = $1 AND action = 'assessment.override_set'
@@ -221,29 +233,40 @@ pub async fn lock_entity(
     if let Some(until) = got {
         return Ok(LockOutcome::Held(until));
     }
-    let holder: Option<(Uuid, OffsetDateTime)> =
-        sqlx::query_as("SELECT staff_user_id, locked_until FROM review_claim_lock WHERE entity_id = $1")
-            .bind(entity_id.0)
-            .fetch_optional(conn)
-            .await
-            .db()?;
+    let holder: Option<(Uuid, OffsetDateTime)> = sqlx::query_as(
+        "SELECT staff_user_id, locked_until FROM review_claim_lock WHERE entity_id = $1",
+    )
+    .bind(entity_id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     match holder {
-        Some((by, until)) => Ok(LockOutcome::Taken { by: StaffId(by), until }),
+        Some((by, until)) => Ok(LockOutcome::Taken {
+            by: StaffId(by),
+            until,
+        }),
         None => Err(Error::Conflict("the lock changed hands; try again".into())),
     }
 }
 
 /// Releases the caller's soft lock (or anybody's, with `force`). Returns
 /// whether a lock was removed.
-pub async fn unlock_entity(conn: &mut Conn, entity_id: EntityId, staff: StaffId, force: bool) -> Result<bool> {
-    let n = sqlx::query("DELETE FROM review_claim_lock WHERE entity_id = $1 AND ($3 OR staff_user_id = $2)")
-        .bind(entity_id.0)
-        .bind(staff.0)
-        .bind(force)
-        .execute(conn)
-        .await
-        .db()?
-        .rows_affected();
+pub async fn unlock_entity(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    staff: StaffId,
+    force: bool,
+) -> Result<bool> {
+    let n = sqlx::query(
+        "DELETE FROM review_claim_lock WHERE entity_id = $1 AND ($3 OR staff_user_id = $2)",
+    )
+    .bind(entity_id.0)
+    .bind(staff.0)
+    .bind(force)
+    .execute(conn)
+    .await
+    .db()?
+    .rows_affected();
     Ok(n > 0)
 }
 
@@ -329,13 +352,21 @@ pub async fn backlog(conn: &mut Conn, now: OffsetDateTime) -> Result<Backlog> {
     .fetch_one(conn)
     .await
     .db()?;
-    Ok(Backlog { items, items_week_ago, oldest_days })
+    Ok(Backlog {
+        items,
+        items_week_ago,
+        oldest_days,
+    })
 }
 
 /// Per week for the last `weeks` weeks: review clicks, estimated minutes
 /// (gaps of at most five minutes between consecutive actions of one user),
 /// and spot checks answered and offered. Oldest week first.
-pub async fn review_load_weeks(conn: &mut Conn, weeks: i32, now: OffsetDateTime) -> Result<Vec<Value>> {
+pub async fn review_load_weeks(
+    conn: &mut Conn,
+    weeks: i32,
+    now: OffsetDateTime,
+) -> Result<Vec<Value>> {
     sqlx::query_scalar(
         "SELECT jsonb_build_object(
             'week', to_char(g.week, 'IYYY-\"W\"IW'),
@@ -514,7 +545,12 @@ const RESULTS_WHERE: &str = "
 
 /// Results-map rows, in entity-ID order (a stable order for paging through
 /// tens of thousands of rows).
-pub async fn results(conn: &mut Conn, f: &ResultsFilter, limit: i64, offset: i64) -> Result<Vec<Value>> {
+pub async fn results(
+    conn: &mut Conn,
+    f: &ResultsFilter,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Value>> {
     sqlx::query_scalar(crate::dynsql(&format!(
         "SELECT to_jsonb(r) - 'search_demand' FROM ({RESULTS_BASE}) r
          WHERE {RESULTS_WHERE}
@@ -578,7 +614,7 @@ pub async fn next_unreviewed(conn: &mut Conn, after: Option<EntityId>) -> Result
 // Entities
 // ---------------------------------------------------------------------------
 
-/// JSON of one claim (alias `c`), with its source and ETag.
+/// JSON of one claim (alias `c`), with its source and `ETag`.
 fn claim_json_sql() -> String {
     format!(
         "(jsonb_build_object(
@@ -608,7 +644,7 @@ fn claim_json_sql() -> String {
     )
 }
 
-/// JSON of one assessment (alias `a`), with reviewer names and ETag.
+/// JSON of one assessment (alias `a`), with reviewer names and `ETag`.
 fn assessment_json_sql() -> String {
     format!(
         "(jsonb_build_object(
@@ -697,7 +733,11 @@ pub async fn entity_detail_json(conn: &mut Conn, id: EntityId) -> Result<Option<
 /// the entity grouped by type with its source and its role in the
 /// assessment, the association neighbours with their tiers, the soft lock
 /// and whether a re-score is pending.
-pub async fn review_bundle_json(conn: &mut Conn, id: EntityId, now: OffsetDateTime) -> Result<Option<Value>> {
+pub async fn review_bundle_json(
+    conn: &mut Conn,
+    id: EntityId,
+    now: OffsetDateTime,
+) -> Result<Option<Value>> {
     sqlx::query_scalar(crate::dynsql(&format!(
         "WITH a AS (
            SELECT * FROM assessment
@@ -802,7 +842,11 @@ pub async fn entity_history_json(conn: &mut Conn, id: EntityId) -> Result<Vec<Va
 /// Hop-1 neighbours of an entity that have a published assessment (they are
 /// re-scored when the entity's review state changes, so that
 /// `from_unreviewed` flags clear).
-pub async fn published_neighbours(conn: &mut Conn, id: EntityId, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn published_neighbours(
+    conn: &mut Conn,
+    id: EntityId,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT n.other FROM (
            SELECT CASE WHEN ed.src_id = $1 THEN ed.dst_id ELSE ed.src_id END AS other
@@ -819,7 +863,10 @@ pub async fn published_neighbours(conn: &mut Conn, id: EntityId, limit: i64) -> 
 }
 
 /// The published assessment of an entity and its effective tier.
-pub async fn published_assessment(conn: &mut Conn, entity_id: EntityId) -> Result<Option<(AssessmentId, i16)>> {
+pub async fn published_assessment(
+    conn: &mut Conn,
+    entity_id: EntityId,
+) -> Result<Option<(AssessmentId, i16)>> {
     let row: Option<(Uuid, i16)> = sqlx::query_as(
         "SELECT id, COALESCE(override_tier, tier) FROM assessment WHERE entity_id = $1 AND status = 'published' LIMIT 1",
     )
@@ -859,7 +906,7 @@ pub struct AssessmentRow {
     pub published_at: Option<OffsetDateTime>,
     /// Creation (scoring) time.
     pub created_at: OffsetDateTime,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
@@ -942,7 +989,11 @@ pub async fn assessment_json(conn: &mut Conn, id: AssessmentId) -> Result<Option
 
 /// Whether no newer live (`draft`, `in_review`, `published`) assessment
 /// exists for the entity.
-pub async fn assessment_is_newest(conn: &mut Conn, id: AssessmentId, entity_id: EntityId) -> Result<bool> {
+pub async fn assessment_is_newest(
+    conn: &mut Conn,
+    id: AssessmentId,
+    entity_id: EntityId,
+) -> Result<bool> {
     sqlx::query_scalar(
         "SELECT NOT EXISTS (
            SELECT 1 FROM assessment n
@@ -970,7 +1021,12 @@ pub async fn decisive_claims_unapproved(conn: &mut Conn, id: AssessmentId) -> Re
 
 /// Sets or clears the override on an assessment that is not public yet.
 /// The table's CHECK requires a reason of at least 20 characters.
-pub async fn set_override(conn: &mut Conn, id: AssessmentId, tier: Option<i16>, reason: Option<&str>) -> Result<()> {
+pub async fn set_override(
+    conn: &mut Conn,
+    id: AssessmentId,
+    tier: Option<i16>,
+    reason: Option<&str>,
+) -> Result<()> {
     sqlx::query(
         "UPDATE assessment SET override_tier = $2, override_reason = $3, updated_at = clock_timestamp() WHERE id = $1",
     )
@@ -1029,11 +1085,12 @@ pub async fn clone_for_review(
 
 /// The override reason stored on an assessment.
 pub async fn override_reason(conn: &mut Conn, id: AssessmentId) -> Result<Option<String>> {
-    let row: Option<Option<String>> = sqlx::query_scalar("SELECT override_reason FROM assessment WHERE id = $1")
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Option<String>> =
+        sqlx::query_scalar("SELECT override_reason FROM assessment WHERE id = $1")
+            .bind(id.0)
+            .fetch_optional(conn)
+            .await
+            .db()?;
     Ok(row.flatten())
 }
 
@@ -1082,12 +1139,14 @@ pub async fn mark_reviewed(conn: &mut Conn, id: AssessmentId, staff: StaffId) ->
 /// Sets or clears `publish_hold` (the row stays `published` but disappears
 /// from the public views).
 pub async fn set_publish_hold(conn: &mut Conn, id: AssessmentId, hold: bool) -> Result<()> {
-    sqlx::query("UPDATE assessment SET publish_hold = $2, updated_at = clock_timestamp() WHERE id = $1")
-        .bind(id.0)
-        .bind(hold)
-        .execute(conn)
-        .await
-        .db()?;
+    sqlx::query(
+        "UPDATE assessment SET publish_hold = $2, updated_at = clock_timestamp() WHERE id = $1",
+    )
+    .bind(id.0)
+    .bind(hold)
+    .execute(conn)
+    .await
+    .db()?;
     Ok(())
 }
 
@@ -1124,7 +1183,7 @@ pub struct ClaimRow {
     pub review_status: ReviewStatus,
     /// Whether a reviewer wrote the claim.
     pub human_authored: bool,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
@@ -1192,16 +1251,25 @@ pub async fn claim_lock(conn: &mut Conn, id: ClaimId) -> Result<Option<ClaimRow>
 
 /// One claim with its source, as shown in the review workspace.
 pub async fn claim_json(conn: &mut Conn, id: ClaimId) -> Result<Option<Value>> {
-    sqlx::query_scalar(crate::dynsql(&format!("SELECT {} FROM claim c WHERE c.id = $1", claim_json_sql())))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_scalar(crate::dynsql(&format!(
+        "SELECT {} FROM claim c WHERE c.id = $1",
+        claim_json_sql()
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// Claims rejected as `wrong_subject` in the last `days` days, newest first
 /// (feeds 03's audit of entity resolution).
-pub async fn rejected_subject_claims(conn: &mut Conn, days: i32, now: OffsetDateTime, limit: i64, offset: i64) -> Result<Vec<Value>> {
+pub async fn rejected_subject_claims(
+    conn: &mut Conn,
+    days: i32,
+    now: OffsetDateTime,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Value>> {
     sqlx::query_scalar(crate::dynsql(&format!(
         "SELECT {claim} || jsonb_build_object('rejected_at', ra.at, 'rejected_by', ra.actor_id)
          FROM review_action ra JOIN claim c ON c.id = ra.target_id
@@ -1268,11 +1336,18 @@ pub async fn reject_pending_claims_of_doc(
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|(c, e)| (ClaimId(c), EntityId(e))).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(c, e)| (ClaimId(c), EntityId(e)))
+        .collect())
 }
 
 /// Sets or clears the machine translation shown with a claim.
-pub async fn set_claim_translation(conn: &mut Conn, id: ClaimId, translation: Option<&str>) -> Result<()> {
+pub async fn set_claim_translation(
+    conn: &mut Conn,
+    id: ClaimId,
+    translation: Option<&str>,
+) -> Result<()> {
     sqlx::query("UPDATE claim SET translation = $2, updated_at = clock_timestamp() WHERE id = $1")
         .bind(id.0)
         .bind(translation)
@@ -1321,7 +1396,7 @@ pub fn human_dedup_key(
     h.update(b"\x1f");
     h.update(doc_id.0.as_bytes());
     h.update(b"\x1f");
-    h.update(match_form(quote).as_bytes());
+    h.update(squash_whitespace(&match_form(quote)).as_bytes());
     h.update(b"\x1f");
     h.update(quote_start.to_be_bytes());
     hex::encode(h.finalize())
@@ -1379,7 +1454,7 @@ pub async fn clone_claim_as_human(
 /// A claim a reviewer adds by selecting text in a chunk.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewHumanClaim {
-    /// Primary key (UUIDv7).
+    /// Primary key (`UUIDv7`).
     pub id: ClaimId,
     /// Subject entity.
     pub subject_entity_id: EntityId,
@@ -1508,20 +1583,26 @@ pub async fn chunk_text(conn: &mut Conn, id: ChunkId) -> Result<Option<ChunkText
     .fetch_optional(conn)
     .await
     .db()?;
-    Ok(row.map(|(doc_id, seq, heading_path, text, lang, published_at, first_seen_at)| ChunkText {
-        doc_id: DocId(doc_id),
-        seq,
-        heading_path,
-        text,
-        lang,
-        published_at,
-        first_seen_at,
-    }))
+    Ok(row.map(
+        |(doc_id, seq, heading_path, text, lang, published_at, first_seen_at)| ChunkText {
+            doc_id: DocId(doc_id),
+            seq,
+            heading_path,
+            text,
+            lang,
+            published_at,
+            first_seen_at,
+        },
+    ))
 }
 
 /// Quote spans of the claims on a chunk: `(claim, start, end)` in byte
 /// offsets, ordered by start. `only` limits the result to one claim.
-pub async fn claim_spans_on_chunk(conn: &mut Conn, chunk_id: ChunkId, only: Option<ClaimId>) -> Result<Vec<(ClaimId, i32, i32)>> {
+pub async fn claim_spans_on_chunk(
+    conn: &mut Conn,
+    chunk_id: ChunkId,
+    only: Option<ClaimId>,
+) -> Result<Vec<(ClaimId, i32, i32)>> {
     let rows: Vec<(Uuid, i32, i32)> = sqlx::query_as(
         "SELECT id, quote_start, quote_end FROM claim
          WHERE chunk_id = $1 AND ($2::uuid IS NULL OR id = $2::uuid)
@@ -1532,7 +1613,10 @@ pub async fn claim_spans_on_chunk(conn: &mut Conn, chunk_id: ChunkId, only: Opti
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|(id, s, e)| (ClaimId(id), s, e)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(id, s, e)| (ClaimId(id), s, e))
+        .collect())
 }
 
 /// Document metadata, its versions (same canonical URL), its chunks and the
@@ -1590,19 +1674,27 @@ pub struct SnapshotInfo {
 
 /// Snapshot location of a document.
 pub async fn snapshot_info(conn: &mut Conn, id: DocId) -> Result<Option<SnapshotInfo>> {
-    let row: Option<(String, Vec<u8>, Option<String>, String)> =
-        sqlx::query_as("SELECT snapshot_key, content_hash, content_type, url FROM source_doc WHERE id = $1")
-            .bind(id.0)
-            .fetch_optional(conn)
-            .await
-            .db()?;
-    Ok(row.map(|(snapshot_key, content_hash, content_type, url)| SnapshotInfo { snapshot_key, content_hash, content_type, url }))
+    let row: Option<(String, Vec<u8>, Option<String>, String)> = sqlx::query_as(
+        "SELECT snapshot_key, content_hash, content_type, url FROM source_doc WHERE id = $1",
+    )
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
+    Ok(row.map(
+        |(snapshot_key, content_hash, content_type, url)| SnapshotInfo {
+            snapshot_key,
+            content_hash,
+            content_type,
+            url,
+        },
+    ))
 }
 
 /// A document a reviewer uploaded by hand (access basis `manual_upload`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewManualDoc {
-    /// Primary key (UUIDv7).
+    /// Primary key (`UUIDv7`).
     pub id: DocId,
     /// Original URL or reference as given.
     pub url: String,
@@ -1645,15 +1737,18 @@ pub async fn insert_manual_doc(conn: &mut Conn, d: &NewManualDoc) -> Result<()> 
         .execute(&mut *conn)
         .await
         .db()?;
-    let duplicate: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM source_doc WHERE url_canonical = $1 AND content_hash = $2)")
-            .bind(&d.url_canonical)
-            .bind(&d.content_hash)
-            .fetch_one(&mut *conn)
-            .await
-            .db()?;
+    let duplicate: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM source_doc WHERE url_canonical = $1 AND content_hash = $2)",
+    )
+    .bind(&d.url_canonical)
+    .bind(&d.content_hash)
+    .fetch_one(&mut *conn)
+    .await
+    .db()?;
     if duplicate {
-        return Err(Error::Conflict("this exact document is already stored for the URL".into()));
+        return Err(Error::Conflict(
+            "this exact document is already stored for the URL".into(),
+        ));
     }
     let previous: Option<Uuid> = sqlx::query_scalar(
         "UPDATE source_doc SET is_latest = false WHERE url_canonical = $1 AND is_latest RETURNING id",
@@ -1721,7 +1816,7 @@ pub struct SpotCheckRow {
     pub expired: bool,
     /// Issue time.
     pub issued_at: OffsetDateTime,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
@@ -1785,16 +1880,18 @@ pub async fn spot_check_lock(conn: &mut Conn, id: SpotCheckId) -> Result<Option<
     .fetch_optional(conn)
     .await
     .db()?;
-    Ok(row.map(|(id, stream, entity_id, claim_id, answered, expired, issued_at, etag)| SpotCheckRow {
-        id: SpotCheckId(id),
-        stream,
-        entity_id: entity_id.map(EntityId),
-        claim_id: claim_id.map(ClaimId),
-        answered,
-        expired,
-        issued_at,
-        etag,
-    }))
+    Ok(row.map(
+        |(id, stream, entity_id, claim_id, answered, expired, issued_at, etag)| SpotCheckRow {
+            id: SpotCheckId(id),
+            stream,
+            entity_id: entity_id.map(EntityId),
+            claim_id: claim_id.map(ClaimId),
+            answered,
+            expired,
+            issued_at,
+            etag,
+        },
+    ))
 }
 
 /// Stores the answer to a spot check and links the `review_action` that
@@ -1806,14 +1903,16 @@ pub async fn answer_spot_check(
     action: ReviewActionId,
     at: OffsetDateTime,
 ) -> Result<()> {
-    sqlx::query("UPDATE spot_check SET answered_at = $2, answer = $3, review_action_id = $4 WHERE id = $1")
-        .bind(id.0)
-        .bind(at)
-        .bind(answer)
-        .bind(action.0)
-        .execute(conn)
-        .await
-        .db()?;
+    sqlx::query(
+        "UPDATE spot_check SET answered_at = $2, answer = $3, review_action_id = $4 WHERE id = $1",
+    )
+    .bind(id.0)
+    .bind(at)
+    .bind(answer)
+    .bind(action.0)
+    .execute(conn)
+    .await
+    .db()?;
     Ok(())
 }
 
@@ -1832,7 +1931,7 @@ pub struct MergeCandidateRow {
     pub b_id: EntityId,
     /// Status.
     pub status: MergeStatus,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
@@ -1860,7 +1959,12 @@ fn entity_side_sql(col: &str) -> String {
 
 /// Merge candidates with both entities side by side: highest score first,
 /// then pairs that involve a non-T0 assessment.
-pub async fn merge_candidates_json(conn: &mut Conn, status: Option<MergeStatus>, limit: i64, offset: i64) -> Result<Vec<Value>> {
+pub async fn merge_candidates_json(
+    conn: &mut Conn,
+    status: Option<MergeStatus>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Value>> {
     sqlx::query_scalar(crate::dynsql(&format!(
         "SELECT jsonb_build_object(
             'id', m.id, 'score', m.score, 'features', m.features, 'status', m.status::text,
@@ -1905,7 +2009,10 @@ pub async fn merge_candidate_json(conn: &mut Conn, id: MergeCandidateId) -> Resu
 }
 
 /// Locks a merge candidate `FOR UPDATE`.
-pub async fn merge_candidate_lock(conn: &mut Conn, id: MergeCandidateId) -> Result<Option<MergeCandidateRow>> {
+pub async fn merge_candidate_lock(
+    conn: &mut Conn,
+    id: MergeCandidateId,
+) -> Result<Option<MergeCandidateRow>> {
     let row: Option<(Uuid, Uuid, Uuid, String, String)> = sqlx::query_as(crate::dynsql(&format!(
         "SELECT id, a_id, b_id, status::text, {etag} FROM merge_candidate WHERE id = $1 FOR UPDATE",
         etag = etag_sql("updated_at")
@@ -1915,7 +2022,13 @@ pub async fn merge_candidate_lock(conn: &mut Conn, id: MergeCandidateId) -> Resu
     .await
     .db()?;
     row.map(|(id, a, b, status, etag)| {
-        Ok(MergeCandidateRow { id: MergeCandidateId(id), a_id: EntityId(a), b_id: EntityId(b), status: status.parse()?, etag })
+        Ok(MergeCandidateRow {
+            id: MergeCandidateId(id),
+            a_id: EntityId(a),
+            b_id: EntityId(b),
+            status: status.parse()?,
+            etag,
+        })
     })
     .transpose()
 }
@@ -1960,7 +2073,7 @@ pub async fn reopen_merge_candidate(conn: &mut Conn, x: EntityId, y: EntityId) -
     Ok(())
 }
 
-/// Default survivor of a merge: the entity with a MusicBrainz ID, then the
+/// Default survivor of a merge: the entity with a `MusicBrainz` ID, then the
 /// older one.
 pub async fn default_survivor(conn: &mut Conn, a: EntityId, b: EntityId) -> Result<EntityId> {
     let id: Option<Uuid> = sqlx::query_scalar(
@@ -1974,7 +2087,8 @@ pub async fn default_survivor(conn: &mut Conn, a: EntityId, b: EntityId) -> Resu
     .fetch_optional(conn)
     .await
     .db()?;
-    id.map(EntityId).ok_or_else(|| Error::NotFound(format!("entities {a} / {b}")))
+    id.map(EntityId)
+        .ok_or_else(|| Error::NotFound(format!("entities {a} / {b}")))
 }
 
 /// One row of `entity_merge_log`, as far as "undo" needs it.
@@ -1998,7 +2112,12 @@ pub async fn merge_log_lock(conn: &mut Conn, id: Uuid) -> Result<Option<MergeLog
             .fetch_optional(conn)
             .await
             .db()?;
-    Ok(row.map(|(s, m, at, undone_at)| MergeLogRow { survivor_id: EntityId(s), merged_id: EntityId(m), at, undone_at }))
+    Ok(row.map(|(s, m, at, undone_at)| MergeLogRow {
+        survivor_id: EntityId(s),
+        merged_id: EntityId(m),
+        at,
+        undone_at,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2006,8 +2125,15 @@ pub async fn merge_log_lock(conn: &mut Conn, id: Uuid) -> Result<Option<MergeLog
 // ---------------------------------------------------------------------------
 
 /// Lexicon categories (the CHECK on `lexicon_term.category`).
-pub const LEXICON_CATEGORIES: &[&str] =
-    &["ideology", "symbol", "number_code", "org", "scene_label", "slur", "disavowal_marker"];
+pub const LEXICON_CATEGORIES: &[&str] = &[
+    "ideology",
+    "symbol",
+    "number_code",
+    "org",
+    "scene_label",
+    "slur",
+    "disavowal_marker",
+];
 
 fn lexicon_json_sql() -> String {
     format!(
@@ -2054,17 +2180,20 @@ pub async fn lexicon_json(
 
 /// One lexicon term.
 pub async fn lexicon_term_json(conn: &mut Conn, id: LexiconTermId) -> Result<Option<Value>> {
-    sqlx::query_scalar(crate::dynsql(&format!("SELECT {} FROM lexicon_term t WHERE t.id = $1", lexicon_json_sql())))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_scalar(crate::dynsql(&format!(
+        "SELECT {} FROM lexicon_term t WHERE t.id = $1",
+        lexicon_json_sql()
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// A lexicon term to create.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewLexiconTerm {
-    /// Primary key (UUIDv7).
+    /// Primary key (`UUIDv7`).
     pub id: LexiconTermId,
     /// Term as written.
     pub term: String,
@@ -2137,8 +2266,17 @@ pub struct LexiconPatch {
 
 /// Applies a patch and marks the term as changed in the next lexicon
 /// version.
-pub async fn update_lexicon_term(conn: &mut Conn, id: LexiconTermId, p: &LexiconPatch, staff: StaffId) -> Result<()> {
-    let term = p.term.as_deref().map(|t| bb_core::text::nfc(t.trim())).filter(|t| !t.is_empty());
+pub async fn update_lexicon_term(
+    conn: &mut Conn,
+    id: LexiconTermId,
+    p: &LexiconPatch,
+    staff: StaffId,
+) -> Result<()> {
+    let term = p
+        .term
+        .as_deref()
+        .map(|t| bb_core::text::nfc(t.trim()))
+        .filter(|t| !t.is_empty());
     let term_norm = term.as_deref().map(match_form);
     sqlx::query(
         "UPDATE lexicon_term SET
@@ -2277,13 +2415,16 @@ pub async fn source_domain_json(conn: &mut Conn, domain: &str) -> Result<Option<
     .db()
 }
 
-/// Locks a source domain `FOR UPDATE` and returns its ETag.
+/// Locks a source domain `FOR UPDATE` and returns its `ETag`.
 pub async fn source_domain_lock(conn: &mut Conn, domain: &str) -> Result<Option<String>> {
-    sqlx::query_scalar(crate::dynsql(&format!("SELECT {} FROM source_domain WHERE domain = $1 FOR UPDATE", etag_sql("updated_at"))))
-        .bind(domain)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_scalar(crate::dynsql(&format!(
+        "SELECT {} FROM source_domain WHERE domain = $1 FOR UPDATE",
+        etag_sql("updated_at")
+    )))
+    .bind(domain)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// Changes to a source domain. `None` leaves a column as it is.
@@ -2304,7 +2445,11 @@ pub struct SourceDomainPatch {
 }
 
 /// Applies a patch to a source domain.
-pub async fn update_source_domain(conn: &mut Conn, domain: &str, p: &SourceDomainPatch) -> Result<()> {
+pub async fn update_source_domain(
+    conn: &mut Conn,
+    domain: &str,
+    p: &SourceDomainPatch,
+) -> Result<()> {
     sqlx::query(
         "UPDATE source_domain SET
            reputation = COALESCE($2::reputation_tier, reputation), weight = COALESCE($3, weight),
@@ -2344,7 +2489,12 @@ pub async fn source_domain_impact(conn: &mut Conn, domain: &str) -> Result<(i64,
 
 /// Entities with non-rejected claims from a domain (to re-score), in ID
 /// order after `after`.
-pub async fn source_domain_entities(conn: &mut Conn, domain: &str, after: Option<EntityId>, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn source_domain_entities(
+    conn: &mut Conn,
+    domain: &str,
+    after: Option<EntityId>,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT c.subject_entity_id
          FROM claim c JOIN source_doc s ON s.id = c.doc_id
@@ -2366,20 +2516,24 @@ pub async fn source_domain_entities(conn: &mut Conn, domain: &str, after: Option
 
 /// Locks a model version `FOR UPDATE`: `(id, status as text, etag)`.
 pub async fn model_lock(conn: &mut Conn, version: &str) -> Result<Option<(Uuid, String, String)>> {
-    sqlx::query_as(crate::dynsql(&format!("SELECT id, status::text, {MODEL_ETAG} FROM model_version WHERE version = $1 FOR UPDATE")))
-        .bind(version)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_as(crate::dynsql(&format!(
+        "SELECT id, status::text, {MODEL_ETAG} FROM model_version WHERE version = $1 FOR UPDATE"
+    )))
+    .bind(version)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
-/// ETag of a model version.
+/// `ETag` of a model version.
 pub async fn model_etag(conn: &mut Conn, version: &str) -> Result<Option<String>> {
-    sqlx::query_scalar(crate::dynsql(&format!("SELECT {MODEL_ETAG} FROM model_version WHERE version = $1")))
-        .bind(version)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_scalar(crate::dynsql(&format!(
+        "SELECT {MODEL_ETAG} FROM model_version WHERE version = $1"
+    )))
+    .bind(version)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 // ---------------------------------------------------------------------------
@@ -2453,10 +2607,38 @@ mod tests {
     #[test]
     fn human_dedup_key_separates_polarity_and_offset() {
         let (e, d) = (EntityId::new(), DocId::new());
-        let a = human_dedup_key(e, ClaimType::Statement, ClaimPolarity::Supports, d, "Some  Quote", 10);
-        let same = human_dedup_key(e, ClaimType::Statement, ClaimPolarity::Supports, d, "some quote", 10);
-        let other_polarity = human_dedup_key(e, ClaimType::Statement, ClaimPolarity::Refutes, d, "Some  Quote", 10);
-        let other_offset = human_dedup_key(e, ClaimType::Statement, ClaimPolarity::Supports, d, "Some  Quote", 11);
+        let a = human_dedup_key(
+            e,
+            ClaimType::Statement,
+            ClaimPolarity::Supports,
+            d,
+            "Some  Quote",
+            10,
+        );
+        let same = human_dedup_key(
+            e,
+            ClaimType::Statement,
+            ClaimPolarity::Supports,
+            d,
+            "some quote",
+            10,
+        );
+        let other_polarity = human_dedup_key(
+            e,
+            ClaimType::Statement,
+            ClaimPolarity::Refutes,
+            d,
+            "Some  Quote",
+            10,
+        );
+        let other_offset = human_dedup_key(
+            e,
+            ClaimType::Statement,
+            ClaimPolarity::Supports,
+            d,
+            "Some  Quote",
+            11,
+        );
         assert_eq!(a.len(), 64);
         assert_eq!(a, same);
         assert_ne!(a, other_polarity);

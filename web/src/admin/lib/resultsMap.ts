@@ -215,7 +215,10 @@ export function clamp01(value: number): number {
 export function densityBins(rows: readonly ResultRow[]): number[] {
   const bins = new Array<number>(DENSITY_BINS).fill(0);
   for (const row of rows) {
-    const index = Math.min(DENSITY_BINS - 1, Math.floor(clamp01(row.confidence) / DENSITY_BIN_WIDTH));
+    const index = Math.min(
+      DENSITY_BINS - 1,
+      Math.floor(clamp01(row.confidence) / DENSITY_BIN_WIDTH),
+    );
     bins[index] = (bins[index] ?? 0) + 1;
   }
   return bins;
@@ -267,7 +270,10 @@ export function compareReviewOrder(a: ResultRow, b: ResultRow): number {
 }
 
 /** Client-side fallback for "next unreviewed" among the loaded rows. */
-export function nextUnreviewed(rows: readonly ResultRow[], afterEntityId: string | null): ResultRow | null {
+export function nextUnreviewed(
+  rows: readonly ResultRow[],
+  afterEntityId: string | null,
+): ResultRow | null {
   const ordered = rows.filter((r) => !r.reviewed).sort(compareReviewOrder);
   if (ordered.length === 0) return null;
   if (afterEntityId === null) return ordered[0] ?? null;

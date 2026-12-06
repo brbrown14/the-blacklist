@@ -7,7 +7,9 @@
 //! the stored chunk inside the writing transaction, on top of the Gate 1
 //! check in `bb-analysis`.
 
-use bb_core::enums::{ClaimPolarity, ClaimType, DatePrecision, EffectiveSource, ReviewStatus, Verdict};
+use bb_core::enums::{
+    ClaimPolarity, ClaimType, DatePrecision, EffectiveSource, ReviewStatus, Verdict,
+};
 use bb_core::ids::{ChunkId, ClaimId, DocId, EntityId, RunId};
 use bb_core::version::ModelVersions;
 use bb_core::{Error, Result};
@@ -86,7 +88,14 @@ pub enum InsertOutcome {
 
 /// Whether `quote` equals the bytes `[start, end)` of the stored chunk text
 /// and the chunk belongs to `doc_id`.
-pub async fn quote_matches_chunk(conn: &mut Conn, chunk_id: ChunkId, doc_id: DocId, start: i32, end: i32, quote: &str) -> Result<bool> {
+pub async fn quote_matches_chunk(
+    conn: &mut Conn,
+    chunk_id: ChunkId,
+    doc_id: DocId,
+    start: i32,
+    end: i32,
+    quote: &str,
+) -> Result<bool> {
     if start < 0 || end <= start {
         return Ok(false);
     }
@@ -110,7 +119,16 @@ pub async fn quote_matches_chunk(conn: &mut Conn, chunk_id: ChunkId, doc_id: Doc
 /// against the stored chunk. `ON CONFLICT (dedup_key) DO NOTHING`: an
 /// existing row (and its review decision) is never overwritten here.
 pub async fn insert(conn: &mut Conn, c: &NewClaim) -> Result<InsertOutcome> {
-    if !quote_matches_chunk(conn, c.chunk_id, c.doc_id, c.quote_start, c.quote_end, &c.quote).await? {
+    if !quote_matches_chunk(
+        conn,
+        c.chunk_id,
+        c.doc_id,
+        c.quote_start,
+        c.quote_end,
+        &c.quote,
+    )
+    .await?
+    {
         return Ok(InsertOutcome::QuoteMismatch);
     }
     let inserted: Option<Uuid> = sqlx::query_scalar(
@@ -155,7 +173,11 @@ pub async fn insert(conn: &mut Conn, c: &NewClaim) -> Result<InsertOutcome> {
     .fetch_optional(conn)
     .await
     .db()?;
-    Ok(if inserted.is_some() { InsertOutcome::Inserted } else { InsertOutcome::Duplicate })
+    Ok(if inserted.is_some() {
+        InsertOutcome::Inserted
+    } else {
+        InsertOutcome::Duplicate
+    })
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -224,17 +246,23 @@ pub async fn find_by_dedup_keys(conn: &mut Conn, keys: &[String]) -> Result<Vec<
     if keys.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<ExistingDbRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {EXISTING_COLS} FROM claim WHERE dedup_key = ANY($1)")))
-        .bind(keys)
-        .fetch_all(conn)
-        .await
-        .db()?;
+    let rows: Vec<ExistingDbRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {EXISTING_COLS} FROM claim WHERE dedup_key = ANY($1)"
+    )))
+    .bind(keys)
+    .fetch_all(conn)
+    .await
+    .db()?;
     rows.into_iter().map(ExistingClaim::try_from).collect()
 }
 
 /// Every stored claim of a subject in the given chunks (span containment
 /// check at insert).
-pub async fn for_subject_chunks(conn: &mut Conn, subject: EntityId, chunk_ids: &[Uuid]) -> Result<Vec<ExistingClaim>> {
+pub async fn for_subject_chunks(
+    conn: &mut Conn,
+    subject: EntityId,
+    chunk_ids: &[Uuid],
+) -> Result<Vec<ExistingClaim>> {
     if chunk_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -310,7 +338,11 @@ pub struct QuoteAuditRow {
 
 /// One page of the quote audit, in claim-ID order after `after`. The
 /// comparison is done in the database on the stored bytes.
-pub async fn quote_audit_page(conn: &mut Conn, after: Option<ClaimId>, limit: i64) -> Result<Vec<QuoteAuditRow>> {
+pub async fn quote_audit_page(
+    conn: &mut Conn,
+    after: Option<ClaimId>,
+    limit: i64,
+) -> Result<Vec<QuoteAuditRow>> {
     let rows: Vec<(Uuid, Uuid, Uuid, Option<bool>)> = sqlx::query_as(
         "SELECT cl.id, cl.chunk_id, cl.subject_entity_id,
                 (substring(convert_to(c.text, 'UTF8') FROM cl.quote_start + 1 FOR cl.quote_end - cl.quote_start)
@@ -340,12 +372,13 @@ pub async fn quote_audit_page(conn: &mut Conn, after: Option<ClaimId>, limit: i6
 /// Number of claims a run inserted with each verdict (`stats.claims`,
 /// monitoring of the `wrong_subject` and `unclear` shares).
 pub async fn verdict_counts_for_run(conn: &mut Conn, run_id: RunId) -> Result<Vec<(Verdict, i64)>> {
-    let rows: Vec<(Option<String>, i64)> =
-        sqlx::query_as("SELECT verdict::text, count(*) FROM claim WHERE run_id = $1 GROUP BY verdict")
-            .bind(run_id.0)
-            .fetch_all(conn)
-            .await
-            .db()?;
+    let rows: Vec<(Option<String>, i64)> = sqlx::query_as(
+        "SELECT verdict::text, count(*) FROM claim WHERE run_id = $1 GROUP BY verdict",
+    )
+    .bind(run_id.0)
+    .fetch_all(conn)
+    .await
+    .db()?;
     let mut out = Vec::new();
     for (verdict, n) in rows {
         if let Some(v) = verdict {

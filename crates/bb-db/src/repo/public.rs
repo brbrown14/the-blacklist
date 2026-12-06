@@ -150,7 +150,10 @@ pub async fn search_bands(
 }
 
 /// How many in-scope, active bands share each matching-form name.
-pub async fn same_name_counts(conn: &mut Conn, name_norms: &[String]) -> Result<Vec<(String, i64)>> {
+pub async fn same_name_counts(
+    conn: &mut Conn,
+    name_norms: &[String],
+) -> Result<Vec<(String, i64)>> {
     if name_norms.is_empty() {
         return Ok(Vec::new());
     }
@@ -221,7 +224,11 @@ pub struct PublicAlias {
 }
 
 /// Aliases of an entity other than its display name.
-pub async fn aliases(conn: &mut Conn, entity_id: EntityId, canonical_name: &str) -> Result<Vec<PublicAlias>> {
+pub async fn aliases(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    canonical_name: &str,
+) -> Result<Vec<PublicAlias>> {
     sqlx::query_as(
         "SELECT alias, script, kind FROM entity_alias
           WHERE entity_id = $1 AND alias <> $2
@@ -250,7 +257,11 @@ pub struct SameName {
 }
 
 /// Other in-scope, active bands with the same matching-form name.
-pub async fn same_name(conn: &mut Conn, entity_id: EntityId, name_norm: &str) -> Result<Vec<SameName>> {
+pub async fn same_name(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    name_norm: &str,
+) -> Result<Vec<SameName>> {
     sqlx::query_as(
         "SELECT id, canonical_name, disambiguation, country::text AS country FROM entity
           WHERE kind = 'band' AND in_scope AND status = 'active' AND name_norm = $2 AND id <> $1
@@ -359,16 +370,22 @@ pub async fn cited_documents(conn: &mut Conn, assessment_id: Uuid) -> Result<i64
 }
 
 /// How many of `claim_ids` belong to the (published) assessment.
-pub async fn count_claims_in_assessment(conn: &mut Conn, assessment_id: Uuid, claim_ids: &[Uuid]) -> Result<i64> {
+pub async fn count_claims_in_assessment(
+    conn: &mut Conn,
+    assessment_id: Uuid,
+    claim_ids: &[Uuid],
+) -> Result<i64> {
     if claim_ids.is_empty() {
         return Ok(0);
     }
-    sqlx::query_scalar("SELECT count(DISTINCT id) FROM public_claim WHERE assessment_id = $1 AND id = ANY($2)")
-        .bind(assessment_id)
-        .bind(claim_ids)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT count(DISTINCT id) FROM public_claim WHERE assessment_id = $1 AND id = ANY($2)",
+    )
+    .bind(assessment_id)
+    .bind(claim_ids)
+    .fetch_one(conn)
+    .await
+    .db()
 }
 
 // ---------------------------------------------------------------------------
@@ -607,7 +624,11 @@ pub struct SharedMembersRow {
 }
 
 /// Shared-member links of the bands in `ids`.
-pub async fn shared_member_edges(conn: &mut Conn, ids: &[Uuid], limit: i64) -> Result<Vec<SharedMembersRow>> {
+pub async fn shared_member_edges(
+    conn: &mut Conn,
+    ids: &[Uuid],
+    limit: i64,
+) -> Result<Vec<SharedMembersRow>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -713,7 +734,11 @@ pub struct Excerpt {
 
 /// Excerpts of every public claim that cites `doc_id`, with at most
 /// `context_chars` characters either side.
-pub async fn source_excerpts(conn: &mut Conn, doc_id: Uuid, context_chars: i32) -> Result<Vec<Excerpt>> {
+pub async fn source_excerpts(
+    conn: &mut Conn,
+    doc_id: Uuid,
+    context_chars: i32,
+) -> Result<Vec<Excerpt>> {
     sqlx::query_as(
         "SELECT x.claim_id, x.before, x.quote, x.after, x.heading_path
            FROM (SELECT DISTINCT pc.id FROM public_claim pc WHERE pc.doc_id = $1) c
@@ -763,10 +788,12 @@ pub struct SiteStats {
 
 /// The single `site_stats` row.
 pub async fn site_stats(conn: &mut Conn) -> Result<Option<SiteStats>> {
-    sqlx::query_as("SELECT bands_in_scope, bands_assessed, per_tier, updated_at FROM site_stats LIMIT 1")
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_as(
+        "SELECT bands_in_scope, bands_assessed, per_tier, updated_at FROM site_stats LIMIT 1",
+    )
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// `provisional` or `reviewed` (W-14).
@@ -894,16 +921,17 @@ pub async fn enqueue_public_analysis(
     let dedup_key = run
         .dedup_key()
         .unwrap_or_else(|| format!("{}:{}", <AnalysisRun as JobPayload>::KIND, entity_id));
-    let id: Option<Uuid> = sqlx::query_scalar("SELECT enqueue_public_job($1, $2, $3, $4::smallint, $5, $6)")
-        .bind(Uuid::now_v7())
-        .bind(<AnalysisRun as JobPayload>::KIND)
-        .bind(payload)
-        .bind(priority)
-        .bind(dedup_key)
-        .bind(trace_parent)
-        .fetch_one(conn)
-        .await
-        .db()?;
+    let id: Option<Uuid> =
+        sqlx::query_scalar("SELECT enqueue_public_job($1, $2, $3, $4::smallint, $5, $6)")
+            .bind(Uuid::now_v7())
+            .bind(<AnalysisRun as JobPayload>::KIND)
+            .bind(payload)
+            .bind(priority)
+            .bind(dedup_key)
+            .bind(trace_parent)
+            .fetch_one(conn)
+            .await
+            .db()?;
     Ok(id.map(JobId))
 }
 
@@ -971,7 +999,7 @@ pub async fn submission_counts(
 /// A dispute as the public submits it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDispute {
-    /// Primary key (UUIDv7).
+    /// Primary key (`UUIDv7`).
     pub id: Uuid,
     /// Bearer reference shown once to the submitter.
     pub public_ref: String,
@@ -1055,7 +1083,7 @@ pub async fn dispute_status(conn: &mut Conn, public_ref: &str) -> Result<Option<
 /// A tip as the public submits it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTip {
-    /// Primary key (UUIDv7).
+    /// Primary key (`UUIDv7`).
     pub id: Uuid,
     /// Entity the tip is about, when known.
     pub entity_id: Option<Uuid>,

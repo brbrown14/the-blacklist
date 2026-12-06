@@ -24,7 +24,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bb_core::config::Config;
-use bb_core::jobs::{kind, priority, JobOutcome, MaintPayload, ModelEvaluate, ModelTrain, TeacherLabel};
+use bb_core::jobs::{
+    kind, priority, JobOutcome, MaintPayload, ModelEvaluate, ModelTrain, TeacherLabel,
+};
 use bb_core::Result;
 use bb_db::queue::{run_to_outcome, HandlerRegistry, JobCtx, JobHandler, Periodic};
 use bb_db::Env;
@@ -39,7 +41,12 @@ impl JobHandler for TeacherSampleHandler {
     type Payload = MaintPayload;
 
     async fn handle(&self, ctx: &JobCtx, payload: Self::Payload) -> JobOutcome {
-        run_to_outcome(async { crate::teacher::sample::run(&self.0, ctx, &payload).await.map(|_| ()) }).await
+        run_to_outcome(async {
+            crate::teacher::sample::run(&self.0, ctx, &payload)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 }
 
@@ -50,7 +57,12 @@ impl JobHandler for TeacherLabelHandler {
     type Payload = TeacherLabel;
 
     async fn handle(&self, ctx: &JobCtx, payload: Self::Payload) -> JobOutcome {
-        run_to_outcome(async { crate::teacher::label::run(&self.0, ctx, &payload).await.map(|_| ()) }).await
+        run_to_outcome(async {
+            crate::teacher::label::run(&self.0, ctx, &payload)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 }
 
@@ -72,7 +84,12 @@ impl JobHandler for ModelEvaluateHandler {
     type Payload = ModelEvaluate;
 
     async fn handle(&self, ctx: &JobCtx, payload: Self::Payload) -> JobOutcome {
-        run_to_outcome(async { gate::evaluate(&self.0, ctx, &payload.model_version).await.map(|_| ()) }).await
+        run_to_outcome(async {
+            gate::evaluate(&self.0, ctx, &payload.model_version)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 }
 
@@ -94,7 +111,12 @@ impl JobHandler for ReextractPlanHandler {
     type Payload = MaintPayload;
 
     async fn handle(&self, ctx: &JobCtx, payload: Self::Payload) -> JobOutcome {
-        run_to_outcome(async { plan::reextract_plan(&self.0, ctx, &payload).await.map(|_| ()) }).await
+        run_to_outcome(async {
+            plan::reextract_plan(&self.0, ctx, &payload)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 }
 
@@ -105,7 +127,12 @@ impl JobHandler for DriftReportHandler {
     type Payload = MaintPayload;
 
     async fn handle(&self, ctx: &JobCtx, payload: Self::Payload) -> JobOutcome {
-        run_to_outcome(async { drift::drift_report(&self.0, ctx, &payload).await.map(|_| ()) }).await
+        run_to_outcome(async {
+            drift::drift_report(&self.0, ctx, &payload)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 }
 
@@ -116,15 +143,26 @@ impl JobHandler for SpotCheckPlanHandler {
     type Payload = MaintPayload;
 
     async fn handle(&self, ctx: &JobCtx, payload: Self::Payload) -> JobOutcome {
-        run_to_outcome(async { plan::spot_check_plan(&self.0, ctx, &payload).await.map(|_| ()) }).await
+        run_to_outcome(async {
+            plan::spot_check_plan(&self.0, ctx, &payload)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 }
 
 /// Registers the learning-loop job handlers.
 pub fn register(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
     // Fail at start-up, not at night, when the configured prompts are not in this build.
-    crate::teacher::prompt_template(crate::teacher::Pass::Extract, env.cfg.teacher.extract.prompt_version)?;
-    crate::teacher::prompt_template(crate::teacher::Pass::Verify, env.cfg.teacher.verify.prompt_version)?;
+    crate::teacher::prompt_template(
+        crate::teacher::Pass::Extract,
+        env.cfg.teacher.extract.prompt_version,
+    )?;
+    crate::teacher::prompt_template(
+        crate::teacher::Pass::Verify,
+        env.cfg.teacher.verify.prompt_version,
+    )?;
     crate::teacher::schema(crate::teacher::Pass::Extract)?;
     crate::teacher::schema(crate::teacher::Pass::Verify)?;
 
@@ -133,9 +171,15 @@ pub fn register(reg: &mut HandlerRegistry, env: &Env) -> Result<()> {
     reg.register(kind::MODEL_TRAIN, ModelTrainHandler(env.clone()));
     reg.register(kind::MODEL_EVALUATE, ModelEvaluateHandler(env.clone()));
     reg.register(kind::MAINT_RETRAIN_PLAN, RetrainPlanHandler(env.clone()));
-    reg.register(kind::MAINT_REEXTRACT_PLAN, ReextractPlanHandler(env.clone()));
+    reg.register(
+        kind::MAINT_REEXTRACT_PLAN,
+        ReextractPlanHandler(env.clone()),
+    );
     reg.register(kind::MAINT_DRIFT_REPORT, DriftReportHandler(env.clone()));
-    reg.register(kind::MAINT_SPOT_CHECK_PLAN, SpotCheckPlanHandler(env.clone()));
+    reg.register(
+        kind::MAINT_SPOT_CHECK_PLAN,
+        SpotCheckPlanHandler(env.clone()),
+    );
     Ok(())
 }
 
@@ -150,7 +194,8 @@ pub fn periodic(cfg: &Config) -> Vec<Periodic> {
     vec![
         Periodic::maint(kind::TEACHER_SAMPLE, Duration::from_secs(HOUR)),
         Periodic::maint(kind::MAINT_RETRAIN_PLAN, Duration::from_secs(6 * HOUR)),
-        Periodic::maint(kind::MAINT_REEXTRACT_PLAN, Duration::from_secs(6 * HOUR)).with_priority(priority::VERSION_CHANGE),
+        Periodic::maint(kind::MAINT_REEXTRACT_PLAN, Duration::from_secs(6 * HOUR))
+            .with_priority(priority::VERSION_CHANGE),
         Periodic::maint(kind::MAINT_DRIFT_REPORT, Duration::from_secs(24 * HOUR)),
         Periodic::maint(kind::MAINT_SPOT_CHECK_PLAN, Duration::from_secs(24 * HOUR)),
     ]

@@ -46,8 +46,12 @@ class SpanCounts:
     n_ref: int = 0
 
     def __add__(self, other: SpanCounts) -> SpanCounts:
-        return SpanCounts(self.matched_pred + other.matched_pred, self.n_pred + other.n_pred,
-                          self.matched_ref + other.matched_ref, self.n_ref + other.n_ref)
+        return SpanCounts(
+            self.matched_pred + other.matched_pred,
+            self.n_pred + other.n_pred,
+            self.matched_ref + other.matched_ref,
+            self.n_ref + other.n_ref,
+        )
 
     @property
     def precision(self) -> float:
@@ -66,8 +70,14 @@ class SpanCounts:
         return 2 * p * r / (p + r) if p + r else 0.0
 
 
-def chunk_counts(pred: Sequence[Span], ref: Sequence[Span], *, exact: bool,
-                 ignore: Sequence[Span] = (), min_share: float = 0.5) -> SpanCounts:
+def chunk_counts(
+    pred: Sequence[Span],
+    ref: Sequence[Span],
+    *,
+    exact: bool,
+    ignore: Sequence[Span] = (),
+    min_share: float = 0.5,
+) -> SpanCounts:
     """Counts for one chunk and one tag.
 
     `ignore` holds spans whose status is unknown (a reviewed span that is not
@@ -97,9 +107,14 @@ def chunk_counts(pred: Sequence[Span], ref: Sequence[Span], *, exact: bool,
     return SpanCounts(matched_pred, n_pred, matched_ref, len(ref_set))
 
 
-def per_chunk_counts(pred: SpanMap, ref: SpanMap, *, exact: bool,
-                     ignore: SpanMap | None = None, min_share: float = 0.5,
-                     ) -> dict[str, SpanCounts]:
+def per_chunk_counts(
+    pred: SpanMap,
+    ref: SpanMap,
+    *,
+    exact: bool,
+    ignore: SpanMap | None = None,
+    min_share: float = 0.5,
+) -> dict[str, SpanCounts]:
     """Counts per chunk, over the chunks that have at least one reference span.
 
     Predictions in chunks without a reference span are not counted: nothing
@@ -109,8 +124,13 @@ def per_chunk_counts(pred: SpanMap, ref: SpanMap, *, exact: bool,
     for chunk in sorted(ref):
         if not ref[chunk]:
             continue
-        out[chunk] = chunk_counts(pred.get(chunk, ()), ref[chunk], exact=exact,
-                                  ignore=(ignore or {}).get(chunk, ()), min_share=min_share)
+        out[chunk] = chunk_counts(
+            pred.get(chunk, ()),
+            ref[chunk],
+            exact=exact,
+            ignore=(ignore or {}).get(chunk, ()),
+            min_share=min_share,
+        )
     return out
 
 
@@ -163,6 +183,15 @@ def exact_f1_seqeval(pred: SpanMap, ref: SpanMap, tag: str = "EVIDENCE") -> floa
 
 
 __all__ = [
-    "Span", "SpanCounts", "SpanMap", "chunk_counts", "covers", "exact_f1_seqeval",
-    "f1_from_counts", "overlap_bytes", "per_chunk_counts", "prf", "total",
+    "Span",
+    "SpanCounts",
+    "SpanMap",
+    "chunk_counts",
+    "covers",
+    "exact_f1_seqeval",
+    "f1_from_counts",
+    "overlap_bytes",
+    "per_chunk_counts",
+    "prf",
+    "total",
 ]

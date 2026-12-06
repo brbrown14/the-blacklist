@@ -37,7 +37,11 @@ pub fn first_text(doc: &Html, css: &str) -> Result<Option<String>, ParseError> {
 /// An attribute of the first element matching `css`.
 pub fn first_attr(doc: &Html, css: &str, attr: &str) -> Result<Option<String>, ParseError> {
     let s = sel(css)?;
-    Ok(doc.select(&s).find_map(|e| e.value().attr(attr)).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()))
+    Ok(doc
+        .select(&s)
+        .find_map(|e| e.value().attr(attr))
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty()))
 }
 
 /// `content` of a `<meta>` by `property` or `name`.
@@ -109,30 +113,55 @@ pub fn parse_time(raw: &str) -> Option<OffsetDateTime> {
 }
 
 /// Title, publication time, language and canonical link of a page, from
-/// JSON-LD, OpenGraph and plain HTML, in that order.
+/// JSON-LD, `OpenGraph` and plain HTML, in that order.
 pub fn doc_meta(doc: &Html, own_url: &str) -> Result<DocMeta, ParseError> {
     let ld = json_ld(doc)?;
-    let article = ld.iter().find(|o| ld_is(o, "NewsArticle") || ld_is(o, "Article") || ld_is(o, "BlogPosting") || ld_is(o, "Report"));
-    let mut title = article.and_then(|a| a.get("headline")).and_then(Value::as_str).map(str::to_owned);
+    let article = ld.iter().find(|o| {
+        ld_is(o, "NewsArticle")
+            || ld_is(o, "Article")
+            || ld_is(o, "BlogPosting")
+            || ld_is(o, "Report")
+    });
+    let mut title = article
+        .and_then(|a| a.get("headline"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     if title.is_none() {
         title = meta(doc, "og:title")?;
     }
     if title.is_none() {
         title = first_text(doc, "title")?;
     }
-    let mut published = article.and_then(|a| a.get("datePublished")).and_then(Value::as_str).and_then(parse_time);
+    let mut published = article
+        .and_then(|a| a.get("datePublished"))
+        .and_then(Value::as_str)
+        .and_then(parse_time);
     if published.is_none() {
-        published = meta(doc, "article:published_time")?.as_deref().and_then(parse_time);
+        published = meta(doc, "article:published_time")?
+            .as_deref()
+            .and_then(parse_time);
     }
     if published.is_none() {
-        published = first_attr(doc, "time[datetime]", "datetime")?.as_deref().and_then(parse_time);
+        published = first_attr(doc, "time[datetime]", "datetime")?
+            .as_deref()
+            .and_then(parse_time);
     }
     let lang = first_attr(doc, "html", "lang")?
-        .map(|l| l.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase())
+        .map(|l| {
+            l.split(['-', '_'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        })
         .filter(|l| (2..=3).contains(&l.len()));
     let canonical_url = first_attr(doc, "link[rel=\"canonical\"]", "href")?
         .filter(|c| c.starts_with("http") && c != own_url);
-    Ok(DocMeta { title: title.map(|t| squash_whitespace(&t).trim().to_owned()), published_at: published, lang, canonical_url })
+    Ok(DocMeta {
+        title: title.map(|t| squash_whitespace(&t).trim().to_owned()),
+        published_at: published,
+        lang,
+        canonical_url,
+    })
 }
 
 /// Absolute form of `href` relative to `base`; `None` for non-HTTP links.
@@ -160,15 +189,24 @@ mod tests {
         assert_eq!(m.title.as_deref(), Some("LD headline"));
         assert_eq!(m.lang.as_deref(), Some("de"));
         assert_eq!(m.canonical_url.as_deref(), Some("https://example.org/a"));
-        assert_eq!(m.published_at.map(|t| t.unix_timestamp()), Some(1_709_629_200));
-        assert_eq!(first_text(&doc, "p").unwrap().as_deref(), Some("Hello world"));
+        assert_eq!(
+            m.published_at.map(time::OffsetDateTime::unix_timestamp),
+            Some(1_709_629_200)
+        );
+        assert_eq!(
+            first_text(&doc, "p").unwrap().as_deref(),
+            Some("Hello world")
+        );
     }
 
     #[test]
     fn dates() {
         assert!(parse_time("2024-03-05").is_some());
         assert!(parse_time("yesterday").is_none());
-        assert_eq!(absolute("https://a.example/x/y", "../z").as_deref(), Some("https://a.example/z"));
+        assert_eq!(
+            absolute("https://a.example/x/y", "../z").as_deref(),
+            Some("https://a.example/z")
+        );
         assert!(absolute("https://a.example/", "mailto:x@y").is_none());
     }
 }

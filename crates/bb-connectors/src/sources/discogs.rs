@@ -18,15 +18,18 @@ use bb_core::{Error, Result};
 use serde_json::Value;
 
 use crate::connector::{
-    AliasKind, AliasRecord, ApiEndpoint, Backfill, Connector, DiscoverCtx, Discovery, EdgeEnd, EdgeRecord, EntityRecord, ExtRef, FetchRef,
-    FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc, Seed,
+    AliasKind, AliasRecord, ApiEndpoint, Backfill, Connector, DiscoverCtx, Discovery, EdgeEnd,
+    EdgeRecord, EntityRecord, ExtRef, FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords,
+    RawDoc, Seed,
 };
 use crate::dump::{self, Checkpoint, DumpFormat, DumpRecord, DumpSpec};
 use crate::sources::{arr_at, drift, str_at, url};
 use crate::xml::XmlNode;
 
-const SURFACE: &[ApiEndpoint] =
-    &[ApiEndpoint::api("api.discogs.com", "/"), ApiEndpoint::dump("discogs-data-dumps.s3.us-west-2.amazonaws.com", "/data/")];
+const SURFACE: &[ApiEndpoint] = &[
+    ApiEndpoint::api("api.discogs.com", "/"),
+    ApiEndpoint::dump("discogs-data-dumps.s3.us-west-2.amazonaws.com", "/data/"),
+];
 const DEFAULT_DUMP_BASE: &str = "https://discogs-data-dumps.s3.us-west-2.amazonaws.com/data/";
 const API: &str = "https://api.discogs.com";
 
@@ -94,7 +97,12 @@ fn id_name_children(node: &XmlNode, list: &str) -> Vec<(String, String)> {
     };
     parent
         .children_named("name")
-        .filter_map(|n| Some((n.attr("id").filter(|i| is_numeric(i))?.to_owned(), n.text.trim().to_owned())))
+        .filter_map(|n| {
+            Some((
+                n.attr("id").filter(|i| is_numeric(i))?.to_owned(),
+                n.text.trim().to_owned(),
+            ))
+        })
         .filter(|(_, name)| !name.is_empty())
         .collect()
 }
@@ -108,7 +116,14 @@ pub fn artist_from_xml(node: &XmlNode) -> Option<Profile> {
         id,
         name,
         realname: node.text_of("realname").map(str::to_owned),
-        variations: node.child("namevariations").map(|v| v.children_named("name").map(|n| n.text.trim().to_owned()).collect()).unwrap_or_default(),
+        variations: node
+            .child("namevariations")
+            .map(|v| {
+                v.children_named("name")
+                    .map(|n| n.text.trim().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default(),
         aliases: id_name_children(node, "aliases"),
         members: id_name_children(node, "members"),
         groups: id_name_children(node, "groups"),
@@ -122,18 +137,43 @@ pub fn artist_from_xml(node: &XmlNode) -> Option<Profile> {
 pub fn label_from_xml(node: &XmlNode) -> Option<Profile> {
     let id = node.text_of("id").filter(|i| is_numeric(i))?.to_owned();
     let name = node.text_of("name")?.to_owned();
-    let parent = node.child("parentLabel").and_then(|p| Some((p.attr("id").filter(|i| is_numeric(i))?.to_owned(), p.text.trim().to_owned())));
+    let parent = node.child("parentLabel").and_then(|p| {
+        Some((
+            p.attr("id").filter(|i| is_numeric(i))?.to_owned(),
+            p.text.trim().to_owned(),
+        ))
+    });
     let sublabels = node
         .child("sublabels")
-        .map(|s| s.children_named("label").filter_map(|l| Some((l.attr("id").filter(|i| is_numeric(i))?.to_owned(), l.text.trim().to_owned()))).collect())
+        .map(|s| {
+            s.children_named("label")
+                .filter_map(|l| {
+                    Some((
+                        l.attr("id").filter(|i| is_numeric(i))?.to_owned(),
+                        l.text.trim().to_owned(),
+                    ))
+                })
+                .collect()
+        })
         .unwrap_or_default();
-    Some(Profile { id, name, parent, sublabels, ..Profile::default() })
+    Some(Profile {
+        id,
+        name,
+        parent,
+        sublabels,
+        ..Profile::default()
+    })
 }
 
 fn id_name_json(v: &Value, key: &str) -> Vec<(String, String)> {
     arr_at(v, key)
         .iter()
-        .filter_map(|x| Some((x.get("id").and_then(Value::as_u64)?.to_string(), str_at(x, &["name"])?.to_owned())))
+        .filter_map(|x| {
+            Some((
+                x.get("id").and_then(Value::as_u64)?.to_string(),
+                str_at(x, &["name"])?.to_owned(),
+            ))
+        })
         .collect()
 }
 
@@ -146,11 +186,20 @@ pub fn profile_from_json(v: &Value) -> Option<Profile> {
         id,
         name,
         realname: str_at(v, &["realname"]).map(str::to_owned),
-        variations: arr_at(v, "namevariations").iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        variations: arr_at(v, "namevariations")
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
         aliases: id_name_json(v, "aliases"),
         members: id_name_json(v, "members"),
         groups: id_name_json(v, "groups"),
-        parent: v.get("parent_label").and_then(|p| Some((p.get("id").and_then(Value::as_u64)?.to_string(), str_at(p, &["name"])?.to_owned()))),
+        parent: v.get("parent_label").and_then(|p| {
+            Some((
+                p.get("id").and_then(Value::as_u64)?.to_string(),
+                str_at(p, &["name"])?.to_owned(),
+            ))
+        }),
         sublabels: id_name_json(v, "sublabels"),
     })
 }
@@ -160,7 +209,11 @@ pub fn profile_from_json(v: &Value) -> Option<Profile> {
 pub fn artist_records(p: &Profile) -> ParsedRecords {
     let (name, suffix) = split_suffix(&p.name);
     // An artist with members is a group; one that is in groups is a person.
-    let kind = if p.members.is_empty() && (!p.groups.is_empty() || p.realname.is_some()) { EntityKind::Person } else { EntityKind::Band };
+    let kind = if p.members.is_empty() && (!p.groups.is_empty() || p.realname.is_some()) {
+        EntityKind::Person
+    } else {
+        EntityKind::Band
+    };
     let ext = artist_ext(&p.id);
     let mut rec = EntityRecord::new(ext.clone(), kind, name);
     rec.url = Some(format!("https://www.discogs.com/artist/{}", p.id));
@@ -176,7 +229,8 @@ pub fn artist_records(p: &Profile) -> ParsedRecords {
     // helps entity resolution tell namesakes apart.
     if kind == EntityKind::Person && !p.groups.is_empty() {
         if let Some(real) = p.realname.as_deref().filter(|r| *r != name) {
-            rec.aliases.push(AliasRecord::of_kind(real, AliasKind::LegalName));
+            rec.aliases
+                .push(AliasRecord::of_kind(real, AliasKind::LegalName));
         }
     }
     let mut out = ParsedRecords::default();
@@ -184,12 +238,20 @@ pub fn artist_records(p: &Profile) -> ParsedRecords {
     let this = EdgeEnd::named(ext, kind, name);
     for (id, member) in &p.members {
         let (member, _) = split_suffix(member);
-        out.edges.push(EdgeRecord::new(EdgeEnd::named(artist_ext(id), EntityKind::Person, member), this.clone(), EdgeKind::MemberOf));
+        out.edges.push(EdgeRecord::new(
+            EdgeEnd::named(artist_ext(id), EntityKind::Person, member),
+            this.clone(),
+            EdgeKind::MemberOf,
+        ));
     }
     if kind == EntityKind::Person {
         for (id, group) in &p.groups {
             let (group, _) = split_suffix(group);
-            out.edges.push(EdgeRecord::new(this.clone(), EdgeEnd::named(artist_ext(id), EntityKind::Band, group), EdgeKind::MemberOf));
+            out.edges.push(EdgeRecord::new(
+                this.clone(),
+                EdgeEnd::named(artist_ext(id), EntityKind::Band, group),
+                EdgeKind::MemberOf,
+            ));
         }
     }
     out.entities.push(rec);
@@ -209,11 +271,19 @@ pub fn label_records(p: &Profile) -> ParsedRecords {
     let this = EdgeEnd::named(ext, EntityKind::Label, name);
     if let Some((id, parent)) = &p.parent {
         let (parent, _) = split_suffix(parent);
-        out.edges.push(EdgeRecord::new(this.clone(), EdgeEnd::named(label_ext(id), EntityKind::Label, parent), EdgeKind::SublabelOf));
+        out.edges.push(EdgeRecord::new(
+            this.clone(),
+            EdgeEnd::named(label_ext(id), EntityKind::Label, parent),
+            EdgeKind::SublabelOf,
+        ));
     }
     for (id, sub) in &p.sublabels {
         let (sub, _) = split_suffix(sub);
-        out.edges.push(EdgeRecord::new(EdgeEnd::named(label_ext(id), EntityKind::Label, sub), this.clone(), EdgeKind::SublabelOf));
+        out.edges.push(EdgeRecord::new(
+            EdgeEnd::named(label_ext(id), EntityKind::Label, sub),
+            this.clone(),
+            EdgeKind::SublabelOf,
+        ));
     }
     out.entities.push(rec);
     out
@@ -223,12 +293,21 @@ impl Discogs {
     /// Builds the connector from its options.
     #[must_use]
     pub fn new(cfg: &ConnectorConfig) -> Self {
-        let mut base = cfg.str_opt("dump_base").unwrap_or(DEFAULT_DUMP_BASE).to_owned();
+        let mut base = cfg
+            .str_opt("dump_base")
+            .unwrap_or(DEFAULT_DUMP_BASE)
+            .to_owned();
         if !base.ends_with('/') {
             base.push('/');
         }
-        let dump_date = cfg.str_opt("dump_date").filter(|d| d.len() == 8 && d.chars().all(|c| c.is_ascii_digit())).map(str::to_owned);
-        Self { dump_base: base, dump_date }
+        let dump_date = cfg
+            .str_opt("dump_date")
+            .filter(|d| d.len() == 8 && d.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_owned);
+        Self {
+            dump_base: base,
+            dump_date,
+        }
     }
 }
 
@@ -243,7 +322,10 @@ impl Connector for Discogs {
     }
 
     fn applies_to(&self, kind: EntityKind) -> bool {
-        matches!(kind, EntityKind::Band | EntityKind::Person | EntityKind::Label)
+        matches!(
+            kind,
+            EntityKind::Band | EntityKind::Person | EntityKind::Label
+        )
     }
 
     fn backfill(&self) -> Backfill {
@@ -266,38 +348,58 @@ impl Connector for Discogs {
         let Seed::Dump { file, checkpoint } = seed else {
             return Err(Error::invalid("discogs discovers from dump seeds only"));
         };
-        let date = self.dump_date.as_deref().ok_or_else(|| Error::invalid("connectors.discogs.options.dump_date (YYYYMMDD) is not set"))?;
+        let date = self.dump_date.as_deref().ok_or_else(|| {
+            Error::invalid("connectors.discogs.options.dump_date (YYYYMMDD) is not set")
+        })?;
         let (record, prefix, next) = match file.as_str() {
             "artists" => ("artist", 'a', Some("labels")),
             "labels" => ("label", 'l', None),
-            other => return Err(Error::invalid(format!("discogs has no dump pass {other:?}"))),
+            other => {
+                return Err(Error::invalid(format!(
+                    "discogs has no dump pass {other:?}"
+                )))
+            }
         };
         let spec = DumpSpec {
             connector: "discogs",
             file: file.clone(),
-            url: url(&format!("{}{}/discogs_{date}_{file}.xml.gz", self.dump_base, &date[..4]))?,
-            format: DumpFormat::GzXml { record: record.to_owned() },
+            url: url(&format!(
+                "{}{}/discogs_{date}_{file}.xml.gz",
+                self.dump_base,
+                &date[..4]
+            ))?,
+            format: DumpFormat::GzXml {
+                record: record.to_owned(),
+            },
             sha256: None,
         };
         let known = ctx.external_ids("discogs", None, false).await?;
         let is_artist = record == "artist";
-        let outcome = dump::import(ctx, spec, Checkpoint::from_seed(checkpoint.as_ref()), move |rec| {
-            let DumpRecord::Xml(node) = rec else {
-                return None;
-            };
-            let id = node.text_of("id")?;
-            if !known.contains(&format!("{prefix}{id}")) {
-                return None;
-            }
-            if is_artist {
-                artist_from_xml(&node).map(|p| artist_records(&p))
-            } else {
-                label_from_xml(&node).map(|p| label_records(&p))
-            }
-        })
+        let outcome = dump::import(
+            ctx,
+            spec,
+            Checkpoint::from_seed(checkpoint.as_ref()),
+            move |rec| {
+                let DumpRecord::Xml(node) = rec else {
+                    return None;
+                };
+                let id = node.text_of("id")?;
+                if !known.contains(&format!("{prefix}{id}")) {
+                    return None;
+                }
+                if is_artist {
+                    artist_from_xml(&node).map(|p| artist_records(&p))
+                } else {
+                    label_from_xml(&node).map(|p| label_records(&p))
+                }
+            },
+        )
         .await?;
         Ok(Discovery {
-            next: next.map(|f| Seed::Dump { file: f.to_owned(), checkpoint: None }),
+            next: next.map(|f| Seed::Dump {
+                file: f.to_owned(),
+                checkpoint: None,
+            }),
             records_written: outcome.report.entities + outcome.report.edges,
             ..Discovery::default()
         })
@@ -326,8 +428,13 @@ impl Connector for Discogs {
 
     fn parse(&self, doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
         let value = doc.json()?;
-        let profile = profile_from_json(&value).ok_or_else(|| drift("discogs document without id or name"))?;
-        Ok(if doc.tag_is("label") { label_records(&profile) } else { artist_records(&profile) })
+        let profile = profile_from_json(&value)
+            .ok_or_else(|| drift("discogs document without id or name"))?;
+        Ok(if doc.tag_is("label") {
+            label_records(&profile)
+        } else {
+            artist_records(&profile)
+        })
     }
 }
 
@@ -366,9 +473,17 @@ mod tests {
 
     #[test]
     fn person_real_name_only_for_band_members() {
-        let solo = Profile { id: "1".into(), name: "Stage Name".into(), realname: Some("Real Name".into()), ..Profile::default() };
+        let solo = Profile {
+            id: "1".into(),
+            name: "Stage Name".into(),
+            realname: Some("Real Name".into()),
+            ..Profile::default()
+        };
         assert!(artist_records(&solo).entities[0].aliases.is_empty());
-        let member = Profile { groups: vec![("9".into(), "Band".into())], ..solo };
+        let member = Profile {
+            groups: vec![("9".into(), "Band".into())],
+            ..solo
+        };
         let recs = artist_records(&member);
         assert_eq!(recs.entities[0].aliases[0].kind, AliasKind::LegalName);
         assert_eq!(recs.edges[0].kind, EdgeKind::MemberOf);
@@ -378,16 +493,34 @@ mod tests {
     #[test]
     fn label_api_document() {
         let body = br#"{"id": 5, "name": "Example Records", "parent_label": {"id": 6, "name": "Parent"}, "sublabels": [{"id": 8, "name": "Sub (2)"}]}"#;
-        let doc = test_doc("https://api.discogs.com/labels/5", "application/json", body, Some("label"));
+        let doc = test_doc(
+            "https://api.discogs.com/labels/5",
+            "application/json",
+            body,
+            Some("label"),
+        );
         let c = Discogs::new(&ConnectorConfig::default());
         let recs = c.parse(&doc).unwrap();
         assert_eq!(recs.entities[0].kind, EntityKind::Label);
         assert_eq!(recs.edges.len(), 2);
         assert_eq!(recs.edges[0].dst.ext, ExtRef::new("discogs", "l6"));
         assert_eq!(recs.edges[1].src.name.as_deref(), Some("Sub"));
-        let r = FetchRef { kind: EntityKind::Label, external_id: Some("l5".into()), url: None, hint: None };
-        assert_eq!(c.plan(&r, &KnownIds::default()).unwrap()[0].url.as_str(), "https://api.discogs.com/labels/5");
-        let release = FetchRef { kind: EntityKind::Release, external_id: Some("r5".into()), url: None, hint: None };
+        let r = FetchRef {
+            kind: EntityKind::Label,
+            external_id: Some("l5".into()),
+            url: None,
+            hint: None,
+        };
+        assert_eq!(
+            c.plan(&r, &KnownIds::default()).unwrap()[0].url.as_str(),
+            "https://api.discogs.com/labels/5"
+        );
+        let release = FetchRef {
+            kind: EntityKind::Release,
+            external_id: Some("r5".into()),
+            url: None,
+            hint: None,
+        };
         assert!(c.plan(&release, &KnownIds::default()).unwrap().is_empty());
     }
 }

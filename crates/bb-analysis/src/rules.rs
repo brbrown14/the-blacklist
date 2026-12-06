@@ -17,8 +17,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::features::{
-    is_accusation, is_after, is_concrete, is_explicit, is_refuting_statement, is_scene, is_tie, qualifies,
-    rule_date, ScoreContext, ScoringClaim,
+    is_accusation, is_after, is_concrete, is_explicit, is_refuting_statement, is_scene, is_tie,
+    qualifies, rule_date, ScoreContext, ScoringClaim,
 };
 use crate::graph::{Association, GraphRules};
 use crate::scorer::{model_tier, ModelOutput};
@@ -363,7 +363,11 @@ impl RuleOutcome {
                 }
             }
             1 => keys.push("t1_disavowal"),
-            _ => keys.push(if self.leads > 0 { "t0_leads_only" } else { "t0_no_evidence" }),
+            _ => keys.push(if self.leads > 0 {
+                "t0_leads_only"
+            } else {
+                "t0_no_evidence"
+            }),
         }
         if self.denial && self.tier != Tier::T0 {
             keys.push("denial_noted");
@@ -374,7 +378,11 @@ impl RuleOutcome {
     /// Claims cited with a role.
     #[must_use]
     pub fn cited_with(&self, role: ClaimRole) -> Vec<ClaimId> {
-        self.cited.iter().filter(|(_, r)| *r == role).map(|(id, _)| *id).collect()
+        self.cited
+            .iter()
+            .filter(|(_, r)| *r == role)
+            .map(|(id, _)| *id)
+            .collect()
     }
 }
 
@@ -402,7 +410,11 @@ fn best_first<'a>(mut claims: Vec<&'a ScoringClaim>, rs: &Ruleset) -> Vec<&'a Sc
         let qa = qualifies(a, &rs.qualifying);
         let qb = qualifies(b, &rs.qualifying);
         qb.cmp(&qa)
-            .then(b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal))
+            .then(
+                b.weight
+                    .partial_cmp(&a.weight)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
             .then(b.approved().cmp(&a.approved()))
             .then_with(|| match (rule_date(a), rule_date(b)) {
                 (Some(x), Some(y)) => x.date.cmp(&y.date),
@@ -416,7 +428,10 @@ fn best_first<'a>(mut claims: Vec<&'a ScoringClaim>, rs: &Ruleset) -> Vec<&'a Sc
 }
 
 fn group_set<'a>(claims: &[&'a ScoringClaim]) -> BTreeSet<&'a str> {
-    claims.iter().map(|c| c.independence_group.as_str()).collect()
+    claims
+        .iter()
+        .map(|c| c.independence_group.as_str())
+        .collect()
 }
 
 fn ids(claims: &[&ScoringClaim]) -> Vec<String> {
@@ -471,7 +486,8 @@ pub fn evaluate(
     trace.push(json!({"id": "HR-10", "fired": non_qualifying > 0, "inputs": {"non_qualifying_claims": non_qualifying}}));
 
     // HR-20 accusations never count for T3/T4.
-    let accusations: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_accusation(c)).collect();
+    let accusations: Vec<&ScoringClaim> =
+        scope.iter().copied().filter(|c| is_accusation(c)).collect();
     trace.push(json!({"id": "HR-20", "fired": !accusations.is_empty(), "inputs": {"accusation_only": accusations.len()}}));
 
     let concrete: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_concrete(c)).collect();
@@ -479,12 +495,27 @@ pub fn evaluate(
     let concrete_q_groups = group_set(&concrete_q);
 
     // HR-30 (a) and (b).
-    let explicit: Vec<&ScoringClaim> = concrete.iter().copied().filter(|c| is_explicit(c)).collect();
+    let explicit: Vec<&ScoringClaim> = concrete
+        .iter()
+        .copied()
+        .filter(|c| is_explicit(c))
+        .collect();
     let worded_q = best_first(
-        explicit.iter().copied().filter(|c| c.claim_type != ClaimType::Imagery && q(c)).collect(),
+        explicit
+            .iter()
+            .copied()
+            .filter(|c| c.claim_type != ClaimType::Imagery && q(c))
+            .collect(),
         rs,
     );
-    let imagery = best_first(explicit.iter().copied().filter(|c| c.claim_type == ClaimType::Imagery).collect(), rs);
+    let imagery = best_first(
+        explicit
+            .iter()
+            .copied()
+            .filter(|c| c.claim_type == ClaimType::Imagery)
+            .collect(),
+        rs,
+    );
     let imagery_docs: BTreeSet<_> = imagery.iter().map(|c| c.doc_id).collect();
     let imagery_ok = imagery_docs.len() >= rs.hr30.min_imagery_docs && imagery.iter().any(|c| q(c));
     let mut a_set: Vec<&ScoringClaim> = Vec::new();
@@ -503,7 +534,11 @@ pub fn evaluate(
     let hr30 = hr30_ab && concrete_q_groups.len() >= rs.hr30.min_qualifying_groups;
     let mut hr30_set = a_set.clone();
     if hr30 {
-        let mut groups: BTreeSet<&str> = hr30_set.iter().filter(|c| q(c)).map(|c| c.independence_group.as_str()).collect();
+        let mut groups: BTreeSet<&str> = hr30_set
+            .iter()
+            .filter(|c| q(c))
+            .map(|c| c.independence_group.as_str())
+            .collect();
         for c in &concrete_q {
             if groups.len() >= rs.hr30.min_qualifying_groups {
                 break;
@@ -540,31 +575,52 @@ pub fn evaluate(
     }
 
     // HR-40.
-    let ties_q = best_first(scope.iter().copied().filter(|c| is_tie(c) && q(c)).collect(), rs);
+    let ties_q = best_first(
+        scope
+            .iter()
+            .copied()
+            .filter(|c| is_tie(c) && q(c))
+            .collect(),
+        rs,
+    );
     let scene = best_first(scope.iter().copied().filter(|c| is_scene(c)).collect(), rs);
     let scene_q: Vec<&ScoringClaim> = scene.iter().copied().filter(|c| q(c)).collect();
     let scene_keys: BTreeSet<String> = scene.iter().map(|c| scene_key(c)).collect();
     let scene_docs: BTreeSet<_> = scene.iter().map(|c| c.doc_id).collect();
     let structural = assoc.n_releases_on_flagged_labels + assoc.n_flagged_festival_appearances;
-    let (hr40, hr40_set): (Option<Hr40Variant>, Vec<&ScoringClaim>) = if let Some(best) = ties_q.first() {
-        let v = if best.claim_type == ClaimType::Conviction { Hr40Variant::Conviction } else { Hr40Variant::MemberOrg };
-        (Some(v), vec![*best])
-    } else if scene.len() >= rs.hr40.scene_min_claims
-        && scene_keys.len() >= rs.hr40.scene_min_distinct
-        && scene_docs.len() >= rs.hr40.scene_min_docs
-        && !scene_q.is_empty()
-    {
-        (Some(Hr40Variant::RepeatedScene), scene.iter().copied().take(rs.cited.max_decisive).collect())
-    } else if hr30_ab && !hr30 {
-        (Some(Hr40Variant::SingleSource), a_set.clone())
-    } else if scene_q.len() >= rs.hr40.structural_scene_min_claims && structural >= rs.hr40.structural_min {
-        (
-            Some(Hr40Variant::SceneStructural),
-            scene_q.iter().copied().take(rs.hr40.structural_scene_min_claims).collect(),
-        )
-    } else {
-        (None, Vec::new())
-    };
+    let (hr40, hr40_set): (Option<Hr40Variant>, Vec<&ScoringClaim>) =
+        if let Some(best) = ties_q.first() {
+            let v = if best.claim_type == ClaimType::Conviction {
+                Hr40Variant::Conviction
+            } else {
+                Hr40Variant::MemberOrg
+            };
+            (Some(v), vec![*best])
+        } else if scene.len() >= rs.hr40.scene_min_claims
+            && scene_keys.len() >= rs.hr40.scene_min_distinct
+            && scene_docs.len() >= rs.hr40.scene_min_docs
+            && !scene_q.is_empty()
+        {
+            (
+                Some(Hr40Variant::RepeatedScene),
+                scene.iter().copied().take(rs.cited.max_decisive).collect(),
+            )
+        } else if hr30_ab && !hr30 {
+            (Some(Hr40Variant::SingleSource), a_set.clone())
+        } else if scene_q.len() >= rs.hr40.structural_scene_min_claims
+            && structural >= rs.hr40.structural_min
+        {
+            (
+                Some(Hr40Variant::SceneStructural),
+                scene_q
+                    .iter()
+                    .copied()
+                    .take(rs.hr40.structural_scene_min_claims)
+                    .collect(),
+            )
+        } else {
+            (None, Vec::new())
+        };
     {
         let mut entry = json!({"id": "HR-40", "fired": hr40.is_some(), "inputs": {
             "tie_claims": ids(&ties_q),
@@ -587,31 +643,42 @@ pub fn evaluate(
     // HR-50.
     let accusations_q = best_first(accusations.iter().copied().filter(|c| q(c)).collect(), rs);
     let accusation_groups = group_set(&accusations_q);
-    let (hr50, hr50_set): (Option<Hr50Variant>, Vec<&ScoringClaim>) = if let Some(best) = concrete_q.first() {
-        (Some(Hr50Variant::DirectConcern), vec![*best])
-    } else if accusations_q.len() >= rs.hr50.accusation_min_claims
-        && accusation_groups.len() >= rs.hr50.accusation_min_groups
-    {
-        let mut seen = BTreeSet::new();
-        let mut set = Vec::new();
-        for c in &accusations_q {
-            if seen.len() < rs.hr50.accusation_min_groups.max(rs.hr50.accusation_min_claims)
-                && seen.insert(c.independence_group.as_str())
-            {
-                set.push(*c);
+    let (hr50, hr50_set): (Option<Hr50Variant>, Vec<&ScoringClaim>) =
+        if let Some(best) = concrete_q.first() {
+            (Some(Hr50Variant::DirectConcern), vec![*best])
+        } else if accusations_q.len() >= rs.hr50.accusation_min_claims
+            && accusation_groups.len() >= rs.hr50.accusation_min_groups
+        {
+            let mut seen = BTreeSet::new();
+            let mut set = Vec::new();
+            for c in &accusations_q {
+                if seen.len()
+                    < rs.hr50
+                        .accusation_min_groups
+                        .max(rs.hr50.accusation_min_claims)
+                    && seen.insert(c.independence_group.as_str())
+                {
+                    set.push(*c);
+                }
             }
-        }
-        (Some(Hr50Variant::RepeatedAccusations), set)
-    } else {
-        (None, Vec::new())
-    };
+            (Some(Hr50Variant::RepeatedAccusations), set)
+        } else {
+            (None, Vec::new())
+        };
     {
         let mut entry = json!({"id": "HR-50", "fired": hr50.is_some(), "inputs": {
             "concrete_qualifying": concrete_q.len(),
             "accusations_qualifying": accusations_q.len(),
             "accusation_groups": accusation_groups.len()}});
         if let (Some(v), Some(map)) = (hr50, entry.as_object_mut()) {
-            map.insert("variant".into(), json!(if v == Hr50Variant::DirectConcern { "a" } else { "b" }));
+            map.insert(
+                "variant".into(),
+                json!(if v == Hr50Variant::DirectConcern {
+                    "a"
+                } else {
+                    "b"
+                }),
+            );
             map.insert("effect".into(), json!({"floor": 2}));
         }
         trace.push(entry);
@@ -622,7 +689,8 @@ pub fn evaluate(
 
     // HR-60.
     let strong = assoc.neighbours_at_least(rs.hr60.neighbour_min_contribution);
-    let hr60 = assoc.assoc_1hop + 1e-9 >= rs.hr60.assoc_1hop_min || strong >= rs.hr60.neighbours_min;
+    let hr60 =
+        assoc.assoc_1hop + 1e-9 >= rs.hr60.assoc_1hop_min || strong >= rs.hr60.neighbours_min;
     {
         let mut entry = json!({"id": "HR-60", "fired": hr60,
             "inputs": {"assoc_1hop": round2(assoc.assoc_1hop), "neighbours_at_threshold": strong}});
@@ -655,7 +723,10 @@ pub fn evaluate(
     }
 
     // HR-75 leads only.
-    let supporting_all = scope.iter().filter(|c| is_concrete(c) || is_accusation(c)).count();
+    let supporting_all = scope
+        .iter()
+        .filter(|c| is_concrete(c) || is_accusation(c))
+        .count();
     let leads = if ceiling == 0 { supporting_all } else { 0 };
     trace.push(json!({"id": "HR-75", "fired": leads > 0, "inputs": {"unused_leads": leads}}));
     if leads > 0 {
@@ -672,7 +743,9 @@ pub fn evaluate(
             map.insert("p_explicit".into(), json!(round2(m.p_explicit)));
             map.insert("p_concern".into(), json!(round2(m.p_concern)));
         }
-        trace.push(json!({"id": "HR-80", "fired": true, "inputs": inputs, "effect": {"tier": tier}}));
+        trace.push(
+            json!({"id": "HR-80", "fired": true, "inputs": inputs, "effect": {"tier": tier}}),
+        );
     }
 
     // Decisive set: the highest eligibility rule that fired.
@@ -703,15 +776,21 @@ pub fn evaluate(
     let combined = tier;
 
     // HR-90 disavowal.
-    let disavowals_q =
-        best_first(scope.iter().copied().filter(|c| c.claim_type == ClaimType::Disavowal && q(c)).collect(), rs);
+    let disavowals_q = best_first(
+        scope
+            .iter()
+            .copied()
+            .filter(|c| c.claim_type == ClaimType::Disavowal && q(c))
+            .collect(),
+        rs,
+    );
     let mut disavowal = Disavowal::None;
     let mut disavowal_claim: Option<&ScoringClaim> = None;
     let mut disavowal_date: Option<PartialDate> = None;
     if eligible && !disavowals_q.is_empty() {
         for c in &disavowals_q {
             if let Some(d) = rule_date(c) {
-                if disavowal_date.map_or(true, |cur| d.date > cur.date) {
+                if disavowal_date.is_none_or(|cur| d.date > cur.date) {
                     disavowal_date = Some(d);
                     disavowal_claim = Some(c);
                 }
@@ -765,12 +844,23 @@ pub fn evaluate(
     }
 
     // HR-95 denial.
-    let denials = best_first(scope.iter().copied().filter(|c| c.claim_type == ClaimType::Denial).collect(), rs);
+    let denials = best_first(
+        scope
+            .iter()
+            .copied()
+            .filter(|c| c.claim_type == ClaimType::Denial)
+            .collect(),
+        rs,
+    );
     let denial = !denials.is_empty();
     {
-        let mut entry = json!({"id": "HR-95", "fired": denial, "inputs": {"denials": denials.len()}});
+        let mut entry =
+            json!({"id": "HR-95", "fired": denial, "inputs": {"denials": denials.len()}});
         if let (true, Some(map)) = (denial, entry.as_object_mut()) {
-            map.insert("effect".into(), json!({"confidence_penalty": rs.confidence.penalty_denial}));
+            map.insert(
+                "effect".into(),
+                json!({"confidence_penalty": rs.confidence.penalty_denial}),
+            );
         }
         trace.push(entry);
     }
@@ -807,14 +897,20 @@ pub fn evaluate(
     }
     reasons.sort();
     reasons.dedup();
-    trace.push(json!({"id": "HR-99", "fired": !reasons.is_empty(), "inputs": {"review_reasons": reasons}}));
+    trace.push(
+        json!({"id": "HR-99", "fired": !reasons.is_empty(), "inputs": {"review_reasons": reasons}}),
+    );
 
     // Cited claims.
     let assoc_only = tier == 2 && hr60 && hr50.is_none() && !eligible;
     let direct_basis = tier != 0 && !assoc_only;
     let mut cited: Vec<(ClaimId, ClaimRole)> = Vec::new();
     let mut supporting: Vec<&ScoringClaim> = Vec::new();
-    let decisive_cited: Vec<&ScoringClaim> = if direct_basis { decisive.clone() } else { Vec::new() };
+    let decisive_cited: Vec<&ScoringClaim> = if direct_basis {
+        decisive.clone()
+    } else {
+        Vec::new()
+    };
     if direct_basis {
         for c in &decisive_cited {
             cited.push((c.id, ClaimRole::Decisive));
@@ -822,9 +918,14 @@ pub fn evaluate(
         let rest: Vec<&ScoringClaim> = scope
             .iter()
             .copied()
-            .filter(|c| (is_concrete(c) || is_accusation(c)) && !decisive_cited.iter().any(|d| d.id == c.id))
+            .filter(|c| {
+                (is_concrete(c) || is_accusation(c)) && !decisive_cited.iter().any(|d| d.id == c.id)
+            })
             .collect();
-        supporting = best_first(rest, rs).into_iter().take(rs.cited.max_supporting).collect();
+        supporting = best_first(rest, rs)
+            .into_iter()
+            .take(rs.cited.max_supporting)
+            .collect();
         for c in &supporting {
             cited.push((c.id, ClaimRole::Supporting));
         }
@@ -835,7 +936,10 @@ pub fn evaluate(
         let others: Vec<&ScoringClaim> = scope
             .iter()
             .copied()
-            .filter(|c| matches!(c.claim_type, ClaimType::Disavowal | ClaimType::Denial) || is_refuting_statement(c))
+            .filter(|c| {
+                matches!(c.claim_type, ClaimType::Disavowal | ClaimType::Denial)
+                    || is_refuting_statement(c)
+            })
             .collect();
         for c in best_first(others, rs) {
             push_unique(&mut context, c);
@@ -848,18 +952,32 @@ pub fn evaluate(
     // Confidence.
     let cr = &rs.confidence;
     let cov = (f64::from(ctx.n_connectors_checked) / cr.cov_connectors_full).min(1.0)
-        * if ctx.has_profile_doc { 1.0 } else { cr.cov_no_profile_factor };
+        * if ctx.has_profile_doc {
+            1.0
+        } else {
+            cr.cov_no_profile_factor
+        };
     let (confidence, confidence_terms) = if tier == 0 {
         let factor = if ctx.short_circuit && ctx.n_docs_checked < cr.t0_short_circuit_min_docs {
             cr.t0_short_circuit_factor
         } else {
             1.0
         };
-        ((cov * factor).clamp(0.0, 1.0), json!({"S_cov": round2(cov), "t0_factor": factor}))
+        (
+            (cov * factor).clamp(0.0, 1.0),
+            json!({"S_cov": round2(cov), "t0_factor": factor}),
+        )
     } else {
-        let cited_claims: Vec<&ScoringClaim> = decisive_cited.iter().chain(supporting.iter()).copied().collect();
-        let q_groups: BTreeSet<&str> =
-            cited_claims.iter().filter(|c| q(c)).map(|c| c.independence_group.as_str()).collect();
+        let cited_claims: Vec<&ScoringClaim> = decisive_cited
+            .iter()
+            .chain(supporting.iter())
+            .copied()
+            .collect();
+        let q_groups: BTreeSet<&str> = cited_claims
+            .iter()
+            .filter(|c| q(c))
+            .map(|c| c.independence_group.as_str())
+            .collect();
         #[allow(clippy::cast_precision_loss)]
         let s_ind = (q_groups.len() as f64 / cr.ind_groups_full).min(1.0);
         let mut best: BTreeMap<&str, f64> = BTreeMap::new();
@@ -871,13 +989,20 @@ pub fn evaluate(
             }
         }
         #[allow(clippy::cast_precision_loss)]
-        let s_rep = if best.is_empty() { 0.0 } else { best.values().sum::<f64>() / best.len() as f64 };
-        let s_margin = model.map_or(cr.margin_rules_only, |m| ((m.p - m.p_hi).abs() / cr.margin_span).min(1.0));
+        let s_rep = if best.is_empty() {
+            0.0
+        } else {
+            best.values().sum::<f64>() / best.len() as f64
+        };
+        let s_margin = model.map_or(cr.margin_rules_only, |m| {
+            ((m.p - m.p_hi).abs() / cr.margin_span).min(1.0)
+        });
         #[allow(clippy::cast_precision_loss)]
         let s_rev = if decisive_cited.is_empty() {
             0.0
         } else {
-            decisive_cited.iter().filter(|c| c.approved()).count() as f64 / decisive_cited.len() as f64
+            decisive_cited.iter().filter(|c| c.approved()).count() as f64
+                / decisive_cited.len() as f64
         };
         let mut penalties = 0.0;
         if denial {
@@ -889,10 +1014,17 @@ pub fn evaluate(
         if ctx.n_same_name > 0 {
             penalties += cr.penalty_same_name;
         }
-        if decisive_cited.iter().any(|c| c.extract_confidence.is_some_and(|e| f64::from(e) < cr.low_extract_threshold)) {
+        if decisive_cited.iter().any(|c| {
+            c.extract_confidence
+                .is_some_and(|e| f64::from(e) < cr.low_extract_threshold)
+        }) {
             penalties += cr.penalty_low_extract;
         }
-        let mut conf = (cr.w_ind * s_ind + cr.w_rep * s_rep + cr.w_margin * s_margin + cr.w_cov * cov + cr.w_rev * s_rev
+        let mut conf = (cr.w_ind * s_ind
+            + cr.w_rep * s_rep
+            + cr.w_margin * s_margin
+            + cr.w_cov * cov
+            + cr.w_rev * s_rev
             - penalties)
             .clamp(0.0, 1.0);
         if assoc_only {
@@ -938,11 +1070,15 @@ pub fn evaluate(
 #[must_use]
 pub fn check_trace(tier: Tier, rule_trace: &Value) -> Vec<String> {
     let fired = |id: &str| {
-        rule_trace.get("rules").and_then(Value::as_array).is_some_and(|rules| {
-            rules.iter().any(|r| {
-                r.get("id").and_then(Value::as_str) == Some(id) && r.get("fired").and_then(Value::as_bool) == Some(true)
+        rule_trace
+            .get("rules")
+            .and_then(Value::as_array)
+            .is_some_and(|rules| {
+                rules.iter().any(|r| {
+                    r.get("id").and_then(Value::as_str) == Some(id)
+                        && r.get("fired").and_then(Value::as_bool) == Some(true)
+                })
             })
-        })
     };
     let mut problems = Vec::new();
     let t = tier_u8(tier);
@@ -958,7 +1094,11 @@ pub fn check_trace(tier: Tier, rule_trace: &Value) -> Vec<String> {
     if t == 1 && !fired("HR-90") {
         problems.push("tier 1 without HR-90".to_owned());
     }
-    if rule_trace.get("fingerprint").and_then(Value::as_str).is_none() {
+    if rule_trace
+        .get("fingerprint")
+        .and_then(Value::as_str)
+        .is_none()
+    {
         problems.push("no fingerprint".to_owned());
     }
     problems
@@ -991,7 +1131,16 @@ mod tests {
     }
 
     fn model(p: f64, p_explicit: f64, p_concern: f64) -> ModelOutput {
-        ModelOutput { version: "gbm@t".into(), p, p_raw: p, p_explicit, p_concern, p_hi: 0.72, theta_explicit: 0.6, p_lo: 0.15 }
+        ModelOutput {
+            version: "gbm@t".into(),
+            p,
+            p_raw: p,
+            p_explicit,
+            p_concern,
+            p_hi: 0.72,
+            theta_explicit: 0.6,
+            p_lo: 0.15,
+        }
     }
 
     fn strong_assoc() -> Association {
@@ -1029,7 +1178,9 @@ mod tests {
         let one = run(&[claim(1, T::Lyrics, "a.example", R::Journalism)]);
         assert_eq!(one.tier, Tier::T3);
         assert_eq!(one.hr40, Some(Hr40Variant::SingleSource));
-        assert!(one.review_reasons.contains(&"single_source_explicit".to_owned()));
+        assert!(one
+            .review_reasons
+            .contains(&"single_source_explicit".to_owned()));
 
         let two = run(&[
             claim(1, T::Lyrics, "a.example", R::Journalism),
@@ -1038,7 +1189,9 @@ mod tests {
         assert_eq!(two.tier, Tier::T4);
         assert_eq!(two.cited_with(ClaimRole::Decisive).len(), 2);
         assert_eq!(two.basis_keys(), vec!["t4_explicit"]);
-        assert!(two.review_reasons.contains(&"tier_requires_review".to_owned()));
+        assert!(two
+            .review_reasons
+            .contains(&"tier_requires_review".to_owned()));
     }
 
     #[test]
@@ -1070,9 +1223,23 @@ mod tests {
 
     #[test]
     fn accusations_never_exceed_t2() {
-        let many: Vec<ScoringClaim> =
-            (0..10).map(|i| claim(i, T::AccusationOnly, &format!("s{i}.example"), R::Journalism)).collect();
-        let o = evaluate(&many, &Association::default(), &ctx(), Some(&model(0.99, 0.99, 0.99)), &rs());
+        let many: Vec<ScoringClaim> = (0..10)
+            .map(|i| {
+                claim(
+                    i,
+                    T::AccusationOnly,
+                    &format!("s{i}.example"),
+                    R::Journalism,
+                )
+            })
+            .collect();
+        let o = evaluate(
+            &many,
+            &Association::default(),
+            &ctx(),
+            Some(&model(0.99, 0.99, 0.99)),
+            &rs(),
+        );
         assert_eq!(o.tier, Tier::T2);
         assert_eq!(o.hr50, Some(Hr50Variant::RepeatedAccusations));
         assert!(o.review_reasons.contains(&"model_above_rules".to_owned()));
@@ -1082,7 +1249,11 @@ mod tests {
     #[test]
     fn association_alone_never_exceeds_t2() {
         let a = strong_assoc();
-        for m in [None, Some(model(0.99, 0.99, 0.99)), Some(model(0.0, 0.0, 0.0))] {
+        for m in [
+            None,
+            Some(model(0.99, 0.99, 0.99)),
+            Some(model(0.0, 0.0, 0.0)),
+        ] {
             let o = evaluate(&[], &a, &ctx(), m.as_ref(), &rs());
             assert_eq!(o.tier, Tier::T2);
             assert!(o.assoc_only);
@@ -1095,17 +1266,42 @@ mod tests {
     #[test]
     fn model_can_withhold_but_not_raise() {
         let claims = [claim(1, T::Conviction, "a.example", R::Journalism)];
-        let low = evaluate(&claims, &Association::default(), &ctx(), Some(&model(0.1, 0.0, 0.0)), &rs());
+        let low = evaluate(
+            &claims,
+            &Association::default(),
+            &ctx(),
+            Some(&model(0.1, 0.0, 0.0)),
+            &rs(),
+        );
         assert_eq!(low.tier, Tier::T2);
         assert!(low.review_reasons.contains(&"model_below_rules".to_owned()));
 
-        let approved_claims = [approved(claim(1, T::Conviction, "a.example", R::Journalism))];
-        let floor = evaluate(&approved_claims, &Association::default(), &ctx(), Some(&model(0.1, 0.0, 0.0)), &rs());
+        let approved_claims = [approved(claim(
+            1,
+            T::Conviction,
+            "a.example",
+            R::Journalism,
+        ))];
+        let floor = evaluate(
+            &approved_claims,
+            &Association::default(),
+            &ctx(),
+            Some(&model(0.1, 0.0, 0.0)),
+            &rs(),
+        );
         assert_eq!(floor.tier, Tier::T3);
         assert!(floor.hr85);
-        assert!(!floor.review_reasons.contains(&"model_below_rules".to_owned()));
+        assert!(!floor
+            .review_reasons
+            .contains(&"model_below_rules".to_owned()));
 
-        let high = evaluate(&claims, &Association::default(), &ctx(), Some(&model(0.99, 0.99, 0.99)), &rs());
+        let high = evaluate(
+            &claims,
+            &Association::default(),
+            &ctx(),
+            Some(&model(0.99, 0.99, 0.99)),
+            &rs(),
+        );
         assert_eq!(high.tier, Tier::T3);
     }
 
@@ -1122,7 +1318,9 @@ mod tests {
         let later = in_year(claim(3, T::Festival, "c.example", R::Journalism), 2015);
         let o = run(&[tie.clone(), dis.clone(), later]);
         assert_eq!(o.tier, Tier::T3);
-        assert!(o.review_reasons.contains(&"disavowal_contradicted".to_owned()));
+        assert!(o
+            .review_reasons
+            .contains(&"disavowal_contradicted".to_owned()));
 
         let same_year = in_year(claim(3, T::Festival, "c.example", R::Journalism), 2012);
         assert_eq!(run(&[tie.clone(), dis.clone(), same_year]).tier, Tier::T1);
@@ -1131,7 +1329,9 @@ mod tests {
         undated_fact.doc_published_at = Some(datetime!(2020-01-01 00:00 UTC));
         let o = run(&[tie.clone(), dis.clone(), undated_fact.clone()]);
         assert_eq!(o.tier, Tier::T3);
-        assert!(o.review_reasons.contains(&"disavowal_unresolved".to_owned()));
+        assert!(o
+            .review_reasons
+            .contains(&"disavowal_unresolved".to_owned()));
         undated_fact.doc_published_at = Some(datetime!(2010-01-01 00:00 UTC));
         assert_eq!(run(&[tie.clone(), dis, undated_fact]).tier, Tier::T1);
 
@@ -1147,7 +1347,7 @@ mod tests {
     #[test]
     fn tier_one_only_with_hr90() {
         let dis = in_year(claim(2, T::Disavowal, "b.example", R::Journalism), 2012);
-        let o = run(&[dis.clone()]);
+        let o = run(std::slice::from_ref(&dis));
         assert_eq!(o.tier, Tier::T0);
         let o = run(&[dis, claim(1, T::AccusationOnly, "a.example", R::Journalism)]);
         assert_ne!(o.tier, Tier::T1);
@@ -1156,7 +1356,7 @@ mod tests {
     #[test]
     fn denial_lowers_confidence_only() {
         let tie = claim(1, T::Conviction, "a.example", R::Journalism);
-        let without = run(&[tie.clone()]);
+        let without = run(std::slice::from_ref(&tie));
         let with = run(&[tie, claim(2, T::Denial, "b.example", R::Journalism)]);
         assert_eq!(with.tier, without.tier);
         assert!((without.confidence - with.confidence - 0.10).abs() < 0.011);
@@ -1174,8 +1374,12 @@ mod tests {
         ];
         let full = run(&all).tier;
         for skip in 0..all.len() {
-            let fewer: Vec<ScoringClaim> =
-                all.iter().enumerate().filter(|(i, _)| *i != skip).map(|(_, c)| c.clone()).collect();
+            let fewer: Vec<ScoringClaim> = all
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != skip)
+                .map(|(_, c)| c.clone())
+                .collect();
             assert!(run(&fewer).tier.value() <= full.value());
         }
     }
@@ -1214,11 +1418,24 @@ mod tests {
         c.wrong_subject_latest_run = 3;
         c.injection_suspect = true;
         c.prior_override = true;
-        let o = evaluate(&[claim(1, T::Festival, "a.example", R::Journalism)], &Association::default(), &c, None, &rs());
+        let o = evaluate(
+            &[claim(1, T::Festival, "a.example", R::Journalism)],
+            &Association::default(),
+            &c,
+            None,
+            &rs(),
+        );
         assert_eq!(o.tier, Tier::T2);
-        for r in ["same_name_entities", "wrong_subject_alarm", "injection_suspect", "prior_override"] {
+        for r in [
+            "same_name_entities",
+            "wrong_subject_alarm",
+            "injection_suspect",
+            "prior_override",
+        ] {
             assert!(o.review_reasons.contains(&r.to_owned()), "{r}");
         }
-        assert!(!o.review_reasons.contains(&"tier_requires_review".to_owned()));
+        assert!(!o
+            .review_reasons
+            .contains(&"tier_requires_review".to_owned()));
     }
 }

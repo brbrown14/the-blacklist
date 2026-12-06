@@ -115,12 +115,20 @@ pub enum Feed {
 impl Feed {
     /// An `int64` feed.
     pub fn i64(name: impl Into<String>, shape: Vec<usize>, data: Vec<i64>) -> Self {
-        Self::I64 { name: name.into(), shape, data }
+        Self::I64 {
+            name: name.into(),
+            shape,
+            data,
+        }
     }
 
     /// A `float32` feed.
     pub fn f32(name: impl Into<String>, shape: Vec<usize>, data: Vec<f32>) -> Self {
-        Self::F32 { name: name.into(), shape, data }
+        Self::F32 {
+            name: name.into(),
+            shape,
+            data,
+        }
     }
 }
 
@@ -155,11 +163,16 @@ fn environment() -> Result<&'static ort::environment::Environment> {
     if let Some(env) = ENV.get() {
         return Ok(env);
     }
-    let _guard = BUILD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = BUILD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(env) = ENV.get() {
         return Ok(env);
     }
-    let env = ort::init().with_name("blacklist").build().map_err(onnx_err)?;
+    let env = ort::init()
+        .with_name("blacklist")
+        .build()
+        .map_err(onnx_err)?;
     Ok(ENV.get_or_init(|| env))
 }
 
@@ -183,7 +196,9 @@ impl OnnxSession {
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .map_err(onnx_err)?;
         let mut builder = match provider {
-            Provider::Cpu => builder.with_intra_threads(cpu_threads.max(1)).map_err(onnx_err)?,
+            Provider::Cpu => builder
+                .with_intra_threads(cpu_threads.max(1))
+                .map_err(onnx_err)?,
             Provider::Cuda => with_cuda(builder)?,
         };
         let session = builder.commit_from_file(path).map_err(onnx_err)?;
@@ -208,12 +223,18 @@ impl OnnxSession {
         for feed in feeds {
             match feed {
                 Feed::I64 { name, shape, data } => {
-                    let dims: Vec<i64> = shape.iter().map(|d| i64::try_from(*d).unwrap_or(0)).collect();
+                    let dims: Vec<i64> = shape
+                        .iter()
+                        .map(|d| i64::try_from(*d).unwrap_or(0))
+                        .collect();
                     let t = Tensor::from_array((dims, data)).map_err(onnx_err)?;
                     inputs.push((name, t.into()));
                 }
                 Feed::F32 { name, shape, data } => {
-                    let dims: Vec<i64> = shape.iter().map(|d| i64::try_from(*d).unwrap_or(0)).collect();
+                    let dims: Vec<i64> = shape
+                        .iter()
+                        .map(|d| i64::try_from(*d).unwrap_or(0))
+                        .collect();
                     let t = Tensor::from_array((dims, data)).map_err(onnx_err)?;
                     inputs.push((name, t.into()));
                 }
@@ -226,13 +247,16 @@ impl OnnxSession {
         let result = guard.run(inputs).map_err(|e| Error::upstream(SERVICE, e))?;
         let mut out = Vec::with_capacity(outputs.len());
         for name in outputs {
-            let value = result
-                .get(name.as_str())
-                .ok_or_else(|| onnx_err(format!("{}: no output named {name}", self.path.display())))?;
+            let value = result.get(name.as_str()).ok_or_else(|| {
+                onnx_err(format!("{}: no output named {name}", self.path.display()))
+            })?;
             let (shape, data) = value.try_extract_tensor::<f32>().map_err(onnx_err)?;
             out.push(OutTensor {
                 name: name.clone(),
-                shape: shape.iter().map(|d| usize::try_from(*d).unwrap_or(0)).collect(),
+                shape: shape
+                    .iter()
+                    .map(|d| usize::try_from(*d).unwrap_or(0))
+                    .collect(),
                 data: data.to_vec(),
             });
         }
@@ -249,7 +273,9 @@ impl OnnxSession {
 }
 
 #[cfg(feature = "cuda")]
-fn with_cuda(builder: ort::session::builder::SessionBuilder) -> Result<ort::session::builder::SessionBuilder> {
+fn with_cuda(
+    builder: ort::session::builder::SessionBuilder,
+) -> Result<ort::session::builder::SessionBuilder> {
     use ort::execution_providers::CUDAExecutionProvider;
     builder
         .with_execution_providers([CUDAExecutionProvider::default().build().error_on_failure()])
@@ -257,7 +283,9 @@ fn with_cuda(builder: ort::session::builder::SessionBuilder) -> Result<ort::sess
 }
 
 #[cfg(not(feature = "cuda"))]
-fn with_cuda(_builder: ort::session::builder::SessionBuilder) -> Result<ort::session::builder::SessionBuilder> {
+fn with_cuda(
+    _builder: ort::session::builder::SessionBuilder,
+) -> Result<ort::session::builder::SessionBuilder> {
     Err(Error::upstream_fatal(
         SERVICE,
         "this build has no CUDA execution provider (compile bb-core with the `cuda` feature)",
@@ -331,7 +359,8 @@ impl ModelsLock {
     /// Reads the lock file. A missing file is an empty lock.
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| Error::Invalid(format!("{}: {e}", path.display()))),
+            Ok(text) => toml::from_str(&text)
+                .map_err(|e| Error::Invalid(format!("{}: {e}", path.display()))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         }
@@ -340,7 +369,9 @@ impl ModelsLock {
     /// Whether a hash is listed.
     #[must_use]
     pub fn contains_hash(&self, sha256_hex: &str) -> bool {
-        self.model.iter().any(|m| m.sha256.eq_ignore_ascii_case(sha256_hex))
+        self.model
+            .iter()
+            .any(|m| m.sha256.eq_ignore_ascii_case(sha256_hex))
     }
 
     /// Entry by logical name.
@@ -356,9 +387,17 @@ mod tests {
 
     #[test]
     fn out_tensor_rows() {
-        let t = OutTensor { name: "logits".into(), shape: vec![2, 3], data: vec![1., 2., 3., 4., 5., 6.] };
+        let t = OutTensor {
+            name: "logits".into(),
+            shape: vec![2, 3],
+            data: vec![1., 2., 3., 4., 5., 6.],
+        };
         assert_eq!(t.row(1), &[4., 5., 6.]);
-        let t3 = OutTensor { name: "l".into(), shape: vec![1, 2, 2], data: vec![1., 2., 3., 4.] };
+        let t3 = OutTensor {
+            name: "l".into(),
+            shape: vec![1, 2, 2],
+            data: vec![1., 2., 3., 4.],
+        };
         assert_eq!(t3.row2(0, 1), &[3., 4.]);
     }
 

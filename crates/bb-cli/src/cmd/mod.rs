@@ -35,7 +35,9 @@ impl Ctx {
     pub async fn env(&self) -> anyhow::Result<Env> {
         let mut cfg = self.cfg.clone();
         cfg.database.max_connections = cfg.database.max_connections.clamp(1, 5);
-        Env::connect(cfg, "bb-cli").await.context("connecting (role bb_worker)")
+        Env::connect(cfg, "bb-cli")
+            .await
+            .context("connecting (role bb_worker)")
     }
 
     /// A pool as `bb_owner`, for migrations and deployment settings.
@@ -68,8 +70,14 @@ mod tests {
 
     #[test]
     fn timestamps() {
-        assert_eq!(parse_ts("2027-01-15").unwrap().unix_timestamp(), 1_799_971_200);
-        assert_eq!(parse_ts("2027-01-15T08:00:00Z").unwrap().unix_timestamp(), 1_800_000_000);
+        assert_eq!(
+            parse_ts("2027-01-15").unwrap().unix_timestamp(),
+            1_799_971_200
+        );
+        assert_eq!(
+            parse_ts("2027-01-15T08:00:00Z").unwrap().unix_timestamp(),
+            1_800_000_000
+        );
         assert!(parse_ts("yesterday").is_err());
     }
 }

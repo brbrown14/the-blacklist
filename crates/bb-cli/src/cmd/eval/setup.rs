@@ -30,8 +30,14 @@ use super::{num, read_json};
 use crate::cmd::Ctx;
 
 /// The chain stages, in order.
-pub const CHAIN_STAGES: [StageRole; 6] =
-    [StageRole::S1, StageRole::S2, StageRole::S3, StageRole::S4, StageRole::S5, StageRole::S6];
+pub const CHAIN_STAGES: [StageRole; 6] = [
+    StageRole::S1,
+    StageRole::S2,
+    StageRole::S3,
+    StageRole::S4,
+    StageRole::S5,
+    StageRole::S6,
+];
 
 /// Which model versions a run uses.
 #[derive(Debug, Clone)]
@@ -95,7 +101,10 @@ pub struct Pinned {
 
 impl std::fmt::Debug for Pinned {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Pinned").field("models", &self.models).field("candidate", &self.candidate).finish_non_exhaustive()
+        f.debug_struct("Pinned")
+            .field("models", &self.models)
+            .field("candidate", &self.candidate)
+            .finish_non_exhaustive()
     }
 }
 
@@ -120,7 +129,11 @@ pub fn parse_provider(provider: &str) -> anyhow::Result<Provider> {
 
 /// A registry row by the version given on the command line: the exact
 /// `model_version.version`, or `<stage>@<version>` when a stage is known.
-pub async fn find_version(conn: &mut bb_db::Conn, version: &str, stage: Option<&str>) -> anyhow::Result<ModelVersion> {
+pub async fn find_version(
+    conn: &mut bb_db::Conn,
+    version: &str,
+    stage: Option<&str>,
+) -> anyhow::Result<ModelVersion> {
     if let Some(mv) = models::get_by_version(conn, version).await? {
         return Ok(mv);
     }
@@ -135,16 +148,21 @@ pub async fn find_version(conn: &mut bb_db::Conn, version: &str, stage: Option<&
 /// Takes `bb_gpu_exclusive` for a GPU run and checks that this build can use
 /// the card.
 pub async fn take_gpu(env: &Env) -> anyhow::Result<GpuLock> {
-    anyhow::ensure!(cuda_compiled_in(), "this build has no CUDA execution provider; use --provider cpu-int8");
-    GpuLock::try_acquire(&env.pool)
-        .await?
-        .context("the advisory lock bb_gpu_exclusive is held elsewhere; the GPU is not free for an eval run")
+    anyhow::ensure!(
+        cuda_compiled_in(),
+        "this build has no CUDA execution provider; use --provider cpu-int8"
+    );
+    GpuLock::try_acquire(&env.pool).await?.context(
+        "the advisory lock bb_gpu_exclusive is held elsewhere; the GPU is not free for an eval run",
+    )
 }
 
 fn scorer_assets_dir(env: &Env, version: &str) -> PathBuf {
     match env.cfg.scorer.path.as_deref() {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => Path::new(&env.cfg.chain.cache_dir).join("scorer").join(bb_analysis::scorer::safe_version(version)),
+        _ => Path::new(&env.cfg.chain.cache_dir)
+            .join("scorer")
+            .join(bb_analysis::scorer::safe_version(version)),
     }
 }
 
@@ -173,17 +191,31 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
             Some(map) => {
                 for role in CHAIN_STAGES {
                     if let Some(v) = map.get(role.as_str()) {
-                        let v = v.as_str().with_context(|| format!("models.json: {} must be a string", role.as_str()))?;
+                        let v = v.as_str().with_context(|| {
+                            format!("models.json: {} must be a string", role.as_str())
+                        })?;
                         let mv = find_version(&mut conn, v, None).await?;
-                        anyhow::ensure!(mv.role == role, "models.json: {v} is a {} model, not {}", mv.role, role.as_str());
+                        anyhow::ensure!(
+                            mv.role == role,
+                            "models.json: {v} is a {} model, not {}",
+                            mv.role,
+                            role.as_str()
+                        );
                         wanted.push(mv);
                     }
                 }
-                match map.get("scorer_version").or_else(|| map.get("scorer")).and_then(Value::as_str) {
+                match map
+                    .get("scorer_version")
+                    .or_else(|| map.get("scorer"))
+                    .and_then(Value::as_str)
+                {
                     Some(v) if v == SCORER_RULES_ONLY => pinned_rules_only = true,
                     Some(v) => {
                         let mv = find_version(&mut conn, v, None).await?;
-                        anyhow::ensure!(mv.role == StageRole::Scorer, "models.json: {v} is not a scorer");
+                        anyhow::ensure!(
+                            mv.role == StageRole::Scorer,
+                            "models.json: {v} is not a scorer"
+                        );
                         wanted.push(mv);
                     }
                     None => {}
@@ -201,8 +233,11 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
         };
         (candidate, settings::lexicon_version(&mut conn).await?)
     };
-    let candidate_is_scorer = candidate.as_ref().is_some_and(|c| c.role == StageRole::Scorer);
-    let wanted_scorer: Option<ModelVersion> = wanted.iter().find(|w| w.role == StageRole::Scorer).cloned();
+    let candidate_is_scorer = candidate
+        .as_ref()
+        .is_some_and(|c| c.role == StageRole::Scorer);
+    let wanted_scorer: Option<ModelVersion> =
+        wanted.iter().find(|w| w.role == StageRole::Scorer).cloned();
 
     // The scorer mode follows the pinned set; `active` follows the config, as
     // the worker does. A scorer candidate needs model mode.
@@ -219,7 +254,10 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
 
     // --- Chain ----------------------------------------------------------------
     let mut gpu = None;
-    let chain_wanted: Vec<&ModelVersion> = wanted.iter().filter(|w| w.role != StageRole::Scorer).collect();
+    let chain_wanted: Vec<&ModelVersion> = wanted
+        .iter()
+        .filter(|w| w.role != StageRole::Scorer)
+        .collect();
     if plan.chain {
         if env.cfg.chain.fake {
             anyhow::ensure!(
@@ -227,14 +265,25 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
                 "[chain] fake = true: the fake chain cannot honour pinned or candidate stage versions; \
                  set BB_CHAIN__FAKE=false for a real eval run"
             );
-            eprintln!("warning: [chain] fake = true; this run uses the deterministic fake stage models");
+            eprintln!(
+                "warning: [chain] fake = true; this run uses the deterministic fake stage models"
+            );
         } else {
-            anyhow::ensure!(!chain_wanted.is_empty(), "the model set names no chain stage (no active model_version rows?)");
+            anyhow::ensure!(
+                !chain_wanted.is_empty(),
+                "the model set names no chain stage (no active model_version rows?)"
+            );
             if provider == Provider::Cuda {
                 gpu = Some(take_gpu(&env).await?);
             }
             let artefacts: Vec<StageArtefact> = chain_wanted.iter().map(|w| w.artefact()).collect();
-            let loaded = load_chain(env.buckets.models.as_ref(), &artefacts, provider, &env.cfg.chain).await;
+            let loaded = load_chain(
+                env.buckets.models.as_ref(),
+                &artefacts,
+                provider,
+                &env.cfg.chain,
+            )
+            .await;
             let versions = loaded.versions();
             let missing: Vec<String> = chain_wanted
                 .iter()
@@ -267,15 +316,20 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
                 let dir = PathBuf::from(path);
                 let version = format!(
                     "scorer-local@{}",
-                    bb_core::version::short_hash(&bb_core::version::sha256_hex(format!("path:{path}").as_bytes()))
+                    bb_core::version::short_hash(&bb_core::version::sha256_hex(
+                        format!("path:{path}").as_bytes()
+                    ))
                 );
-                let loaded = tokio::task::spawn_blocking(move || OnnxTabularModel::load(&dir, &version))
-                    .await
-                    .context("scorer load task")??;
+                let loaded =
+                    tokio::task::spawn_blocking(move || OnnxTabularModel::load(&dir, &version))
+                        .await
+                        .context("scorer load task")??;
                 let loaded: Arc<dyn TabularModel> = Arc::new(loaded);
                 Some(loaded)
             }
-            (None, Some(mv)) => Some(load_scorer(env.buckets.models.as_ref(), &mv.artefact(), &env.cfg.chain).await?),
+            (None, Some(mv)) => Some(
+                load_scorer(env.buckets.models.as_ref(), &mv.artefact(), &env.cfg.chain).await?,
+            ),
             (None, None) => None,
         };
         if let Some(model) = model {
@@ -309,7 +363,10 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
         } else {
             // Score-only work reads stored claims: the stage stamps say which
             // models wrote them, as far as the model set tells.
-            wanted.iter().find(|w| w.role == role).map(|w| w.version.clone())
+            wanted
+                .iter()
+                .find(|w| w.role == role)
+                .map(|w| w.version.clone())
         };
         if let Some(stamp) = stamp {
             stamps.insert(role.as_str().to_owned(), Value::String(stamp));
@@ -317,13 +374,29 @@ pub async fn build(ctx: &Ctx, plan: &Plan<'_>) -> anyhow::Result<Pinned> {
     }
     stamps.insert("scorer_version".to_owned(), json!(scorer_version));
     stamps.insert("ruleset_version".to_owned(), json!(RULESET_VERSION));
-    stamps.insert("hypotheses_version".to_owned(), json!(s5_verify::hypotheses_stamp()));
-    stamps.insert("summary_version".to_owned(), json!(summary_template_stamp(deps.templates.template_version)));
+    stamps.insert(
+        "hypotheses_version".to_owned(),
+        json!(s5_verify::hypotheses_stamp()),
+    );
+    stamps.insert(
+        "summary_version".to_owned(),
+        json!(summary_template_stamp(deps.templates.template_version)),
+    );
     stamps.insert("lexicon_version".to_owned(), json!(lexicon_version));
     stamps.insert("embed_model".to_owned(), json!(env.embedder.model_stamp()));
-    stamps.insert("pipeline_version".to_owned(), json!(bb_core::PIPELINE_VERSION));
+    stamps.insert(
+        "pipeline_version".to_owned(),
+        json!(bb_core::PIPELINE_VERSION),
+    );
     if let Some(map) = pinned_map {
-        for key in ["ruleset_version", "hypotheses_version", "summary_version", "lexicon_version", "embed_model", "pipeline_version"] {
+        for key in [
+            "ruleset_version",
+            "hypotheses_version",
+            "summary_version",
+            "lexicon_version",
+            "embed_model",
+            "pipeline_version",
+        ] {
             if let (Some(pinned), Some(actual)) = (map.get(key), stamps.get(key)) {
                 if pinned != actual {
                     eprintln!("warning: models.json pins {key} = {pinned}, this build and database have {actual}");

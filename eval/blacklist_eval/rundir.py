@@ -22,6 +22,7 @@ are documented in `eval/README.md` ("Run directory contract").
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -60,7 +61,7 @@ def _opt_float(value: Any) -> float | None:
         return None
     if isinstance(value, (int, float)):
         number = float(value)
-        return number if number == number else None  # NaN → None
+        return None if math.isnan(number) else number  # NaN → None
     return None
 
 
@@ -81,7 +82,7 @@ def parse_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return datetime.fromisoformat(value)
     except ValueError:
         return None
 
@@ -247,8 +248,11 @@ class ClaimRow:
     def direct(self) -> bool:
         """A usable claim that supports a tie directly (not association, not
         an accusation, denial or disavowal)."""
-        return (self.usable and self.polarity in (None, "supports")
-                and self.claim_type not in C.NON_DIRECT_TYPES)
+        return (
+            self.usable
+            and self.polarity in (None, "supports")
+            and self.claim_type not in C.NON_DIRECT_TYPES
+        )
 
     @property
     def s4_label(self) -> str | None:
@@ -552,8 +556,12 @@ def _parse_span_row(row: dict[str, Any], where: str) -> SpanRow:
     chunk_key = row.get("chunk_key")
     if not isinstance(chunk_key, str) or not chunk_key:
         raise DataError(f"{where}: missing chunk_key")
-    return SpanRow(ref_id=_opt_str(row.get("ref_id")), chunk_key=chunk_key,
-                   lang=_opt_str(row.get("lang")), spans=parse_spans(row.get("spans"), where))
+    return SpanRow(
+        ref_id=_opt_str(row.get("ref_id")),
+        chunk_key=chunk_key,
+        lang=_opt_str(row.get("lang")),
+        spans=parse_spans(row.get("spans"), where),
+    )
 
 
 def _parse_chunk(row: dict[str, Any], where: str) -> ChunkRow:
@@ -575,9 +583,16 @@ def _parse_chunk(row: dict[str, Any], where: str) -> ChunkRow:
 
 
 _ER_DECISIONS = {
-    "same": "same", "merge": "same", "merged": "same",
-    "different": "different", "distinct": "different", "keep_separate": "different",
-    "defer": "defer", "deferred": "defer", "queue": "defer", "pending": "defer",
+    "same": "same",
+    "merge": "same",
+    "merged": "same",
+    "different": "different",
+    "distinct": "different",
+    "keep_separate": "different",
+    "defer": "defer",
+    "deferred": "defer",
+    "queue": "defer",
+    "pending": "defer",
 }
 
 
@@ -586,8 +601,12 @@ def _parse_er(row: dict[str, Any], where: str) -> ErRow:
     decision = _ER_DECISIONS.get(str(row.get("decision")))
     if not isinstance(pair_id, str) or decision is None:
         raise DataError(f"{where}: pair_id and a known decision are required")
-    return ErRow(pair_id=pair_id, decision=decision, score=_opt_float(row.get("score")),
-                 auto=bool(row.get("auto", False)))
+    return ErRow(
+        pair_id=pair_id,
+        decision=decision,
+        score=_opt_float(row.get("score")),
+        auto=bool(row.get("auto", False)),
+    )
 
 
 def _parse_item(row: dict[str, Any], where: str) -> ItemRow:
@@ -659,8 +678,10 @@ def load_run(path: Path | str) -> Run:
             seen.add(band.ref_id)
     rows = load(PER_BAND_OOF)
     if rows is not None and run.bands:
-        oof = {b.ref_id: b for b in
-               (_parse_band(r, f"{PER_BAND_OOF}:{i}") for i, r in enumerate(rows, start=1))}
+        oof = {
+            b.ref_id: b
+            for b in (_parse_band(r, f"{PER_BAND_OOF}:{i}") for i, r in enumerate(rows, start=1))
+        }
         replaced = 0
         merged: list[BandRow] = []
         for band in run.bands:
@@ -668,23 +689,27 @@ def load_run(path: Path | str) -> Run:
             if other is not None and band.split == "train" and not band.errored:
                 # Out-of-fold scorer output replaces the in-sample one for
                 # train-split bands (metrics.md, "Pooled false-positive estimate").
-                merged.append(replace(
-                    band,
-                    predicted_tier=other.predicted_tier,
-                    model_tier=other.model_tier,
-                    score=other.score,
-                    confidence=other.confidence if other.confidence is not None
-                    else band.confidence,
-                    rule_trace=other.rule_trace or band.rule_trace,
-                    oof=True,
-                ))
+                merged.append(
+                    replace(
+                        band,
+                        predicted_tier=other.predicted_tier,
+                        model_tier=other.model_tier,
+                        score=other.score,
+                        confidence=other.confidence
+                        if other.confidence is not None
+                        else band.confidence,
+                        rule_trace=other.rule_trace or band.rule_trace,
+                        oof=True,
+                    )
+                )
                 replaced += 1
             else:
                 merged.append(band)
         run.bands = merged
         if replaced:
             run.warnings.append(
-                f"{replaced} train-split band(s) use out-of-fold scorer output ({PER_BAND_OOF})")
+                f"{replaced} train-split band(s) use out-of-fold scorer output ({PER_BAND_OOF})"
+            )
     rows = load(PER_CLAIM)
     if rows is not None:
         run.claims = [_parse_claim(r, f"{PER_CLAIM}:{i}") for i, r in enumerate(rows, start=1)]

@@ -80,8 +80,16 @@ impl JobHandler for CrawlPriority {
     type Payload = MaintPayload;
 
     async fn handle(&self, ctx: &JobCtx, payload: MaintPayload) -> JobOutcome {
-        let full = payload.args.get("full").and_then(serde_json::Value::as_bool).unwrap_or(false) || ctx.clock.now().hour() == 3;
-        done_or(ctx, recompute_priorities(&self.ingest, full).await.map(|_| ()))
+        let full = payload
+            .args
+            .get("full")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+            || ctx.clock.now().hour() == 3;
+        done_or(
+            ctx,
+            recompute_priorities(&self.ingest, full).await.map(|_| ()),
+        )
     }
 }
 
@@ -120,15 +128,32 @@ fn applicable_connectors(ingest: &Ingest, kind: &str, tier: Option<i16>) -> usiz
     let Ok(kind) = kind.parse::<bb_core::enums::EntityKind>() else {
         return 0;
     };
-    ingest.registry.all_enabled().iter().filter(|c| c.applies_to(kind) && c.interval_multiplier(tier).is_some()).count()
+    ingest
+        .registry
+        .all_enabled()
+        .iter()
+        .filter(|c| c.applies_to(kind) && c.interval_multiplier(tier).is_some())
+        .count()
 }
 
 /// Score of one entity.
 #[must_use]
-pub fn score_of(ingest: &Ingest, input: &repo::crawl::PriorityInput, proximity: f32, now: OffsetDateTime) -> f32 {
+pub fn score_of(
+    ingest: &Ingest,
+    input: &repo::crawl::PriorityInput,
+    proximity: f32,
+    now: OffsetDateTime,
+) -> f32 {
     let d = scheduler::demand_term(input.search_demand);
-    let s = scheduler::staleness_term(input.oldest_fetch, now, scheduler::base_interval_days(input.tier));
-    let c = scheduler::coverage_term(input.fetched_connectors, applicable_connectors(ingest, &input.kind, input.tier));
+    let s = scheduler::staleness_term(
+        input.oldest_fetch,
+        now,
+        scheduler::base_interval_days(input.tier),
+    );
+    let c = scheduler::coverage_term(
+        input.fetched_connectors,
+        applicable_connectors(ingest, &input.kind, input.tier),
+    );
     scheduler::priority_score(proximity, d, s, c)
 }
 
@@ -143,8 +168,16 @@ pub async fn recompute_priorities(ingest: &Arc<Ingest>, full: bool) -> Result<u6
 
     // Trigger terms for the news filter and the Wikipedia reference filter.
     let terms = repo::source::lexicon_terms(&mut conn, None).await?;
-    let disavowal: Vec<String> = terms.iter().filter(|t| t.category == "disavowal_marker").map(|t| t.term_norm.clone()).collect();
-    let all: Vec<String> = terms.iter().filter(|t| t.category != "disavowal_marker").map(|t| t.term_norm.clone()).collect();
+    let disavowal: Vec<String> = terms
+        .iter()
+        .filter(|t| t.category == "disavowal_marker")
+        .map(|t| t.term_norm.clone())
+        .collect();
+    let all: Vec<String> = terms
+        .iter()
+        .filter(|t| t.category != "disavowal_marker")
+        .map(|t| t.term_norm.clone())
+        .collect();
     ingest.terms.refresh(all, disavowal);
 
     let proximity = proximity_map(&mut conn).await?;
@@ -153,7 +186,9 @@ pub async fn recompute_priorities(ingest: &Arc<Ingest>, full: bool) -> Result<u6
     let mut after: Option<Uuid> = None;
     let mut updated = 0;
     loop {
-        let page = repo::crawl::priority_inputs_page(&mut conn, after, PRIORITY_PAGE, full, since, &near).await?;
+        let page =
+            repo::crawl::priority_inputs_page(&mut conn, after, PRIORITY_PAGE, full, since, &near)
+                .await?;
         let Some(last) = page.last() else {
             break;
         };
@@ -190,7 +225,13 @@ pub async fn recompute_priorities(ingest: &Arc<Ingest>, full: bool) -> Result<u6
             };
             let tier = tiers.get(&state.entity_id).copied();
             if let Some(interval) = scheduler::recrawl_interval(connector.as_ref(), tier) {
-                repo::crawl::pull_due_forward(&mut conn, state.entity_id, &state.connector, last + interval).await?;
+                repo::crawl::pull_due_forward(
+                    &mut conn,
+                    state.entity_id,
+                    &state.connector,
+                    last + interval,
+                )
+                .await?;
             }
         }
     }
@@ -312,7 +353,10 @@ impl Shape {
     /// Whether `now` lost something the baseline had.
     #[must_use]
     pub fn lost(&self, now: &Shape) -> bool {
-        (self.entities && !now.entities) || (self.edges && !now.edges) || (self.text && !now.text) || (self.follow && !now.follow)
+        (self.entities && !now.entities)
+            || (self.edges && !now.edges)
+            || (self.text && !now.text)
+            || (self.follow && !now.follow)
     }
 }
 
@@ -331,12 +375,19 @@ impl DriftCanary {
             Some((t, u)) if !t.contains("://") => (Some(t.to_owned()), u),
             _ => (None, entry),
         };
-        let url = Url::parse(raw_url).map_err(|e| Error::invalid(format!("canary url {raw_url}: {e}")))?;
-        let mut req = FetchRequest::new(url.clone()).accept(ACCEPT_DOCUMENT).index();
+        let url = Url::parse(raw_url)
+            .map_err(|e| Error::invalid(format!("canary url {raw_url}: {e}")))?;
+        let mut req = FetchRequest::new(url.clone())
+            .accept(ACCEPT_DOCUMENT)
+            .index();
         req.tag.clone_from(&tag);
-        let fetched = match self.ingest.fetcher.get(connector.name(), &req, None).await? {
-            FetchOutcome::Fetched(f) => f,
-            _ => return Ok(false),
+        let FetchOutcome::Fetched(fetched) = self
+            .ingest
+            .fetcher
+            .get(connector.name(), &req, None)
+            .await?
+        else {
+            return Ok(false);
         };
         let raw = RawDoc {
             doc_id: DocId::new(),
@@ -350,14 +401,23 @@ impl DriftCanary {
             fetch_ref: None,
         };
         let shape = match connector.parse(&raw) {
-            Ok(r) => Shape { entities: !r.entities.is_empty(), edges: !r.edges.is_empty(), text: !r.text.is_empty(), follow: !r.follow.is_empty() },
+            Ok(r) => Shape {
+                entities: !r.entities.is_empty(),
+                edges: !r.edges.is_empty(),
+                text: !r.text.is_empty(),
+                follow: !r.follow.is_empty(),
+            },
             Err(e) => {
                 tracing::warn!(connector = connector.name(), url = %url, error = %e, "canary page no longer parses");
                 return Ok(true);
             }
         };
         let derived = self.ingest.env.buckets.derived.as_ref();
-        let key = format!("canary/{}/{}.json", connector.name(), hex::encode(Sha256::digest(url.as_str().as_bytes())));
+        let key = format!(
+            "canary/{}/{}.json",
+            connector.name(),
+            hex::encode(Sha256::digest(url.as_str().as_bytes()))
+        );
         let baseline: Option<Shape> = match derived.head(&key).await? {
             Some(_) => serde_json::from_slice(&derived.get(&key).await?).ok(),
             None => None,
@@ -370,7 +430,9 @@ impl DriftCanary {
             Some(b) if b == shape => Ok(false),
             // First run, or the page gained output: (re)write the baseline.
             _ => {
-                derived.put(&key, Bytes::from(serde_json::to_vec(&shape)?)).await?;
+                derived
+                    .put(&key, Bytes::from(serde_json::to_vec(&shape)?))
+                    .await?;
                 Ok(false)
             }
         }
@@ -383,16 +445,28 @@ impl JobHandler for DriftCanary {
 
     async fn handle(&self, ctx: &JobCtx, _payload: MaintPayload) -> JobOutcome {
         for connector in self.ingest.registry.all_enabled() {
-            let urls = self.ingest.env.cfg.connectors.get(connector.name()).map(|c| c.list_opt("canary_urls")).unwrap_or_default();
+            let urls = self
+                .ingest
+                .env
+                .cfg
+                .connectors
+                .get(connector.name())
+                .map(|c| c.list_opt("canary_urls"))
+                .unwrap_or_default();
             for entry in urls {
                 if ctx.shutting_down() {
                     return JobOutcome::Done;
                 }
                 match self.check(&connector, &entry).await {
-                    Ok(true) => metrics::counter!("bb_parse_drift_total", "connector" => connector.name()).increment(1),
+                    Ok(true) => {
+                        metrics::counter!("bb_parse_drift_total", "connector" => connector.name())
+                            .increment(1);
+                    }
                     Ok(false) => {}
                     // A canary that cannot be fetched today is not drift.
-                    Err(e) => tracing::debug!(connector = connector.name(), error = %e, "canary check skipped"),
+                    Err(e) => {
+                        tracing::debug!(connector = connector.name(), error = %e, "canary check skipped");
+                    }
                 }
             }
         }
@@ -414,7 +488,10 @@ pub struct SnapshotEvict {
 #[must_use]
 pub fn water_marks(cap_bytes: u64) -> (i64, i64) {
     let cap = cap_bytes as f64;
-    ((cap * EVICT_HIGH_WATER) as i64, (cap * EVICT_LOW_WATER) as i64)
+    (
+        (cap * EVICT_HIGH_WATER) as i64,
+        (cap * EVICT_LOW_WATER) as i64,
+    )
 }
 
 impl SnapshotEvict {
@@ -438,7 +515,8 @@ impl SnapshotEvict {
         let mut evicted: u64 = 0;
         for class in 1..=3u8 {
             loop {
-                let candidates = repo::source::evict_candidates(&mut conn, class, EVICT_BATCH).await?;
+                let candidates =
+                    repo::source::evict_candidates(&mut conn, class, EVICT_BATCH).await?;
                 let mut progressed = false;
                 for c in &candidates {
                     if ctx.shutting_down() {
@@ -453,13 +531,21 @@ impl SnapshotEvict {
                     progressed = true;
                     evicted += 1;
                     // Another document may share the body (same hash).
-                    if repo::source::snapshot_keys_in_use(&mut conn, std::slice::from_ref(&c.snapshot_key)).await?.is_empty() {
+                    if repo::source::snapshot_keys_in_use(
+                        &mut conn,
+                        std::slice::from_ref(&c.snapshot_key),
+                    )
+                    .await?
+                    .is_empty()
+                    {
                         snapshots.delete(&c.snapshot_key).await?;
                         used -= c.snapshot_bytes;
                     }
                     let doc_id = DocId(c.id);
                     snapshots.delete(&snapshot::sidecar_key(doc_id)).await?;
-                    derived.delete(&bb_core::text::ParsedText::object_key(doc_id)).await?;
+                    derived
+                        .delete(&bb_core::text::ParsedText::object_key(doc_id))
+                        .await?;
                     if used <= low {
                         metrics::counter!("bb_snapshot_evicted_total").increment(evicted);
                         return Ok(());
@@ -473,7 +559,11 @@ impl SnapshotEvict {
         metrics::counter!("bb_snapshot_evicted_total").increment(evicted);
         // Everything evictable is gone and the store is still too full:
         // pinned and evidence-bearing documents are never evicted (F-13).
-        tracing::error!(used, low, "snapshot store above its cap after eviction; raise object_store.snapshot_cap_bytes");
+        tracing::error!(
+            used,
+            low,
+            "snapshot store above its cap after eviction; raise object_store.snapshot_cap_bytes"
+        );
         metrics::counter!("bb_snapshot_cap_exceeded_total").increment(1);
         Ok(())
     }
@@ -519,12 +609,18 @@ impl SnapshotGc {
         let mut after: Option<String> = None;
         let mut deleted = 0;
         loop {
-            let page = snapshots.list_after("sha256/", after.as_deref(), 1000).await?;
+            let page = snapshots
+                .list_after("sha256/", after.as_deref(), 1000)
+                .await?;
             let Some(last) = page.last() else {
                 break;
             };
             after = Some(last.key.clone());
-            let old: Vec<String> = page.iter().filter(|m| m.last_modified < cutoff).map(|m| m.key.clone()).collect();
+            let old: Vec<String> = page
+                .iter()
+                .filter(|m| m.last_modified < cutoff)
+                .map(|m| m.key.clone())
+                .collect();
             if !old.is_empty() {
                 let in_use = repo::source::snapshot_keys_in_use(&mut conn, &old).await?;
                 for key in old.iter().filter(|k| !in_use.contains(k)) {
@@ -541,7 +637,14 @@ impl SnapshotGc {
 
     /// Deletes per-document objects (sidecars, parsed text) whose document
     /// is gone.
-    async fn orphan_doc_objects(&self, ctx: &JobCtx, store: &dyn BlobStore, prefix: &str, suffix: &str, cutoff: OffsetDateTime) -> Result<u64> {
+    async fn orphan_doc_objects(
+        &self,
+        ctx: &JobCtx,
+        store: &dyn BlobStore,
+        prefix: &str,
+        suffix: &str,
+        cutoff: OffsetDateTime,
+    ) -> Result<u64> {
         let mut conn = bb_db::acquire(&self.ingest.env.pool).await?;
         let mut after: Option<String> = None;
         let mut deleted = 0;
@@ -554,7 +657,9 @@ impl SnapshotGc {
             let old: Vec<(Uuid, &str)> = page
                 .iter()
                 .filter(|m| m.last_modified < cutoff)
-                .filter_map(|m| doc_id_in_key(&m.key, prefix, suffix).map(|id| (id, m.key.as_str())))
+                .filter_map(|m| {
+                    doc_id_in_key(&m.key, prefix, suffix).map(|id| (id, m.key.as_str()))
+                })
                 .collect();
             if !old.is_empty() {
                 let ids: Vec<Uuid> = old.iter().map(|(id, _)| *id).collect();
@@ -598,8 +703,15 @@ impl SnapshotGc {
             }
         }
         // Wrap around at the end of the table.
-        let next: Option<Uuid> = if page.len() < usize::try_from(GC_VERIFY_SAMPLE).unwrap_or(usize::MAX) { None } else { page.last().map(|r| r.0) };
-        derived.put(GC_CURSOR_KEY, Bytes::from(serde_json::to_vec(&next)?)).await?;
+        let next: Option<Uuid> =
+            if page.len() < usize::try_from(GC_VERIFY_SAMPLE).unwrap_or(usize::MAX) {
+                None
+            } else {
+                page.last().map(|r| r.0)
+            };
+        derived
+            .put(GC_CURSOR_KEY, Bytes::from(serde_json::to_vec(&next)?))
+            .await?;
         if bad > 0 {
             metrics::counter!("bb_snapshot_integrity_failures_total").increment(bad);
         }
@@ -610,8 +722,24 @@ impl SnapshotGc {
         let env = &self.ingest.env;
         let cutoff = env.clock.now() - Duration::hours(GC_MIN_AGE_HOURS);
         let bodies = self.orphan_bodies(ctx, cutoff).await?;
-        let sidecars = self.orphan_doc_objects(ctx, env.buckets.snapshots.as_ref(), "meta/", ".json", cutoff).await?;
-        let parsed = self.orphan_doc_objects(ctx, env.buckets.derived.as_ref(), "parsed/", ".json.zst", cutoff).await?;
+        let sidecars = self
+            .orphan_doc_objects(
+                ctx,
+                env.buckets.snapshots.as_ref(),
+                "meta/",
+                ".json",
+                cutoff,
+            )
+            .await?;
+        let parsed = self
+            .orphan_doc_objects(
+                ctx,
+                env.buckets.derived.as_ref(),
+                "parsed/",
+                ".json.zst",
+                cutoff,
+            )
+            .await?;
         let bad = self.verify_sample().await?;
         tracing::info!(bodies, sidecars, parsed, bad, "snapshot gc done");
         metrics::counter!("bb_snapshot_gc_deleted_total").increment(bodies + sidecars + parsed);
@@ -656,12 +784,21 @@ pub async fn explain(ingest: &Arc<Ingest>, entity_id: EntityId) -> Result<ScoreE
     let env = &ingest.env;
     let now = env.clock.now();
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let input = repo::crawl::priority_input(&mut conn, entity_id).await?.ok_or_else(|| Error::not_found(format!("entity {entity_id}")))?;
-    let proximity = proximity_map(&mut conn).await?.get(&entity_id.0).copied().unwrap_or(0.0);
+    let input = repo::crawl::priority_input(&mut conn, entity_id)
+        .await?
+        .ok_or_else(|| Error::not_found(format!("entity {entity_id}")))?;
+    let proximity = proximity_map(&mut conn)
+        .await?
+        .get(&entity_id.0)
+        .copied()
+        .unwrap_or(0.0);
     let demand = scheduler::demand_term(input.search_demand);
     let base = scheduler::base_interval_days(input.tier);
     let staleness = scheduler::staleness_term(input.oldest_fetch, now, base);
-    let coverage = scheduler::coverage_term(input.fetched_connectors, applicable_connectors(ingest, &input.kind, input.tier));
+    let coverage = scheduler::coverage_term(
+        input.fetched_connectors,
+        applicable_connectors(ingest, &input.kind, input.tier),
+    );
     Ok(ScoreExplain {
         entity_id,
         stored: input.crawl_priority,
@@ -692,15 +829,36 @@ mod tests {
     #[test]
     fn key_parsing() {
         let id = Uuid::nil();
-        assert_eq!(doc_id_in_key(&format!("meta/{id}.json"), "meta/", ".json"), Some(id));
-        assert_eq!(doc_id_in_key(&format!("parsed/{id}.json.zst"), "parsed/", ".json.zst"), Some(id));
+        assert_eq!(
+            doc_id_in_key(&format!("meta/{id}.json"), "meta/", ".json"),
+            Some(id)
+        );
+        assert_eq!(
+            doc_id_in_key(&format!("parsed/{id}.json.zst"), "parsed/", ".json.zst"),
+            Some(id)
+        );
         assert_eq!(doc_id_in_key("meta/nope.json", "meta/", ".json"), None);
     }
 
     #[test]
     fn shape_loss() {
-        let base = Shape { entities: true, edges: false, text: true, follow: false };
-        assert!(base.lost(&Shape { entities: false, edges: false, text: true, follow: false }));
-        assert!(!base.lost(&Shape { entities: true, edges: true, text: true, follow: true }));
+        let base = Shape {
+            entities: true,
+            edges: false,
+            text: true,
+            follow: false,
+        };
+        assert!(base.lost(&Shape {
+            entities: false,
+            edges: false,
+            text: true,
+            follow: false
+        }));
+        assert!(!base.lost(&Shape {
+            entities: true,
+            edges: true,
+            text: true,
+            follow: true
+        }));
     }
 }

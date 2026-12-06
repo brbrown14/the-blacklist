@@ -51,8 +51,8 @@ impl ScorerCalibration {
     /// with `p_hi`, `theta_explicit`, `p_lo`. Missing values take the
     /// ruleset defaults.
     pub fn from_json(bytes: &[u8], defaults: &ModelRules) -> Result<Self> {
-        let v: Value =
-            serde_json::from_slice(bytes).map_err(|e| Error::Invalid(format!("scorer calibration.json: {e}")))?;
+        let v: Value = serde_json::from_slice(bytes)
+            .map_err(|e| Error::Invalid(format!("scorer calibration.json: {e}")))?;
         let extra = v.get("extra").cloned().unwrap_or(Value::Null);
         let table = v
             .get("serious")
@@ -62,10 +62,16 @@ impl ScorerCalibration {
         let mut serious_isotonic: Vec<(f64, f64)> = Vec::new();
         if let Some(points) = table {
             for p in points {
-                let pair = p.as_array().and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+                let pair = p
+                    .as_array()
+                    .and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
                 match pair {
                     Some(xy) => serious_isotonic.push(xy),
-                    None => return Err(Error::Invalid("scorer calibration.json: bad isotonic point".into())),
+                    None => {
+                        return Err(Error::Invalid(
+                            "scorer calibration.json: bad isotonic point".into(),
+                        ))
+                    }
                 }
             }
         }
@@ -79,7 +85,11 @@ impl ScorerCalibration {
         Ok(Self {
             serious_isotonic,
             p_hi: pick("p_hi", "serious", defaults.p_hi_default),
-            theta_explicit: pick("theta_explicit", "explicit", defaults.theta_explicit_default),
+            theta_explicit: pick(
+                "theta_explicit",
+                "explicit",
+                defaults.theta_explicit_default,
+            ),
             p_lo: pick("p_lo", "concern", defaults.p_lo_default),
         })
     }
@@ -175,12 +185,18 @@ impl AssetsCache {
     }
 
     fn get(&self, version: &str) -> Option<Arc<ScorerAssets>> {
-        let guard = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.as_ref().filter(|a| a.version == version).cloned()
     }
 
     fn put(&self, assets: Arc<ScorerAssets>) {
-        let mut guard = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = Some(assets);
     }
 }
@@ -188,20 +204,32 @@ impl AssetsCache {
 /// Directory name used for a version in the artefact cache.
 #[must_use]
 pub fn safe_version(version: &str) -> String {
-    version.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.@".contains(c) { c } else { '_' }).collect()
+    version
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_.@".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn assets_dir(env: &Env, version: &str) -> PathBuf {
     match env.cfg.scorer.path.as_deref() {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => Path::new(&env.cfg.chain.cache_dir).join("scorer").join(safe_version(version)),
+        _ => Path::new(&env.cfg.chain.cache_dir)
+            .join("scorer")
+            .join(safe_version(version)),
     }
 }
 
 /// Reads `feature_spec.json` and `calibration.json` from a directory.
 pub fn load_assets(dir: &Path, version: &str, defaults: &ModelRules) -> Result<ScorerAssets> {
     let spec = FeatureSpec::from_json(&std::fs::read(dir.join("feature_spec.json"))?)?;
-    let calibration = ScorerCalibration::from_json(&std::fs::read(dir.join("calibration.json"))?, defaults)?;
+    let calibration =
+        ScorerCalibration::from_json(&std::fs::read(dir.join("calibration.json"))?, defaults)?;
     Ok(ScorerAssets {
         version: version.to_owned(),
         feature_names: spec.features,
@@ -219,16 +247,23 @@ fn head(outputs: &[String], values: &[f32], name: &str) -> Result<f64> {
         .ok_or_else(|| Error::Invalid(format!("scorer output {name} is missing")))
 }
 
-async fn try_propose(env: &Env, cache: &AssetsCache, features: &Features, defaults: &ModelRules) -> Result<ModelOutput> {
-    let model = env.scorer.current().ok_or_else(|| Error::NotFound("no active scorer model".into()))?;
+async fn try_propose(
+    env: &Env,
+    cache: &AssetsCache,
+    features: &Features,
+    defaults: &ModelRules,
+) -> Result<ModelOutput> {
+    let model = env
+        .scorer
+        .current()
+        .ok_or_else(|| Error::NotFound("no active scorer model".into()))?;
     let version = model.version().to_owned();
-    let assets = match cache.get(&version) {
-        Some(a) => a,
-        None => {
-            let a = Arc::new(load_assets(&assets_dir(env, &version), &version, defaults)?);
-            cache.put(Arc::clone(&a));
-            a
-        }
+    let assets = if let Some(a) = cache.get(&version) {
+        a
+    } else {
+        let a = Arc::new(load_assets(&assets_dir(env, &version), &version, defaults)?);
+        cache.put(Arc::clone(&a));
+        a
     };
     let row = features.vector(&assets.feature_names)?;
     let values = model.predict(&row).await?;
@@ -250,7 +285,12 @@ async fn try_propose(env: &Env, cache: &AssetsCache, features: &Features, defaul
 
 /// The model's proposal, or `None` in `rules-only` mode and on any failure
 /// (logged, counted in `bb_score_scorer_fallback_total`).
-pub async fn propose(env: &Env, cache: &AssetsCache, features: &Features, defaults: &ModelRules) -> Option<ModelOutput> {
+pub async fn propose(
+    env: &Env,
+    cache: &AssetsCache,
+    features: &Features,
+    defaults: &ModelRules,
+) -> Option<ModelOutput> {
     if env.cfg.scorer.mode != ScorerMode::Model {
         return None;
     }
@@ -269,7 +309,11 @@ mod tests {
     use super::*;
 
     fn defaults() -> ModelRules {
-        ModelRules { p_hi_default: 0.72, theta_explicit_default: 0.60, p_lo_default: 0.15 }
+        ModelRules {
+            p_hi_default: 0.72,
+            theta_explicit_default: 0.60,
+            p_lo_default: 0.15,
+        }
     }
 
     fn out(p: f64, p_explicit: f64, p_concern: f64) -> ModelOutput {
@@ -312,7 +356,8 @@ mod tests {
         assert!((c.theta_explicit - 0.55).abs() < 1e-12);
         assert!((c.p_lo - 0.4).abs() < 1e-12);
 
-        let c = ScorerCalibration::from_json(br#"{"thresholds":{"p_lo":0.2}}"#, &defaults()).unwrap();
+        let c =
+            ScorerCalibration::from_json(br#"{"thresholds":{"p_lo":0.2}}"#, &defaults()).unwrap();
         assert!((c.p_hi - 0.72).abs() < 1e-12);
         assert!((c.p_lo - 0.2).abs() < 1e-12);
         assert!(ScorerCalibration::from_json(b"not json", &defaults()).is_err());

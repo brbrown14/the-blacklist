@@ -158,7 +158,10 @@ fn one_seed(
 ) -> anyhow::Result<Seed> {
     let mut seeds = Vec::new();
     if let Some(file) = dump {
-        seeds.push(Seed::Dump { file, checkpoint: None });
+        seeds.push(Seed::Dump {
+            file,
+            checkpoint: None,
+        });
     }
     if let Some(key) = listing {
         seeds.push(Seed::Listing { key });
@@ -170,9 +173,14 @@ fn one_seed(
         seeds.push(Seed::Feed { url });
     }
     if let Some(id) = entity {
-        seeds.push(Seed::Entity { entity_id: EntityId(id) });
+        seeds.push(Seed::Entity {
+            entity_id: EntityId(id),
+        });
     }
-    anyhow::ensure!(seeds.len() == 1, "give exactly one of --dump, --listing, --query, --feed, --entity");
+    anyhow::ensure!(
+        seeds.len() == 1,
+        "give exactly one of --dump, --listing, --query, --feed, --entity"
+    );
     Ok(seeds.remove(0))
 }
 
@@ -182,7 +190,15 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
     match cmd {
         Cmd::Connectors => print_json(&ops::connectors(&env).await?),
         Cmd::Status { connector: _ } => print_json(&ops::status(&env).await?),
-        Cmd::Seed { source, dump, listing, query, feed, entity, now } => {
+        Cmd::Seed {
+            source,
+            dump,
+            listing,
+            query,
+            feed,
+            entity,
+            now,
+        } => {
             let seed = one_seed(dump, listing, query, feed, entity)?;
             if now {
                 print_json(&ops::seed_now(&env, &source, seed).await?)
@@ -190,8 +206,15 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
                 print_json(&ops::seed(&env, &source, seed).await?)
             }
         }
-        Cmd::Fetch { entity, connector } => print_json(&ops::fetch_entity(&env, EntityId(entity), connector.as_deref()).await?),
-        Cmd::Url { url, entity, connector, now } => {
+        Cmd::Fetch { entity, connector } => {
+            print_json(&ops::fetch_entity(&env, EntityId(entity), connector.as_deref()).await?)
+        }
+        Cmd::Url {
+            url,
+            entity,
+            connector,
+            now,
+        } => {
             let entity = entity.map(EntityId);
             if now {
                 print_json(&ops::url_now(&env, &url, entity, connector.as_deref()).await?)
@@ -199,22 +222,40 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
                 print_json(&ops::url(&env, &url, entity, connector.as_deref()).await?)
             }
         }
-        Cmd::Pause { domain, hours, reason } => print_json(&ops::pause(&env, &domain, hours, &reason).await?),
+        Cmd::Pause {
+            domain,
+            hours,
+            reason,
+        } => print_json(&ops::pause(&env, &domain, hours, &reason).await?),
         Cmd::Resume { domain } => print_json(&ops::resume(&env, &domain).await?),
-        Cmd::Reparse { connector, since, limit } => {
+        Cmd::Reparse {
+            connector,
+            since,
+            limit,
+        } => {
             let since = since.as_deref().map(parse_ts).transpose()?;
             print_json(&ops::reparse(&env, &connector, since, limit).await?)
         }
-        Cmd::Priority { entity: Some(entity), .. } => print_json(&ops::priority_explain(&env, EntityId(entity)).await?),
-        Cmd::Priority { recompute: true, .. } => {
+        Cmd::Priority {
+            entity: Some(entity),
+            ..
+        } => print_json(&ops::priority_explain(&env, EntityId(entity)).await?),
+        Cmd::Priority {
+            recompute: true, ..
+        } => {
             let n = ops::priority_recompute(&env, true).await?;
             println!("{n} entities re-prioritised");
             Ok(())
         }
         Cmd::Priority { .. } => anyhow::bail!("give --entity <id> or --recompute"),
-        Cmd::Record { connector, reference, tag, dir } => {
-            print_json(&ops::record(&env, &connector, &reference, tag.as_deref(), dir.as_deref()).await?)
-        }
+        Cmd::Record {
+            connector,
+            reference,
+            tag,
+            dir,
+        } => print_json(
+            &ops::record(&env, &connector, &reference, tag.as_deref(), dir.as_deref()).await?,
+        ),
         Cmd::NewsQueries { apply } => print_json(&ops::news_queries(&env, apply).await?),
         Cmd::Smoke => smoke(&env).await,
     }

@@ -94,18 +94,18 @@ class Heartbeat(threading.Thread):
                     log.error("train_run %s is no longer running; stopping", self.run_id)
                     self.lost.set()
                     break
-            except Exception as e:  # database briefly away: try again at the next tick
+            except Exception as e:  # noqa: BLE001 - database briefly away: try again at the next tick
                 log.warning("heartbeat failed: %s", e)
                 try:
                     if conn is not None:
                         conn.close()
-                except Exception:
+                except Exception:  # noqa: BLE001, S110
                     pass
                 conn = None
         if conn is not None:
             try:
                 conn.close()
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     def stop(self) -> None:
@@ -116,7 +116,9 @@ class Heartbeat(threading.Thread):
 
 
 def model_version_exists(conn, version: str) -> bool:
-    return conn.execute("SELECT 1 AS x FROM model_version WHERE version = %s", (version,)).fetchone() is not None
+    return (
+        conn.execute("SELECT 1 AS x FROM model_version WHERE version = %s", (version,)).fetchone() is not None
+    )
 
 
 def latest_data_manifest(conn, role: str) -> Any:

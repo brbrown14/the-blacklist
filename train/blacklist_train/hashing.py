@@ -72,7 +72,9 @@ def version_for(stage: str, combined: str) -> str:
 
 def canonical_json(obj: object) -> bytes:
     """Stable JSON bytes: sorted keys, no spaces, UTF-8 (not ASCII-escaped)."""
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode(
+        "utf-8"
+    )
 
 
 def json_sha256(obj: object) -> str:

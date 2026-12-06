@@ -45,14 +45,19 @@ impl CursorSigner {
     #[must_use]
     pub fn from_secret(secret: &Secret) -> Self {
         if secret.is_empty() {
-            Self { key: random_bytes::<32>().to_vec() }
+            Self {
+                key: random_bytes::<32>().to_vec(),
+            }
         } else {
-            Self { key: secret.expose().as_bytes().to_vec() }
+            Self {
+                key: secret.expose().as_bytes().to_vec(),
+            }
         }
     }
 
     /// From explicit key bytes (tests).
     #[must_use]
+    #[allow(dead_code)]
     pub fn from_key(key: &[u8]) -> Self {
         Self { key: key.to_vec() }
     }
@@ -62,13 +67,18 @@ impl CursorSigner {
     }
 
     /// Encodes `payload` as a cursor of `kind`.
-    pub fn encode<T: Serialize>(&self, kind: &str, payload: &T, now: OffsetDateTime) -> Result<String, ApiError> {
+    pub fn encode<T: Serialize>(
+        &self,
+        kind: &str,
+        payload: &T,
+        now: OffsetDateTime,
+    ) -> Result<String, ApiError> {
         let envelope = Envelope {
             k: kind.to_owned(),
             e: now.unix_timestamp() + CURSOR_TTL_SECS,
-            p: serde_json::to_value(payload).map_err(|e| ApiError::internal(e))?,
+            p: serde_json::to_value(payload).map_err(ApiError::internal)?,
         };
-        let json = serde_json::to_vec(&envelope).map_err(|e| ApiError::internal(e))?;
+        let json = serde_json::to_vec(&envelope).map_err(ApiError::internal)?;
         let body = b64(&json);
         let mac = b64(&self.mac(&body));
         Ok(format!("{body}.{mac}"))
@@ -76,7 +86,12 @@ impl CursorSigner {
 
     /// Decodes a cursor of `kind`. A forged, foreign or expired cursor is a
     /// 400.
-    pub fn decode<T: DeserializeOwned>(&self, kind: &str, cursor: &str, now: OffsetDateTime) -> Result<T, ApiError> {
+    pub fn decode<T: DeserializeOwned>(
+        &self,
+        kind: &str,
+        cursor: &str,
+        now: OffsetDateTime,
+    ) -> Result<T, ApiError> {
         if cursor.len() > 2048 {
             return Err(invalid());
         }
@@ -110,18 +125,44 @@ mod tests {
     #[test]
     fn round_trip() {
         let s = CursorSigner::from_key(b"k");
-        let c = s.encode("search", &Page { q: "burzum".into(), o: 20 }, NOW).unwrap();
+        let c = s
+            .encode(
+                "search",
+                &Page {
+                    q: "burzum".into(),
+                    o: 20,
+                },
+                NOW,
+            )
+            .unwrap();
         assert!(!c.contains("burzum"));
         let back: Page = s.decode("search", &c, NOW).unwrap();
-        assert_eq!(back, Page { q: "burzum".into(), o: 20 });
+        assert_eq!(
+            back,
+            Page {
+                q: "burzum".into(),
+                o: 20
+            }
+        );
     }
 
     #[test]
     fn tampering_wrong_kind_wrong_key_and_expiry_fail() {
         let s = CursorSigner::from_key(b"k");
-        let c = s.encode("search", &Page { q: "x".into(), o: 1 }, NOW).unwrap();
+        let c = s
+            .encode(
+                "search",
+                &Page {
+                    q: "x".into(),
+                    o: 1,
+                },
+                NOW,
+            )
+            .unwrap();
         assert!(s.decode::<Page>("evidence", &c, NOW).is_err());
-        assert!(CursorSigner::from_key(b"other").decode::<Page>("search", &c, NOW).is_err());
+        assert!(CursorSigner::from_key(b"other")
+            .decode::<Page>("search", &c, NOW)
+            .is_err());
         let mut tampered = c.clone();
         tampered.replace_range(0..1, if c.starts_with('A') { "B" } else { "A" });
         assert!(s.decode::<Page>("search", &tampered, NOW).is_err());

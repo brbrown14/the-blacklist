@@ -50,7 +50,8 @@ async fn request(ctx: &Ctx, mode: GpuMode, wait_secs: u64) -> anyhow::Result<()>
     queue::set_gpu_hold(&mut conn, Some(mode), "bb-cli").await?;
     audit::append(
         &mut conn,
-        &audit::AuditEntry::new(audit::actor::system("cli"), "gpu.hold").payload(json!({ "mode": mode.as_str() })),
+        &audit::AuditEntry::new(audit::actor::system("cli"), "gpu.hold")
+            .payload(json!({ "mode": mode.as_str() })),
     )
     .await?;
 
@@ -58,7 +59,10 @@ async fn request(ctx: &Ctx, mode: GpuMode, wait_secs: u64) -> anyhow::Result<()>
     let lock = GpuLock::try_acquire(&env.pool).await?;
     if let Some(mut lock) = lock {
         let running = queue::count_running(lock.conn(), bb_core::jobs::queue::GPU).await?;
-        anyhow::ensure!(running == 0, "{running} gpu job(s) still marked running; wait for the sweeper or cancel them first");
+        anyhow::ensure!(
+            running == 0,
+            "{running} gpu job(s) still marked running; wait for the sweeper or cancel them first"
+        );
         queue::set_gpu_desired(lock.conn(), mode, "bb-cli (no scheduler running)").await?;
         println!("no GPU scheduler is running; wrote gpu_mode.desired = {mode} directly");
         wait_confirmed(&env.pool, mode, wait_secs).await?;
@@ -121,21 +125,46 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
             } else {
                 println!("gpu.enabled:   {}", ctx.cfg.gpu.enabled);
                 println!("desired:       {}", row.desired);
-                println!("actual:        {}{}", row.actual, if row.settled() { "" } else { "   (switch pending: waiting for bb-gpu-agent)" });
-                println!("last change:   {}  {}", bb_core::time::rfc3339(row.changed_at), row.note.as_deref().unwrap_or(""));
+                println!(
+                    "actual:        {}{}",
+                    row.actual,
+                    if row.settled() {
+                        ""
+                    } else {
+                        "   (switch pending: waiting for bb-gpu-agent)"
+                    }
+                );
+                println!(
+                    "last change:   {}  {}",
+                    bb_core::time::rfc3339(row.changed_at),
+                    row.note.as_deref().unwrap_or("")
+                );
                 println!("operator hold: {}", hold.map_or("-", |m| m.as_str()));
                 println!("gpu jobs running: {running}");
             }
             Ok(())
         }
-        Cmd::Mode { mode, now: _, wait_secs } => request(ctx, mode.parse::<GpuMode>()?, wait_secs).await,
-        Cmd::Hold { mode: Some(mode), .. } => request(ctx, mode.parse::<GpuMode>()?, 0).await,
-        Cmd::Hold { mode: None, release } => {
+        Cmd::Mode {
+            mode,
+            now: _,
+            wait_secs,
+        } => request(ctx, mode.parse::<GpuMode>()?, wait_secs).await,
+        Cmd::Hold {
+            mode: Some(mode), ..
+        } => request(ctx, mode.parse::<GpuMode>()?, 0).await,
+        Cmd::Hold {
+            mode: None,
+            release,
+        } => {
             anyhow::ensure!(release, "give a mode to hold, or --release");
             let env = ctx.env().await?;
             let mut conn = bb_db::acquire(&env.pool).await?;
             queue::set_gpu_hold(&mut conn, None, "bb-cli").await?;
-            audit::append(&mut conn, &audit::AuditEntry::new(audit::actor::system("cli"), "gpu.hold_release")).await?;
+            audit::append(
+                &mut conn,
+                &audit::AuditEntry::new(audit::actor::system("cli"), "gpu.hold_release"),
+            )
+            .await?;
             println!("hold released; the GPU scheduler follows its own plan again");
             Ok(())
         }

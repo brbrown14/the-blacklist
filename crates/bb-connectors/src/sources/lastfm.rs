@@ -12,7 +12,8 @@ use bb_core::Result;
 use serde_json::Value;
 
 use crate::connector::{
-    ApiEndpoint, Backfill, Connector, ExtRef, FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc, TextOutput, WeakSignal,
+    ApiEndpoint, Backfill, Connector, ExtRef, FetchRef, FetchRequest, KnownIds, ParseError,
+    ParsedRecords, RawDoc, TextOutput, WeakSignal,
 };
 use crate::sources::musicbrainz::is_mbid;
 use crate::sources::{arr_at, drift, str_at, url_with};
@@ -51,7 +52,10 @@ pub fn top_tags(value: &Value) -> Vec<(String, i64)> {
         .iter()
         .filter_map(|t| {
             // `count` is a number in some responses and a string in others.
-            let count = t.get("count").and_then(|c| c.as_i64().or_else(|| c.as_str().and_then(|s| s.parse().ok())))?;
+            let count = t.get("count").and_then(|c| {
+                c.as_i64()
+                    .or_else(|| c.as_str().and_then(|s| s.parse().ok()))
+            })?;
             Some((str_at(t, &["name"])?.to_lowercase(), count))
         })
         .filter(|(_, count)| *count >= MIN_COUNT)
@@ -88,12 +92,22 @@ impl Connector for LastFm {
     }
 
     fn plan(&self, r: &FetchRef, known: &KnownIds) -> Result<Vec<FetchRequest>> {
-        let base = [("method", "artist.gettoptags"), ("format", "json"), ("autocorrect", "0")];
-        let mbid = r.external_id.as_deref().filter(|i| is_mbid(i)).or_else(|| known.first("mb").filter(|i| is_mbid(i)));
+        let base = [
+            ("method", "artist.gettoptags"),
+            ("format", "json"),
+            ("autocorrect", "0"),
+        ];
+        let mbid = r
+            .external_id
+            .as_deref()
+            .filter(|i| is_mbid(i))
+            .or_else(|| known.first("mb").filter(|i| is_mbid(i)));
         let lookup: Option<(&str, &str)> = match mbid {
             Some(id) => Some(("mbid", id)),
             None => match known.first("lastfm").or(known.name.as_deref()) {
-                Some(name) if known.first("lastfm").is_some() || !known.name_shared => Some(("artist", name)),
+                Some(name) if known.first("lastfm").is_some() || !known.name_shared => {
+                    Some(("artist", name))
+                }
                 _ => None,
             },
         };
@@ -102,7 +116,9 @@ impl Connector for LastFm {
         };
         let mut params: Vec<(&str, &str)> = base.to_vec();
         params.push(pair);
-        Ok(vec![FetchRequest::json(url_with(API, &params)?).tag("toptags")])
+        Ok(vec![
+            FetchRequest::json(url_with(API, &params)?).tag("toptags")
+        ])
     }
 
     fn parse(&self, doc: &RawDoc) -> std::result::Result<ParsedRecords, ParseError> {
@@ -110,7 +126,11 @@ impl Connector for LastFm {
         let mut out = ParsedRecords::default();
         if let Some(code) = value.get("error").and_then(Value::as_i64) {
             // 6 = artist not found: a valid, empty answer.
-            return if code == 6 { Ok(out) } else { Err(ParseError::Malformed(format!("last.fm error {code}"))) };
+            return if code == 6 {
+                Ok(out)
+            } else {
+                Err(ParseError::Malformed(format!("last.fm error {code}")))
+            };
         }
         if value.get("toptags").is_none() {
             return Err(drift("response without `toptags`"));
@@ -123,15 +143,27 @@ impl Connector for LastFm {
         if let Some(artist) = str_at(&value, &["toptags", "@attr", "artist"]) {
             out.self_ids.push(ExtRef::new("lastfm", artist));
         }
-        let listed: Vec<String> = tags.iter().take(MAX_TAGS).map(|(name, count)| format!("{name} ({count})")).collect();
-        out.text = TextOutput::Blocks(vec![TextBlock::field("Last.fm user tags", &listed.join(", "))]);
+        let listed: Vec<String> = tags
+            .iter()
+            .take(MAX_TAGS)
+            .map(|(name, count)| format!("{name} ({count})"))
+            .collect();
+        out.text = TextOutput::Blocks(vec![TextBlock::field(
+            "Last.fm user tags",
+            &listed.join(", "),
+        )]);
         for (name, count) in &tags {
             if let Some((_, signal)) = SIGNAL_TAGS.iter().find(|(tag, _)| tag == name) {
                 let value = (*count as f32 / 100.0).clamp(0.0, 1.0);
                 // Two spellings can map to one signal; keep the stronger.
                 match out.weak.iter_mut().find(|w| w.signal == *signal) {
                     Some(existing) => existing.value = existing.value.max(value),
-                    None => out.weak.push(WeakSignal { subject: None, source: "lastfm".to_owned(), signal: (*signal).to_owned(), value }),
+                    None => out.weak.push(WeakSignal {
+                        subject: None,
+                        source: "lastfm".to_owned(),
+                        signal: (*signal).to_owned(),
+                        value,
+                    }),
                 }
             }
         }
@@ -145,7 +177,12 @@ mod tests {
     use crate::sources::generic_html::test_doc;
 
     fn parse(body: &str) -> std::result::Result<ParsedRecords, ParseError> {
-        LastFm.parse(&test_doc("https://ws.audioscrobbler.com/2.0/?method=artist.gettoptags", "application/json", body.as_bytes(), Some("toptags")))
+        LastFm.parse(&test_doc(
+            "https://ws.audioscrobbler.com/2.0/?method=artist.gettoptags",
+            "application/json",
+            body.as_bytes(),
+            Some("toptags"),
+        ))
     }
 
     #[test]
@@ -158,26 +195,50 @@ mod tests {
         let TextOutput::Blocks(blocks) = &recs.text else {
             panic!("expected blocks");
         };
-        assert_eq!(blocks[0].text, "Last.fm user tags: black metal (100), nsbm (40), national socialist black metal (12)");
+        assert_eq!(
+            blocks[0].text,
+            "Last.fm user tags: black metal (100), nsbm (40), national socialist black metal (12)"
+        );
     }
 
     #[test]
     fn errors() {
-        assert!(parse(r#"{"error":6,"message":"The artist you supplied could not be found"}"#).unwrap().is_empty());
-        assert!(matches!(parse(r#"{"error":29,"message":"Rate limit exceeded"}"#), Err(ParseError::Malformed(_))));
+        assert!(
+            parse(r#"{"error":6,"message":"The artist you supplied could not be found"}"#)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            parse(r#"{"error":29,"message":"Rate limit exceeded"}"#),
+            Err(ParseError::Malformed(_))
+        ));
         assert!(matches!(parse("{}"), Err(ParseError::Drift(_))));
     }
 
     #[test]
     fn plan_prefers_mbid_and_refuses_shared_names() {
-        let bare = FetchRef { kind: EntityKind::Band, external_id: None, url: None, hint: None };
-        let mut known = KnownIds { name: Some("Example".into()), ..KnownIds::default() };
+        let bare = FetchRef {
+            kind: EntityKind::Band,
+            external_id: None,
+            url: None,
+            hint: None,
+        };
+        let mut known = KnownIds {
+            name: Some("Example".into()),
+            ..KnownIds::default()
+        };
         let by_name = LastFm.plan(&bare, &known).unwrap();
         assert!(by_name[0].url.as_str().ends_with("&artist=Example"));
         known.name_shared = true;
         assert!(LastFm.plan(&bare, &known).unwrap().is_empty());
-        known.ids.insert("mb".into(), vec!["0383dadf-2a4e-4d10-a46a-e9e041da8eb3".into()]);
+        known.ids.insert(
+            "mb".into(),
+            vec!["0383dadf-2a4e-4d10-a46a-e9e041da8eb3".into()],
+        );
         let by_id = LastFm.plan(&bare, &known).unwrap();
-        assert!(by_id[0].url.as_str().contains("mbid=0383dadf-2a4e-4d10-a46a-e9e041da8eb3"));
+        assert!(by_id[0]
+            .url
+            .as_str()
+            .contains("mbid=0383dadf-2a4e-4d10-a46a-e9e041da8eb3"));
     }
 }

@@ -25,8 +25,9 @@ def _bins(scores: Sequence[float], bins: int) -> list[np.ndarray]:
     return [part for part in np.array_split(order, bins) if part.size]
 
 
-def expected_calibration_error(scores: Sequence[float], outcomes: Sequence[bool],
-                               bins: int = 10) -> float:
+def expected_calibration_error(
+    scores: Sequence[float], outcomes: Sequence[bool], bins: int = 10
+) -> float:
     """`ECE = Σ_b (n_b / N) · |mean(score)_b − mean(outcome)_b|` over `bins`
     equal-mass bins. NaN for no items."""
     if len(scores) != len(outcomes):
@@ -53,8 +54,9 @@ def brier_score(scores: Sequence[float], outcomes: Sequence[bool]) -> float:
     return float(np.mean((s - y) ** 2))
 
 
-def reliability_table(scores: Sequence[float], outcomes: Sequence[bool],
-                      bins: int = 10) -> list[dict[str, Any]]:
+def reliability_table(
+    scores: Sequence[float], outcomes: Sequence[bool], bins: int = 10
+) -> list[dict[str, Any]]:
     """One row per equal-mass bin: `n`, score range, mean score, observed
     rate with its Wilson interval. The data behind the reliability diagram."""
     s = np.asarray(scores, dtype=np.float64)
@@ -63,16 +65,18 @@ def reliability_table(scores: Sequence[float], outcomes: Sequence[bool],
     for i, idx in enumerate(_bins(scores, bins), start=1):
         positives = int(y[idx].sum())
         low, high = wilson_interval(positives, int(idx.size))
-        rows.append({
-            "bin": i,
-            "n": int(idx.size),
-            "score_min": float(s[idx].min()),
-            "score_max": float(s[idx].max()),
-            "mean_score": float(s[idx].mean()),
-            "observed": positives / int(idx.size),
-            "observed_low": low,
-            "observed_high": high,
-        })
+        rows.append(
+            {
+                "bin": i,
+                "n": int(idx.size),
+                "score_min": float(s[idx].min()),
+                "score_max": float(s[idx].max()),
+                "mean_score": float(s[idx].mean()),
+                "observed": positives / int(idx.size),
+                "observed_low": low,
+                "observed_high": high,
+            }
+        )
     return rows
 
 
@@ -89,9 +93,15 @@ def confidence_usefulness(confidences: Sequence[float], correct: Sequence[bool])
     return float(c[order[-third:]].mean() - c[order[:third]].mean())
 
 
-def calibration_metrics(scores: Sequence[float], outcomes: Sequence[bool], ctx: MetricContext,
-                        suffix: str = "", where: str = "", basis: str = BASIS_CLICKS,
-                        key: str = "calib") -> list[Metric]:
+def calibration_metrics(
+    scores: Sequence[float],
+    outcomes: Sequence[bool],
+    ctx: MetricContext,
+    suffix: str = "",
+    where: str = "",
+    basis: str = BASIS_CLICKS,
+    key: str = "calib",
+) -> list[Metric]:
     """ECE and Brier score with bootstrap intervals."""
     n = len(scores)
     if n == 0:
@@ -106,12 +116,23 @@ def calibration_metrics(scores: Sequence[float], outcomes: Sequence[bool], ctx: 
         return brier_score(list(s[idx]), list(y[idx]))
 
     return [
-        ctx.value(f"{key}.ece{suffix}", f"Expected calibration error{where}",
-                  expected_calibration_error(scores, outcomes), n=n,
-                  ci=ctx.bootstrap(ece_stat, n), basis=basis, target="≤ 0.05",
-                  note="10 equal-mass bins; a regression signal at this n, not a precise "
-                       "measurement"),
-        ctx.value(f"{key}.brier{suffix}", f"Brier score{where}", brier_score(scores, outcomes),
-                  n=n, ci=ctx.bootstrap(brier_stat, n), basis=basis,
-                  target="not worse than the active scorer by more than 0.01"),
+        ctx.value(
+            f"{key}.ece{suffix}",
+            f"Expected calibration error{where}",
+            expected_calibration_error(scores, outcomes),
+            n=n,
+            ci=ctx.bootstrap(ece_stat, n),
+            basis=basis,
+            target="≤ 0.05",
+            note="10 equal-mass bins; a regression signal at this n, not a precise measurement",
+        ),
+        ctx.value(
+            f"{key}.brier{suffix}",
+            f"Brier score{where}",
+            brier_score(scores, outcomes),
+            n=n,
+            ci=ctx.bootstrap(brier_stat, n),
+            basis=basis,
+            target="not worse than the active scorer by more than 0.01",
+        ),
     ]

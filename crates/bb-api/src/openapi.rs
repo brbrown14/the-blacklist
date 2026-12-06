@@ -1,4 +1,4 @@
-//! The OpenAPI 3.1 description of the public API, served at
+//! The `OpenAPI` 3.1 description of the public API, served at
 //! `/api/v1/openapi.json` and printed by `bb-api --openapi`.
 //!
 //! DEVIATION: the document is written by hand as a JSON value instead of
@@ -96,12 +96,21 @@ fn operation(
     errors: &[(&str, &str)],
 ) -> Value {
     let mut responses = Map::new();
-    responses.insert(ok.0.to_owned(), json!({"description": ok.1, "content": json_body(ok.2)}));
+    responses.insert(
+        ok.0.to_owned(),
+        json!({"description": ok.1, "content": json_body(ok.2)}),
+    );
     for (status, description) in errors {
         responses.insert((*status).to_owned(), problem(description));
     }
-    responses.insert("429".to_owned(), problem("Rate limit reached; see Retry-After."));
-    responses.insert("503".to_owned(), problem("Temporarily unavailable; see Retry-After."));
+    responses.insert(
+        "429".to_owned(),
+        problem("Rate limit reached; see Retry-After."),
+    );
+    responses.insert(
+        "503".to_owned(),
+        problem("Temporarily unavailable; see Retry-After."),
+    );
     let mut op = json!({"operationId": id, "summary": summary, "parameters": params, "responses": responses});
     if let Some(schema) = request {
         op["requestBody"] = json!({"required": true, "content": json_body(schema)});
@@ -340,7 +349,13 @@ fn operation_for(method: &str, path: &str) -> Value {
     let not_found = ("404", "No such resource.");
     let invalid = ("422", "A parameter or field is invalid.");
     let cursor = || query_param("cursor", string(), "Opaque cursor from the previous page.");
-    let limit = || query_param("limit", json!({"type": "integer", "minimum": 1}), "Page size.");
+    let limit = || {
+        query_param(
+            "limit",
+            json!({"type": "integer", "minimum": 1}),
+            "Page size.",
+        )
+    };
     match (method, path) {
         ("get", "/bands") => operation(
             "searchBands",
@@ -349,7 +364,11 @@ fn operation_for(method: &str, path: &str) -> Value {
                 json!({"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 2, "maxLength": 100}}),
                 limit(),
                 cursor(),
-                query_param("country", json!({"type": "string", "minLength": 2, "maxLength": 2}), "ISO 3166-1 alpha-2."),
+                query_param(
+                    "country",
+                    json!({"type": "string", "minLength": 2, "maxLength": 2}),
+                    "ISO 3166-1 alpha-2.",
+                ),
             ],
             None,
             ("200", "One page of results.", schema_ref("SearchPage")),
@@ -380,7 +399,15 @@ fn operation_for(method: &str, path: &str) -> Value {
         ("get", "/bands/{id}/graph") => operation(
             "getBandGraph",
             "Documented associations around a band",
-            vec![id(), query_param("depth", json!({"type": "integer", "minimum": 1, "maximum": 2}), "Hops from the band."), query_param("kinds", string(), "Comma-separated edge kinds.")],
+            vec![
+                id(),
+                query_param(
+                    "depth",
+                    json!({"type": "integer", "minimum": 1, "maximum": 2}),
+                    "Hops from the band.",
+                ),
+                query_param("kinds", string(), "Comma-separated edge kinds."),
+            ],
             None,
             ("200", "Nodes and edges.", schema_ref("Graph")),
             &[moved, not_found, invalid],
@@ -399,7 +426,13 @@ fn operation_for(method: &str, path: &str) -> Value {
             vec![id(), challenge_header()],
             None,
             ("202", "Recorded.", schema_ref("AnalysisRequested")),
-            &[moved, not_found, ("409", "Analysed recently."), ("422", "The challenge is invalid."), ("428", "A challenge is required.")],
+            &[
+                moved,
+                not_found,
+                ("409", "Analysed recently."),
+                ("422", "The challenge is invalid."),
+                ("428", "A challenge is required."),
+            ],
         ),
         ("post", "/disputes") => operation(
             "createDispute",
@@ -407,7 +440,13 @@ fn operation_for(method: &str, path: &str) -> Value {
             vec![challenge_header()],
             Some(schema_ref("NewDispute")),
             ("201", "Dispute opened.", schema_ref("DisputeCreated")),
-            &[("400", "Malformed JSON."), ("413", "Body too large."), ("415", "Not JSON."), invalid, ("428", "A challenge is required.")],
+            &[
+                ("400", "Malformed JSON."),
+                ("413", "Body too large."),
+                ("415", "Not JSON."),
+                invalid,
+                ("428", "A challenge is required."),
+            ],
         ),
         ("get", "/disputes/{public_ref}") => operation(
             "getDisputeStatus",
@@ -423,7 +462,13 @@ fn operation_for(method: &str, path: &str) -> Value {
             vec![challenge_header()],
             Some(schema_ref("NewTip")),
             ("202", "Received.", schema_ref("TipReceived")),
-            &[("400", "Malformed JSON."), ("413", "Body too large."), ("415", "Not JSON."), invalid, ("428", "A challenge is required.")],
+            &[
+                ("400", "Malformed JSON."),
+                ("413", "Body too large."),
+                ("415", "Not JSON."),
+                invalid,
+                ("428", "A challenge is required."),
+            ],
         ),
         ("get", "/sources/{doc_id}") => operation(
             "getSource",
@@ -437,7 +482,11 @@ fn operation_for(method: &str, path: &str) -> Value {
             "getChallenge",
             "A proof-of-work challenge for the forms",
             vec![
-                query_param("for", json!({"type": "string", "enum": ["request-analysis", "tips", "disputes"]}), "The form."),
+                query_param(
+                    "for",
+                    json!({"type": "string", "enum": ["request-analysis", "tips", "disputes"]}),
+                    "The form.",
+                ),
                 query_param("entity_id", uuid(), "The band the form is about."),
             ],
             None,
@@ -463,13 +512,15 @@ fn operation_for(method: &str, path: &str) -> Value {
     }
 }
 
-/// The OpenAPI 3.1 document of the public API. `public_origin` is the
+/// The `OpenAPI` 3.1 document of the public API. `public_origin` is the
 /// absolute origin of the public site; empty gives a relative server URL.
 #[must_use]
 pub fn document(public_origin: &str) -> Value {
     let mut paths = Map::new();
     for (method, path) in PATHS {
-        let entry = paths.entry((*path).to_owned()).or_insert_with(|| Value::Object(Map::new()));
+        let entry = paths
+            .entry((*path).to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(item) = entry {
             item.insert((*method).to_owned(), operation_for(method, path));
         }

@@ -20,7 +20,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 
-use super::ctx::{check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_date, parse_id, read_json, record, required_text, Params, Rec};
+use super::ctx::{
+    check_etag, clean, conflict, invalid, json_with_etag, page_body, parse_date, parse_id,
+    read_json, record, required_text, Params, Rec,
+};
 use super::{enqueue_rescore, AdminState};
 use crate::auth::{Actor, Permission};
 use crate::error::{ApiError, ApiResult};
@@ -92,11 +95,13 @@ struct CreateBody {
 }
 
 fn parse_type(field: &str, raw: Option<&str>) -> ApiResult<ClaimType> {
-    raw.and_then(|r| r.parse::<ClaimType>().ok()).ok_or_else(|| invalid(field, "invalid", "Choose a claim type from the list."))
+    raw.and_then(|r| r.parse::<ClaimType>().ok())
+        .ok_or_else(|| invalid(field, "invalid", "Choose a claim type from the list."))
 }
 
 fn parse_polarity(field: &str, raw: Option<&str>) -> ApiResult<ClaimPolarity> {
-    raw.and_then(|r| r.parse::<ClaimPolarity>().ok()).ok_or_else(|| invalid(field, "invalid", "Choose a polarity from the list."))
+    raw.and_then(|r| r.parse::<ClaimPolarity>().ok())
+        .ok_or_else(|| invalid(field, "invalid", "Choose a polarity from the list."))
 }
 
 fn parse_reason_code(raw: Option<&str>) -> ApiResult<&'static str> {
@@ -119,14 +124,18 @@ pub fn split_context(text: &str, start: usize, end: usize) -> Option<(&str, &str
 }
 
 async fn locked(conn: &mut Conn, id: ClaimId, headers: &HeaderMap) -> ApiResult<ClaimRow> {
-    let row = review::claim_lock(conn, id).await?.ok_or_else(|| ApiError::not_found("No claim has this ID."))?;
+    let row = review::claim_lock(conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No claim has this ID."))?;
     check_etag(headers, &row.etag)?;
     Ok(row)
 }
 
 async fn claim_body(st: &AdminState, id: ClaimId) -> ApiResult<Value> {
     let mut conn = st.conn().await?;
-    review::claim_json(&mut conn, id).await?.ok_or_else(|| ApiError::not_found("No claim has this ID."))
+    review::claim_json(&mut conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No claim has this ID."))
 }
 
 fn snapshot(row: &ClaimRow) -> Value {
@@ -134,14 +143,29 @@ fn snapshot(row: &ClaimRow) -> Value {
 }
 
 /// `GET /claims/{id}`
-pub async fn detail(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn detail(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::View)?;
     let id: ClaimId = parse_id(&id, "claim")?;
     let mut conn = st.conn().await?;
-    let mut body = review::claim_json(&mut conn, id).await?.ok_or_else(|| ApiError::not_found("No claim has this ID."))?;
-    let chunk_id = body.get("chunk_id").and_then(Value::as_str).and_then(|s| s.parse::<ChunkId>().ok());
-    let start = body.get("quote_start").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok());
-    let end = body.get("quote_end").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok());
+    let mut body = review::claim_json(&mut conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No claim has this ID."))?;
+    let chunk_id = body
+        .get("chunk_id")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<ChunkId>().ok());
+    let start = body
+        .get("quote_start")
+        .and_then(Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok());
+    let end = body
+        .get("quote_end")
+        .and_then(Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok());
     let mut context = Value::Null;
     if let (Some(chunk_id), Some(start), Some(end)) = (chunk_id, start, end) {
         if let Some(chunk) = review::chunk_text(&mut conn, chunk_id).await? {
@@ -170,7 +194,8 @@ pub async fn rejected_subject(
     let (limit, offset) = p.page()?;
     let days = p.parse::<i32>("days")?.unwrap_or(30).clamp(1, 365);
     let mut conn = st.conn().await?;
-    let items = review::rejected_subject_claims(&mut conn, days, st.now(), limit + 1, offset).await?;
+    let items =
+        review::rejected_subject_claims(&mut conn, days, st.now(), limit + 1, offset).await?;
     Ok(Json(page_body(items, limit, offset)))
 }
 
@@ -185,12 +210,42 @@ async fn do_reclassify(
     now: OffsetDateTime,
 ) -> ApiResult<ClaimId> {
     if claim_type == row.claim_type && polarity == row.polarity {
-        return Err(invalid("claim_type", "unchanged", "The corrected type and polarity equal the current ones."));
+        return Err(invalid(
+            "claim_type",
+            "unchanged",
+            "The corrected type and polarity equal the current ones.",
+        ));
     }
     let new_id = ClaimId::new();
-    let key = review::human_dedup_key(row.subject_entity_id, claim_type, polarity, row.doc_id, &row.quote, row.quote_start);
-    review::set_claim_review(conn, row.id, ReviewStatus::Rejected, actor.id(), note.as_deref(), now).await?;
-    review::clone_claim_as_human(conn, row.id, new_id, claim_type, polarity, actor.id(), now, note.as_deref(), &key).await?;
+    let key = review::human_dedup_key(
+        row.subject_entity_id,
+        claim_type,
+        polarity,
+        row.doc_id,
+        &row.quote,
+        row.quote_start,
+    );
+    review::set_claim_review(
+        conn,
+        row.id,
+        ReviewStatus::Rejected,
+        actor.id(),
+        note.as_deref(),
+        now,
+    )
+    .await?;
+    review::clone_claim_as_human(
+        conn,
+        row.id,
+        new_id,
+        claim_type,
+        polarity,
+        actor.id(),
+        now,
+        note.as_deref(),
+        &key,
+    )
+    .await?;
     review::pin_doc(conn, row.doc_id).await?;
     record(
         conn,
@@ -235,24 +290,58 @@ pub async fn decide(
             if let Some(c) = &input.corrected {
                 let claim_type = parse_type("corrected.claim_type", c.claim_type.as_deref())?;
                 let polarity = parse_polarity("corrected.polarity", c.polarity.as_deref())?;
-                let new_id = do_reclassify(&mut tx, &actor, &row, claim_type, polarity, note, now).await?;
+                let new_id =
+                    do_reclassify(&mut tx, &actor, &row, claim_type, polarity, note, now).await?;
                 bb_db::commit(tx).await?;
-                return Ok(json_with_etag(StatusCode::CREATED, claim_body(&st, new_id).await?));
+                return Ok(json_with_etag(
+                    StatusCode::CREATED,
+                    claim_body(&st, new_id).await?,
+                ));
             }
             if row.review_status == ReviewStatus::Approved {
                 return Err(conflict("unchanged", "This claim is already approved."));
             }
             if changing && note.is_none() {
-                return Err(invalid("note", "required", "Changing an earlier decision needs a note."));
+                return Err(invalid(
+                    "note",
+                    "required",
+                    "Changing an earlier decision needs a note.",
+                ));
             }
-            review::set_claim_review(&mut tx, id, ReviewStatus::Approved, actor.id(), note.as_deref(), now).await?;
+            review::set_claim_review(
+                &mut tx,
+                id,
+                ReviewStatus::Approved,
+                actor.id(),
+                note.as_deref(),
+                now,
+            )
+            .await?;
             // A claim the chain did not verify is not usable for scoring even
             // when approved; the reviewer's approval adopts it as their own.
             let mut adopted: Option<ClaimId> = None;
             if !row.usable_when_approved() {
                 let new_id = ClaimId::new();
-                let key = review::human_dedup_key(row.subject_entity_id, row.claim_type, row.polarity, row.doc_id, &row.quote, row.quote_start);
-                review::clone_claim_as_human(&mut tx, id, new_id, row.claim_type, row.polarity, actor.id(), now, note.as_deref(), &key).await?;
+                let key = review::human_dedup_key(
+                    row.subject_entity_id,
+                    row.claim_type,
+                    row.polarity,
+                    row.doc_id,
+                    &row.quote,
+                    row.quote_start,
+                );
+                review::clone_claim_as_human(
+                    &mut tx,
+                    id,
+                    new_id,
+                    row.claim_type,
+                    row.polarity,
+                    actor.id(),
+                    now,
+                    note.as_deref(),
+                    &key,
+                )
+                .await?;
                 adopted = Some(new_id);
             }
             review::pin_doc(&mut tx, row.doc_id).await?;
@@ -271,7 +360,11 @@ pub async fn decide(
         }
         Some("rejected") => {
             if input.corrected.is_some() {
-                return Err(invalid("corrected", "not_allowed", "A correction goes with an approval."));
+                return Err(invalid(
+                    "corrected",
+                    "not_allowed",
+                    "A correction goes with an approval.",
+                ));
             }
             let code = parse_reason_code(input.reason_code.as_deref())?;
             if row.review_status == ReviewStatus::Rejected {
@@ -280,7 +373,15 @@ pub async fn decide(
             if note.is_none() && (changing || note_required(code)) {
                 return Err(invalid("note", "required", "This decision needs a note."));
             }
-            review::set_claim_review(&mut tx, id, ReviewStatus::Rejected, actor.id(), note.as_deref(), now).await?;
+            review::set_claim_review(
+                &mut tx,
+                id,
+                ReviewStatus::Rejected,
+                actor.id(),
+                note.as_deref(),
+                now,
+            )
+            .await?;
             record(
                 &mut tx,
                 &actor,
@@ -296,7 +397,13 @@ pub async fn decide(
         }
         _ => return Err(invalid("decision", "invalid", "Use approved or rejected.")),
     }
-    enqueue_rescore(&mut tx, row.subject_entity_id, "claim_review", priority::STAFF).await?;
+    enqueue_rescore(
+        &mut tx,
+        row.subject_entity_id,
+        "claim_review",
+        priority::STAFF,
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(json_with_etag(StatusCode::OK, claim_body(&st, id).await?))
 }
@@ -318,9 +425,13 @@ pub async fn reclassify(
     let now = st.now();
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
-    let new_id = do_reclassify(&mut tx, &actor, &row, claim_type, polarity, Some(note), now).await?;
+    let new_id =
+        do_reclassify(&mut tx, &actor, &row, claim_type, polarity, Some(note), now).await?;
     bb_db::commit(tx).await?;
-    Ok(json_with_etag(StatusCode::CREATED, claim_body(&st, new_id).await?))
+    Ok(json_with_etag(
+        StatusCode::CREATED,
+        claim_body(&st, new_id).await?,
+    ))
 }
 
 /// `POST /claims/{id}/translation-flag`: `wrong: true` takes the machine
@@ -336,25 +447,39 @@ pub async fn translation_flag(
     actor.require(Permission::ReviewClaim)?;
     let id: ClaimId = parse_id(&id, "claim")?;
     let input: FlagBody = read_json(&body)?;
-    let wrong = input.wrong.ok_or_else(|| invalid("wrong", "required", "Send wrong: true or false."))?;
+    let wrong = input
+        .wrong
+        .ok_or_else(|| invalid("wrong", "required", "Send wrong: true or false."))?;
     let now = st.now();
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     let (before, after) = if wrong {
         let Some(current) = row.translation.clone() else {
-            return Err(conflict("no_translation", "This claim shows no translation."));
+            return Err(conflict(
+                "no_translation",
+                "This claim shows no translation.",
+            ));
         };
         review::set_claim_translation(&mut tx, id, None).await?;
         (json!({ "translation": current }), json!({ "wrong": true }))
     } else {
         if row.translation.is_some() {
-            return Err(conflict("not_flagged", "The translation of this claim is not flagged."));
+            return Err(conflict(
+                "not_flagged",
+                "The translation of this claim is not flagged.",
+            ));
         }
         let Some(previous) = review::last_flagged_translation(&mut tx, id).await? else {
-            return Err(conflict("not_flagged", "There is no flagged translation to restore."));
+            return Err(conflict(
+                "not_flagged",
+                "There is no flagged translation to restore.",
+            ));
         };
         review::set_claim_translation(&mut tx, id, Some(&previous)).await?;
-        (json!({ "translation": null }), json!({ "wrong": false, "restored": true }))
+        (
+            json!({ "translation": null }),
+            json!({ "wrong": false, "restored": true }),
+        )
     };
     record(
         &mut tx,
@@ -368,51 +493,88 @@ pub async fn translation_flag(
             .after(after),
     )
     .await?;
-    bb_db::notify(&mut tx, bb_db::channels::PUBLIC_INVALIDATE, &row.subject_entity_id.to_string()).await?;
+    bb_db::notify(
+        &mut tx,
+        bb_db::channels::PUBLIC_INVALIDATE,
+        &row.subject_entity_id.to_string(),
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(json_with_etag(StatusCode::OK, claim_body(&st, id).await?))
 }
 
 /// `POST /claims`: a claim the reviewer adds by selecting text in a chunk.
-pub async fn create(State(st): State<AdminState>, Extension(actor): Extension<Actor>, body: Bytes) -> ApiResult<Response> {
+pub async fn create(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    body: Bytes,
+) -> ApiResult<Response> {
     actor.require(Permission::ReviewClaim)?;
     let input: CreateBody = read_json(&body)?;
     let subject: EntityId = input
         .subject_entity_id
         .as_deref()
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| invalid("subject_entity_id", "invalid", "Give the entity the claim is about."))?;
-    let chunk_id: ChunkId =
-        input.chunk_id.as_deref().and_then(|s| s.parse().ok()).ok_or_else(|| invalid("chunk_id", "invalid", "Give the chunk."))?;
+        .ok_or_else(|| {
+            invalid(
+                "subject_entity_id",
+                "invalid",
+                "Give the entity the claim is about.",
+            )
+        })?;
+    let chunk_id: ChunkId = input
+        .chunk_id
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| invalid("chunk_id", "invalid", "Give the chunk."))?;
     let claim_type = parse_type("claim_type", input.claim_type.as_deref())?;
     let polarity = parse_polarity("polarity", input.polarity.as_deref())?;
     let note = required_text("note", input.note.as_deref(), 1)?;
-    let related: Option<EntityId> = match clean(input.related_entity_id.as_deref()) {
-        None => None,
-        Some(r) => Some(r.parse().map_err(|_| invalid("related_entity_id", "invalid", "This is not an entity ID."))?),
-    };
+    let related: Option<EntityId> =
+        match clean(input.related_entity_id.as_deref()) {
+            None => None,
+            Some(r) => Some(r.parse().map_err(|_| {
+                invalid("related_entity_id", "invalid", "This is not an entity ID.")
+            })?),
+        };
     let event_date = match clean(input.event_date.as_deref()) {
         None => None,
-        Some(d) => Some(parse_date(&d).ok_or_else(|| invalid("event_date", "invalid", "Use YYYY-MM-DD."))?),
+        Some(d) => Some(
+            parse_date(&d).ok_or_else(|| invalid("event_date", "invalid", "Use YYYY-MM-DD."))?,
+        ),
     };
     let event_precision = match (event_date, clean(input.event_precision.as_deref())) {
         (None, _) => DatePrecision::Unknown,
         (Some(_), None) => DatePrecision::Day,
-        (Some(_), Some(p)) => p.parse::<DatePrecision>().map_err(|_| invalid("event_precision", "invalid", "Use day, month or year."))?,
+        (Some(_), Some(p)) => p
+            .parse::<DatePrecision>()
+            .map_err(|_| invalid("event_precision", "invalid", "Use day, month or year."))?,
     };
     let now = st.now();
     let mut tx = st.begin().await?;
     bb_db::repo::entity::get(&mut tx, subject)
         .await?
         .ok_or_else(|| invalid("subject_entity_id", "unknown", "No entity has this ID."))?;
-    let chunk =
-        review::chunk_text(&mut tx, chunk_id).await?.ok_or_else(|| invalid("chunk_id", "unknown", "No chunk has this ID."))?;
-    let offsets = input.quote_start.zip(input.quote_end).and_then(|(s, e)| Some((usize::try_from(s).ok()?, usize::try_from(e).ok()?)));
+    let chunk = review::chunk_text(&mut tx, chunk_id)
+        .await?
+        .ok_or_else(|| invalid("chunk_id", "unknown", "No chunk has this ID."))?;
+    let offsets = input
+        .quote_start
+        .zip(input.quote_end)
+        .and_then(|(s, e)| Some((usize::try_from(s).ok()?, usize::try_from(e).ok()?)));
     let Some((start, end)) = offsets else {
-        return Err(invalid("quote_start", "invalid", "Give quote_start and quote_end as byte offsets."));
+        return Err(invalid(
+            "quote_start",
+            "invalid",
+            "Give quote_start and quote_end as byte offsets.",
+        ));
     };
     let Some((_, quote, _)) = split_context(&chunk.text, start, end) else {
-        return Err(invalid("quote_start", "boundary", "The offsets must lie inside the chunk, on character boundaries."));
+        return Err(invalid(
+            "quote_start",
+            "boundary",
+            "The offsets must lie inside the chunk, on character boundaries.",
+        ));
     };
     if quote.trim().is_empty() {
         return Err(invalid("quote_start", "empty", "The selection is empty."));
@@ -420,12 +582,24 @@ pub async fn create(State(st): State<AdminState>, Extension(actor): Extension<Ac
     let (effective_date, effective_precision, effective_source) = match event_date {
         Some(d) => (Some(d), event_precision, EffectiveSource::Event),
         None => match chunk.published_at {
-            Some(p) => (Some(p.date()), DatePrecision::Day, EffectiveSource::Published),
-            None => (Some(chunk.first_seen_at.date()), DatePrecision::Day, EffectiveSource::FirstSeen),
+            Some(p) => (
+                Some(p.date()),
+                DatePrecision::Day,
+                EffectiveSource::Published,
+            ),
+            None => (
+                Some(chunk.first_seen_at.date()),
+                DatePrecision::Day,
+                EffectiveSource::FirstSeen,
+            ),
         },
     };
     let (Ok(quote_start), Ok(quote_end)) = (i32::try_from(start), i32::try_from(end)) else {
-        return Err(invalid("quote_start", "range", "The offsets are too large."));
+        return Err(invalid(
+            "quote_start",
+            "range",
+            "The offsets are too large.",
+        ));
     };
     let id = ClaimId::new();
     let new = NewHumanClaim {
@@ -449,26 +623,40 @@ pub async fn create(State(st): State<AdminState>, Extension(actor): Extension<Ac
         staff: actor.id(),
         at: now,
         note: Some(note.clone()),
-        dedup_key: review::human_dedup_key(subject, claim_type, polarity, chunk.doc_id, quote, quote_start),
+        dedup_key: review::human_dedup_key(
+            subject,
+            claim_type,
+            polarity,
+            chunk.doc_id,
+            quote,
+            quote_start,
+        ),
     };
     review::insert_human_claim(&mut tx, &new).await?;
     record(
         &mut tx,
         &actor,
         now,
-        Rec::new("claim.create_manual", "claim").id(id.0).entity(subject).reason(Some(note)).after(json!({
-            "decision": "manual",
-            "reason_code": null,
-            "claim_type": claim_type.as_str(),
-            "polarity": polarity.as_str(),
-            "doc_id": chunk.doc_id,
-            "chunk_id": chunk_id,
-        })),
+        Rec::new("claim.create_manual", "claim")
+            .id(id.0)
+            .entity(subject)
+            .reason(Some(note))
+            .after(json!({
+                "decision": "manual",
+                "reason_code": null,
+                "claim_type": claim_type.as_str(),
+                "polarity": polarity.as_str(),
+                "doc_id": chunk.doc_id,
+                "chunk_id": chunk_id,
+            })),
     )
     .await?;
     enqueue_rescore(&mut tx, subject, "claim_review", priority::STAFF).await?;
     bb_db::commit(tx).await?;
-    Ok(json_with_etag(StatusCode::CREATED, claim_body(&st, id).await?))
+    Ok(json_with_etag(
+        StatusCode::CREATED,
+        claim_body(&st, id).await?,
+    ))
 }
 
 /// `POST /documents/{doc_id}/claims/reject`: rejects every pending claim of
@@ -489,9 +677,13 @@ pub async fn bulk_reject(
     if review::snapshot_info(&mut tx, doc_id).await?.is_none() {
         return Err(ApiError::not_found("No document has this ID."));
     }
-    let changed = review::reject_pending_claims_of_doc(&mut tx, doc_id, actor.id(), &note, now).await?;
+    let changed =
+        review::reject_pending_claims_of_doc(&mut tx, doc_id, actor.id(), &note, now).await?;
     if changed.is_empty() {
-        return Err(conflict("nothing_pending", "This document has no pending claims."));
+        return Err(conflict(
+            "nothing_pending",
+            "This document has no pending claims.",
+        ));
     }
     let claim_ids: Vec<ClaimId> = changed.iter().map(|(c, _)| *c).collect();
     let mut entities: Vec<EntityId> = changed.iter().map(|(_, e)| *e).collect();
@@ -511,7 +703,9 @@ pub async fn bulk_reject(
         enqueue_rescore(&mut tx, *e, "claim_review", priority::STAFF).await?;
     }
     bb_db::commit(tx).await?;
-    Ok(Json(json!({ "rejected": claim_ids.len(), "claim_ids": claim_ids, "entities": entities.len() })))
+    Ok(Json(
+        json!({ "rejected": claim_ids.len(), "claim_ids": claim_ids, "entities": entities.len() }),
+    ))
 }
 
 #[cfg(test)]
@@ -521,7 +715,10 @@ mod tests {
     #[test]
     fn context_split_respects_boundaries() {
         let text = "Größe: the band said so.";
-        assert_eq!(split_context(text, 9, 17), Some(("Größe: ", "the band", " said so.")));
+        assert_eq!(
+            split_context(text, 9, 17),
+            Some(("Größe: ", "the band", " said so."))
+        );
         // Offset 3 is inside "ö" (two bytes).
         assert_eq!(split_context(text, 3, 8), None);
         assert_eq!(split_context(text, 5, 5), None);

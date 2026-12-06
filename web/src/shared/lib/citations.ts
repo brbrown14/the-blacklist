@@ -6,8 +6,7 @@
  */
 
 export type SummarySegment =
-  | { kind: "text"; text: string }
-  | { kind: "citation"; claimId: string; number: number };
+  { kind: "text"; text: string } | { kind: "citation"; claimId: string; number: number };
 
 /** Claim IDs are UUIDs; the pattern is lenient about case and length. */
 const MARKER = /\[c:([0-9A-Za-z_-]{1,64})\]/g;

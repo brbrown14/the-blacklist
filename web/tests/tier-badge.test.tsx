@@ -49,7 +49,7 @@ describe("<TierBadge>", () => {
 
   it("gives each variant a different icon shape", () => {
     const shapes = new Set<string>();
-    const cases: [("published" | "none" | "pending"), number | null][] = [
+    const cases: ["published" | "none" | "pending", number | null][] = [
       ["published", 0],
       ["published", 1],
       ["published", 2],
@@ -73,6 +73,8 @@ describe("<TierBadge>", () => {
 
   it("renders the meaning line from the contract", () => {
     render(<TierMeaning state="published" tier={0} />);
-    expect(screen.getByText(wording.tier.find((t) => t.tier === 0)?.meaning ?? "")).toBeInTheDocument();
+    expect(
+      screen.getByText(wording.tier.find((t) => t.tier === 0)?.meaning ?? ""),
+    ).toBeInTheDocument();
   });
 });

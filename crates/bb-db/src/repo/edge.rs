@@ -131,7 +131,11 @@ pub async fn upsert(conn: &mut Conn, e: &NewEdge) -> Result<Option<EdgeId>> {
     } else {
         (e.src_id, e.dst_id)
     };
-    let attrs = if e.attrs.is_object() { e.attrs.clone() } else { Value::Object(serde_json::Map::new()) };
+    let attrs = if e.attrs.is_object() {
+        e.attrs.clone()
+    } else {
+        Value::Object(serde_json::Map::new())
+    };
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO edge (id, src_id, dst_id, kind, start_date, end_date, start_precision, end_precision,
                            via_release_id, attrs, source, source_doc_id)
@@ -165,8 +169,14 @@ pub async fn upsert(conn: &mut Conn, e: &NewEdge) -> Result<Option<EdgeId>> {
 }
 
 /// Edges that touch an entity in either direction, optionally of some kinds.
-pub async fn list_for_entity(conn: &mut Conn, id: EntityId, kinds: Option<&[EdgeKind]>, limit: i64) -> Result<Vec<Edge>> {
-    let kinds: Option<Vec<String>> = kinds.map(|k| k.iter().map(|k| k.as_str().to_owned()).collect());
+pub async fn list_for_entity(
+    conn: &mut Conn,
+    id: EntityId,
+    kinds: Option<&[EdgeKind]>,
+    limit: i64,
+) -> Result<Vec<Edge>> {
+    let kinds: Option<Vec<String>> =
+        kinds.map(|k| k.iter().map(|k| k.as_str().to_owned()).collect());
     let rows: Vec<EdgeRow> = sqlx::query_as(crate::dynsql(&format!(
         "SELECT {COLS} FROM edge
          WHERE (src_id = $1 OR dst_id = $1) AND ($2::text[] IS NULL OR kind::text = ANY($2))

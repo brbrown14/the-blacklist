@@ -107,7 +107,11 @@ pub fn demand_term(search_demand: i32) -> f32 {
 
 /// Staleness term: 1 when never crawled, else `min(1, age / interval)`.
 #[must_use]
-pub fn staleness_term(oldest_fetch: Option<OffsetDateTime>, now: OffsetDateTime, interval_days: f64) -> f32 {
+pub fn staleness_term(
+    oldest_fetch: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    interval_days: f64,
+) -> f32 {
     match oldest_fetch {
         None => 1.0,
         Some(at) => {
@@ -136,11 +140,20 @@ pub fn priority_score(proximity: f32, demand: f32, staleness: f32, coverage: f32
 /// The entity-only reference used for scheduled and backfill fetches.
 #[must_use]
 pub fn entity_ref(kind: EntityKind) -> FetchRef {
-    FetchRef { kind, external_id: None, url: None, hint: None }
+    FetchRef {
+        kind,
+        external_id: None,
+        url: None,
+        hint: None,
+    }
 }
 
 /// Requests per hour the backfill of one connector may add.
-async fn hourly_budget(ingest: &Ingest, conn: &mut bb_db::Conn, connector: &dyn Connector) -> Result<i64> {
+async fn hourly_budget(
+    ingest: &Ingest,
+    conn: &mut bb_db::Conn,
+    connector: &dyn Connector,
+) -> Result<i64> {
     let cfg = &ingest.env.cfg;
     let mut per_hour: i64 = match connector.primary_domain() {
         Some(domain) => match repo::source::get_domain(conn, domain).await? {
@@ -158,7 +171,11 @@ async fn hourly_budget(ingest: &Ingest, conn: &mut bb_db::Conn, connector: &dyn 
         },
         None => 60,
     };
-    if let Some(cap) = cfg.connectors.get(connector.name()).and_then(|c| c.daily_cap) {
+    if let Some(cap) = cfg
+        .connectors
+        .get(connector.name())
+        .and_then(|c| c.daily_cap)
+    {
         per_hour = per_hour.min(i64::from(cap) / 24);
     }
     Ok(per_hour.clamp(0, 5000))
@@ -188,9 +205,23 @@ pub async fn tick(env: &Env) -> Result<u64> {
                 continue;
             }
         };
-        let usable = ingest.registry.get(&due.connector).is_some_and(|c| c.applies_to(kind)) && ingest.registry.is_enabled(&due.connector);
+        let usable = ingest
+            .registry
+            .get(&due.connector)
+            .is_some_and(|c| c.applies_to(kind))
+            && ingest.registry.is_enabled(&due.connector);
         let mut tx = bb_db::begin(&env.pool).await?;
-        if usable && enqueue_fetch(&mut tx, &due.connector, &entity_ref(kind), Some(entity), due_priority(due.tier), None).await? {
+        if usable
+            && enqueue_fetch(
+                &mut tx,
+                &due.connector,
+                &entity_ref(kind),
+                Some(entity),
+                due_priority(due.tier),
+                None,
+            )
+            .await?
+        {
             enqueued += 1;
         }
         // Disabled connectors are held back too, so they do not fill every
@@ -211,7 +242,11 @@ pub async fn tick(env: &Env) -> Result<u64> {
                 continue;
             }
         };
-        let prio = if matches!(seed, Seed::Dump { .. }) { crate::handlers::PRIORITY_DUMP } else { PRIORITY_FEED };
+        let prio = if matches!(seed, Seed::Dump { .. }) {
+            crate::handlers::PRIORITY_DUMP
+        } else {
+            PRIORITY_FEED
+        };
         let mut tx = bb_db::begin(&env.pool).await?;
         if enqueue_discover(&mut tx, &feed.connector, &seed, prio).await? {
             enqueued += 1;
@@ -228,21 +263,42 @@ pub async fn tick(env: &Env) -> Result<u64> {
             Backfill::WithExternalId(source) => Some(source),
         };
         let budget = hourly_budget(&ingest, &mut conn, connector.as_ref()).await?;
-        let waiting = repo::crawl::count_ready_fetch(&mut conn, connector.name(), BACKFILL_BAND_MAX).await?;
+        let waiting =
+            repo::crawl::count_ready_fetch(&mut conn, connector.name(), BACKFILL_BAND_MAX).await?;
         let room = budget - waiting;
         if room <= 0 {
             continue;
         }
-        let kinds: Vec<String> = EntityKind::ALL.iter().filter(|k| connector.applies_to(**k)).map(|k| k.as_str().to_owned()).collect();
-        let candidates =
-            repo::crawl::backfill_candidates(&mut conn, connector.name(), &kinds, id_source, OUT_OF_SCOPE_MIN_SCORE, room).await?;
+        let kinds: Vec<String> = EntityKind::ALL
+            .iter()
+            .filter(|k| connector.applies_to(**k))
+            .map(|k| k.as_str().to_owned())
+            .collect();
+        let candidates = repo::crawl::backfill_candidates(
+            &mut conn,
+            connector.name(),
+            &kinds,
+            id_source,
+            OUT_OF_SCOPE_MIN_SCORE,
+            room,
+        )
+        .await?;
         for c in candidates {
             let Ok(kind) = c.kind.parse::<EntityKind>() else {
                 continue;
             };
             let entity = EntityId(c.entity_id);
             let mut tx = bb_db::begin(&env.pool).await?;
-            if enqueue_fetch(&mut tx, connector.name(), &entity_ref(kind), Some(entity), backfill_priority(c.crawl_priority), None).await? {
+            if enqueue_fetch(
+                &mut tx,
+                connector.name(),
+                &entity_ref(kind),
+                Some(entity),
+                backfill_priority(c.crawl_priority),
+                None,
+            )
+            .await?
+            {
                 enqueued += 1;
             }
             repo::crawl::mark_queued(&mut tx, entity, connector.name(), hold).await?;

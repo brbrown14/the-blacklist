@@ -85,7 +85,7 @@ texting_robots = "0.2"
 zstd = "0.13"
 sha2 = "0.10"
 scraper = "0.21"
-quick-xml = { version = "0.37", features = ["serialize"] }
+quick-xml = { version = "0.42", features = ["serialize"] }
 feed-rs = "2"
 flate2 = "1"
 oauth2 = "5"
@@ -120,7 +120,6 @@ clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 insta = { version = "1", features = ["json"] }
 wiremock = "0.6"
 proptest = "1"
-testcontainers = "0.23"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -134,6 +133,24 @@ module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
+# Judgement-call pedantic lints that this code base does not follow: numeric
+# casts in scoring and metrics code, long handler functions, wide config
+# structs. Everything else in `pedantic` stays on.
+assert_is_empty = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+format_push_string = "allow"
+implicit_hasher = "allow"
+items_after_statements = "allow"
+many_single_char_names = "allow"
+match_same_arms = "allow"
+missing_fields_in_debug = "allow"
+needless_pass_by_value = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+type_complexity = "allow"
 
 [profile.release]
 lto = "thin"

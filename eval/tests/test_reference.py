@@ -58,8 +58,14 @@ def test_quote_must_match_its_byte_offsets(snapshot: Path) -> None:
 
 def test_quote_length_is_counted_in_bytes(snapshot: Path) -> None:
     # "Zwölf Zeichen" is 13 characters and 14 bytes in UTF-8
-    edit_rows(snapshot / "claims.jsonl", "ref_claim_id", "rc-0003",
-              quote="Zwölf Zeichen", quote_start=0, quote_end=14)
+    edit_rows(
+        snapshot / "claims.jsonl",
+        "ref_claim_id",
+        "rc-0003",
+        quote="Zwölf Zeichen",
+        quote_start=0,
+        quote_end=14,
+    )
     assert load_reference(snapshot).errors == []
 
 
@@ -109,8 +115,9 @@ def test_missing_file(snapshot: Path) -> None:
 
 
 def test_manifest_hash_mismatch(snapshot: Path) -> None:
-    edit_json(snapshot / "manifest.json",
-              lambda data: data.update(sha256={"bands.jsonl": "0" * 64}))
+    edit_json(
+        snapshot / "manifest.json", lambda data: data.update(sha256={"bands.jsonl": "0" * 64})
+    )
     ref = load_reference(snapshot, strict=False)
     assert "manifest.sha256" in codes(ref, "error")
 
@@ -123,8 +130,10 @@ def test_shared_document_is_a_leakage_warning(snapshot: Path) -> None:
 
 
 def test_cross_split_link_is_a_leakage_warning(snapshot: Path) -> None:
-    edit_json(snapshot / "splits.json",
-              lambda data: data["cross_split_links"].append({"a": B1, "b": B5, "kind": "member"}))
+    edit_json(
+        snapshot / "splits.json",
+        lambda data: data["cross_split_links"].append({"a": B1, "b": B5, "kind": "member"}),
+    )
     ref = load_reference(snapshot)
     assert "leakage.cross_split_links" in codes(ref, "warning")
     assert ref.linked_ref_ids() == {B1, B5}
@@ -163,15 +172,20 @@ def test_seeded_split_is_deterministic() -> None:
 
 def test_new_group_rules() -> None:
     # a group larger than 25 goes to train whatever the hash says
-    assert assign_new_group("b-mb-x", 1, contains_serious=False, serious_counts={},
-                            size=26) == "train"
+    assert (
+        assign_new_group("b-mb-x", 1, contains_serious=False, serious_counts={}, size=26) == "train"
+    )
     # test holds 0 of 9 serious bands (target 20%): the next serious group goes there
-    assert assign_new_group("b-mb-x", 1, contains_serious=True,
-                            serious_counts={"train": 6, "val": 3, "test": 0}) == "test"
+    assert (
+        assign_new_group(
+            "b-mb-x", 1, contains_serious=True, serious_counts={"train": 6, "val": 3, "test": 0}
+        )
+        == "test"
+    )
     # without a serious band the hash decides
-    assert assign_new_group("b-mb-x", 1, contains_serious=False,
-                            serious_counts={"train": 6, "val": 3, "test": 0}) \
-        == seeded_split("b-mb-x", 1)
+    assert assign_new_group(
+        "b-mb-x", 1, contains_serious=False, serious_counts={"train": 6, "val": 3, "test": 0}
+    ) == seeded_split("b-mb-x", 1)
 
 
 def test_trim_span() -> None:

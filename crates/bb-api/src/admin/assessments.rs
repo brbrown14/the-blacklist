@@ -15,7 +15,10 @@ use bb_db::{channels, Conn};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::ctx::{check_etag, clean, conflict, invalid, json_with_etag, parse_id, read_json, record, required_text, Rec};
+use super::ctx::{
+    check_etag, clean, conflict, invalid, json_with_etag, parse_id, read_json, record,
+    required_text, Rec,
+};
 use super::{enqueue_rescore, AdminState};
 use crate::auth::{Actor, Permission};
 use crate::error::{ApiError, ApiResult};
@@ -57,7 +60,10 @@ pub fn rule_fired(rule_trace: &Value, id: &str) -> bool {
             Value::Array(items) => items.iter().any(|r| match r {
                 Value::String(s) => s == id,
                 Value::Object(o) => {
-                    let name = o.get("id").or_else(|| o.get("rule")).and_then(Value::as_str);
+                    let name = o
+                        .get("id")
+                        .or_else(|| o.get("rule"))
+                        .and_then(Value::as_str);
                     name == Some(id) && o.get("fired").and_then(Value::as_bool).unwrap_or(true)
                 }
                 _ => false,
@@ -70,7 +76,9 @@ pub fn rule_fired(rule_trace: &Value, id: &str) -> bool {
             _ => false,
         }
     };
-    ["rules", "hard_rules", "fired"].iter().any(|k| rule_trace.get(*k).is_some_and(check))
+    ["rules", "hard_rules", "fired"]
+        .iter()
+        .any(|k| rule_trace.get(*k).is_some_and(check))
 }
 
 /// Whether an override from `model_tier` to `tier` is permitted by the hard
@@ -95,19 +103,33 @@ pub fn blocking_reasons(rule_trace: &Value) -> Vec<String> {
     rule_trace
         .get("review_reasons")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).filter(|r| *r != "tier_requires_review").map(str::to_owned).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|r| *r != "tier_requires_review")
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-async fn locked(conn: &mut Conn, id: AssessmentId, headers: &HeaderMap) -> ApiResult<AssessmentRow> {
-    let row = review::assessment_lock(conn, id).await?.ok_or_else(|| ApiError::not_found("No assessment has this ID."))?;
+async fn locked(
+    conn: &mut Conn,
+    id: AssessmentId,
+    headers: &HeaderMap,
+) -> ApiResult<AssessmentRow> {
+    let row = review::assessment_lock(conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No assessment has this ID."))?;
     check_etag(headers, &row.etag)?;
     Ok(row)
 }
 
 async fn respond(st: &AdminState, id: AssessmentId, status: StatusCode) -> ApiResult<Response> {
     let mut conn = st.conn().await?;
-    let body = review::assessment_json(&mut conn, id).await?.ok_or_else(|| ApiError::not_found("No assessment has this ID."))?;
+    let body = review::assessment_json(&mut conn, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("No assessment has this ID."))?;
     Ok(json_with_etag(status, body))
 }
 
@@ -120,13 +142,27 @@ async fn rescore_neighbours(conn: &mut Conn, row: &AssessmentRow) -> ApiResult<(
 
 async fn ready_to_publish(conn: &mut Conn, row: &AssessmentRow) -> ApiResult<()> {
     if !review::assessment_is_newest(conn, row.id, row.entity_id).await? {
-        return Err(conflict("superseded", "A newer assessment exists for this entity."));
+        return Err(conflict(
+            "superseded",
+            "A newer assessment exists for this entity.",
+        ));
     }
-    if bb_db::queue::is_live(conn, &format!("{}:{}", kind::ASSESSMENT_SCORE, row.entity_id)).await? {
-        return Err(conflict("rescore_pending", "A re-score of this entity is pending. Wait for it and reload."));
+    if bb_db::queue::is_live(
+        conn,
+        &format!("{}:{}", kind::ASSESSMENT_SCORE, row.entity_id),
+    )
+    .await?
+    {
+        return Err(conflict(
+            "rescore_pending",
+            "A re-score of this entity is pending. Wait for it and reload.",
+        ));
     }
     if review::decisive_claims_unapproved(conn, row.id).await? > 0 {
-        return Err(conflict("decisive_claims_pending", "Every decisive claim must be approved first."));
+        return Err(conflict(
+            "decisive_claims_pending",
+            "Every decisive claim must be approved first.",
+        ));
     }
     Ok(())
 }
@@ -136,7 +172,11 @@ fn second_reviewer_required(detail: &str) -> ApiError {
 }
 
 /// `GET /assessments/{id}`
-pub async fn detail(State(st): State<AdminState>, Extension(actor): Extension<Actor>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn detail(
+    State(st): State<AdminState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     actor.require(Permission::View)?;
     respond(&st, parse_id(&id, "assessment")?, StatusCode::OK).await
 }
@@ -152,16 +192,27 @@ pub async fn set_override(
     actor.require(Permission::Override)?;
     let id: AssessmentId = parse_id(&id, "assessment")?;
     let input: OverrideBody = read_json(&body)?;
-    let tier = input.tier.filter(|t| (0..=4).contains(t)).ok_or_else(|| invalid("tier", "range", "Choose a tier from 0 to 4."))?;
+    let tier = input
+        .tier
+        .filter(|t| (0..=4).contains(t))
+        .ok_or_else(|| invalid("tier", "range", "Choose a tier from 0 to 4."))?;
     let reason = required_text("reason", input.reason.as_deref(), 20)?;
     let now = st.now();
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     if tier == row.tier {
-        return Err(invalid("tier", "same_as_model", "This is the tier the rules already give. Clear the override instead."));
+        return Err(invalid(
+            "tier",
+            "same_as_model",
+            "This is the tier the rules already give. Clear the override instead.",
+        ));
     }
     if !override_allowed(&row.rule_trace, row.tier, tier) {
-        return Err(invalid("tier", "hard_rules", "The hard rules do not permit raising this assessment to that tier."));
+        return Err(invalid(
+            "tier",
+            "hard_rules",
+            "The hard rules do not permit raising this assessment to that tier.",
+        ));
     }
     let target = apply_override(&mut tx, &row, Some(tier), Some(&reason)).await?;
     record(
@@ -186,7 +237,12 @@ pub async fn set_override(
 // DEVIATION: the docs do not say how an override reaches a result that is
 // already public. Editing the public row would change the site without a
 // publish step or a history entry, so the change becomes a new assessment.
-async fn apply_override(conn: &mut Conn, row: &AssessmentRow, tier: Option<i16>, reason: Option<&str>) -> ApiResult<AssessmentId> {
+async fn apply_override(
+    conn: &mut Conn,
+    row: &AssessmentRow,
+    tier: Option<i16>,
+    reason: Option<&str>,
+) -> ApiResult<AssessmentId> {
     match row.status {
         AssessmentStatus::Draft | AssessmentStatus::InReview => {
             review::set_override(conn, row.id, tier, reason).await?;
@@ -195,13 +251,19 @@ async fn apply_override(conn: &mut Conn, row: &AssessmentRow, tier: Option<i16>,
         }
         AssessmentStatus::Published => {
             if !review::assessment_is_newest(conn, row.id, row.entity_id).await? {
-                return Err(conflict("newer_assessment", "A newer assessment is waiting for review. Decide that one."));
+                return Err(conflict(
+                    "newer_assessment",
+                    "A newer assessment is waiting for review. Decide that one.",
+                ));
             }
             let new_id = AssessmentId::new();
             review::clone_for_review(conn, row.id, new_id, tier, reason).await?;
             Ok(new_id)
         }
-        _ => Err(conflict("not_open", "This assessment is no longer current.")),
+        _ => Err(conflict(
+            "not_open",
+            "This assessment is no longer current.",
+        )),
     }
 }
 
@@ -252,7 +314,10 @@ pub async fn approve(
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     if row.status != AssessmentStatus::InReview {
-        return Err(conflict("not_in_review", "Only an assessment in review can be approved."));
+        return Err(conflict(
+            "not_in_review",
+            "Only an assessment in review can be approved.",
+        ));
     }
     ready_to_publish(&mut tx, &row).await?;
     let tier = row.effective_tier();
@@ -269,17 +334,33 @@ pub async fn approve(
                     &mut tx,
                     &actor,
                     now,
-                    Rec::new("assessment.approve_first", "assessment").id(id.0).entity(row.entity_id).reason(note).before(base),
+                    Rec::new("assessment.approve_first", "assessment")
+                        .id(id.0)
+                        .entity(row.entity_id)
+                        .reason(note)
+                        .before(base),
                 )
                 .await?;
                 false
             }
             Some(first) => {
                 if first == actor.id() {
-                    return Err(second_reviewer_required("The second approval must come from a different reviewer."));
+                    return Err(second_reviewer_required(
+                        "The second approval must come from a different reviewer.",
+                    ));
                 }
                 actor.require_step_up(now)?;
-                assessment::publish(&mut tx, id, &actor.audit_actor(), Some(first), Some(actor.id()), None, note.as_deref(), now).await?;
+                assessment::publish(
+                    &mut tx,
+                    id,
+                    &actor.audit_actor(),
+                    Some(first),
+                    Some(actor.id()),
+                    None,
+                    note.as_deref(),
+                    now,
+                )
+                .await?;
                 record(
                     &mut tx,
                     &actor,
@@ -300,10 +381,25 @@ pub async fn approve(
         if tier == 4 {
             actor.require_step_up(now)?;
         }
-        if row.override_tier.is_some() && reviewers >= 2 && review::override_setter(&mut tx, id).await? == Some(actor.id()) {
-            return Err(second_reviewer_required("You set this override; another reviewer must approve it."));
+        if row.override_tier.is_some()
+            && reviewers >= 2
+            && review::override_setter(&mut tx, id).await? == Some(actor.id())
+        {
+            return Err(second_reviewer_required(
+                "You set this override; another reviewer must approve it.",
+            ));
         }
-        assessment::publish(&mut tx, id, &actor.audit_actor(), Some(actor.id()), None, None, note.as_deref(), now).await?;
+        assessment::publish(
+            &mut tx,
+            id,
+            &actor.audit_actor(),
+            Some(actor.id()),
+            None,
+            None,
+            note.as_deref(),
+            now,
+        )
+        .await?;
         record(
             &mut tx,
             &actor,
@@ -341,21 +437,32 @@ pub async fn mark_reviewed(
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     if row.status != AssessmentStatus::Published || row.reviewed_by.is_some() {
-        return Err(conflict("not_unreviewed", "Only a published, unreviewed result can be marked reviewed."));
+        return Err(conflict(
+            "not_unreviewed",
+            "Only a published, unreviewed result can be marked reviewed.",
+        ));
     }
     let blocking = blocking_reasons(&row.rule_trace);
     if !blocking.is_empty() {
-        return Err(ApiError::conflict("This result has review reasons that need a full review.")
-            .with_extra(json!({ "code": "blocking_review_reasons", "reasons": blocking })));
+        return Err(
+            ApiError::conflict("This result has review reasons that need a full review.")
+                .with_extra(json!({ "code": "blocking_review_reasons", "reasons": blocking })),
+        );
     }
     if review::decisive_claims_unapproved(&mut tx, id).await? > 0 {
-        return Err(conflict("decisive_claims_pending", "Every decisive claim must be approved first."));
+        return Err(conflict(
+            "decisive_claims_pending",
+            "Every decisive claim must be approved first.",
+        ));
     }
     if row.effective_tier() == 4 {
         actor.require_step_up(now)?;
     }
     if !review::mark_reviewed(&mut tx, id, actor.id()).await? {
-        return Err(conflict("not_unreviewed", "Somebody else reviewed this result first."));
+        return Err(conflict(
+            "not_unreviewed",
+            "Somebody else reviewed this result first.",
+        ));
     }
     record(
         &mut tx,
@@ -372,7 +479,12 @@ pub async fn mark_reviewed(
     if row.effective_tier() >= 3 {
         rescore_neighbours(&mut tx, &row).await?;
     }
-    bb_db::notify(&mut tx, channels::PUBLIC_INVALIDATE, &row.entity_id.to_string()).await?;
+    bb_db::notify(
+        &mut tx,
+        channels::PUBLIC_INVALIDATE,
+        &row.entity_id.to_string(),
+    )
+    .await?;
     bb_db::commit(tx).await?;
     respond(&st, id, StatusCode::OK).await
 }
@@ -393,7 +505,10 @@ pub async fn send_back(
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     if row.status != AssessmentStatus::InReview || row.reviewed_by.is_none() {
-        return Err(conflict("no_first_approval", "This assessment has no first approval to send back."));
+        return Err(conflict(
+            "no_first_approval",
+            "This assessment has no first approval to send back.",
+        ));
     }
     review::clear_approvals(&mut tx, id).await?;
     record(
@@ -426,8 +541,17 @@ pub async fn withdraw(
     let now = st.now();
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
-    if !matches!(row.status, AssessmentStatus::Draft | AssessmentStatus::InReview | AssessmentStatus::Published | AssessmentStatus::Disputed) {
-        return Err(conflict("not_open", "This assessment is already superseded or withdrawn."));
+    if !matches!(
+        row.status,
+        AssessmentStatus::Draft
+            | AssessmentStatus::InReview
+            | AssessmentStatus::Published
+            | AssessmentStatus::Disputed
+    ) {
+        return Err(conflict(
+            "not_open",
+            "This assessment is already superseded or withdrawn.",
+        ));
     }
     assessment::withdraw(&mut tx, id, &actor.audit_actor(), &reason, now).await?;
     record(
@@ -467,17 +591,30 @@ pub async fn republish(
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     if row.status != AssessmentStatus::Withdrawn {
-        return Err(conflict("not_withdrawn", "Only a withdrawn assessment can be republished."));
+        return Err(conflict(
+            "not_withdrawn",
+            "Only a withdrawn assessment can be republished.",
+        ));
     }
     if row.effective_tier() == 4 {
         actor.require_step_up(now)?;
     }
     if !review::assessment_is_newest(&mut tx, id, row.entity_id).await? {
-        return Err(conflict("newer_assessment", "A newer assessment exists for this entity."));
+        return Err(conflict(
+            "newer_assessment",
+            "A newer assessment exists for this entity.",
+        ));
     }
     let override_reason = review::override_reason(&mut tx, id).await?;
     let new_id = AssessmentId::new();
-    review::clone_for_review(&mut tx, id, new_id, row.override_tier, override_reason.as_deref()).await?;
+    review::clone_for_review(
+        &mut tx,
+        id,
+        new_id,
+        row.override_tier,
+        override_reason.as_deref(),
+    )
+    .await?;
     assessment::publish(
         &mut tx,
         new_id,
@@ -518,13 +655,18 @@ pub async fn hold(
     actor.require(Permission::Unpublish)?;
     let id: AssessmentId = parse_id(&id, "assessment")?;
     let input: HoldBody = read_json(&body)?;
-    let hold = input.hold.ok_or_else(|| invalid("hold", "required", "Send hold: true or false."))?;
+    let hold = input
+        .hold
+        .ok_or_else(|| invalid("hold", "required", "Send hold: true or false."))?;
     let reason = required_text("reason", input.reason.as_deref(), 5)?;
     let now = st.now();
     let mut tx = st.begin().await?;
     let row = locked(&mut tx, id, &headers).await?;
     if row.status != AssessmentStatus::Published {
-        return Err(conflict("not_published", "Only a published assessment can be held."));
+        return Err(conflict(
+            "not_published",
+            "Only a published assessment can be held.",
+        ));
     }
     if row.publish_hold == hold {
         return Err(conflict("unchanged", "The hold is already in this state."));
@@ -554,9 +696,18 @@ mod tests {
     #[test]
     fn rule_trace_shapes() {
         assert!(rule_fired(&json!({ "rules": ["HR-30"] }), "HR-30"));
-        assert!(rule_fired(&json!({ "rules": [{ "id": "HR-40", "fired": true }] }), "HR-40"));
-        assert!(!rule_fired(&json!({ "rules": [{ "id": "HR-40", "fired": false }] }), "HR-40"));
-        assert!(rule_fired(&json!({ "hard_rules": { "HR-30": { "fired": true } } }), "HR-30"));
+        assert!(rule_fired(
+            &json!({ "rules": [{ "id": "HR-40", "fired": true }] }),
+            "HR-40"
+        ));
+        assert!(!rule_fired(
+            &json!({ "rules": [{ "id": "HR-40", "fired": false }] }),
+            "HR-40"
+        ));
+        assert!(rule_fired(
+            &json!({ "hard_rules": { "HR-30": { "fired": true } } }),
+            "HR-30"
+        ));
         assert!(!rule_fired(&json!({}), "HR-30"));
     }
 

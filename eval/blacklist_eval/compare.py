@@ -25,11 +25,16 @@ def band_snapshot(run: Run) -> dict[str, dict[str, Any]]:
     `dedup_key` to `[claim_type, verdict, usable]`."""
     out: dict[str, dict[str, Any]] = {}
     for band in run.bands:
-        out[band.ref_id] = {"tier": band.predicted_tier, "model_tier": band.model_tier,
-                            "rule_trace": band.rule_trace, "claims": {}}
+        out[band.ref_id] = {
+            "tier": band.predicted_tier,
+            "model_tier": band.model_tier,
+            "rule_trace": band.rule_trace,
+            "claims": {},
+        }
     for claim in run.claims:
-        entry = out.setdefault(claim.ref_id, {"tier": None, "model_tier": None,
-                                              "rule_trace": {}, "claims": {}})
+        entry = out.setdefault(
+            claim.ref_id, {"tier": None, "model_tier": None, "rule_trace": {}, "claims": {}}
+        )
         entry["claims"][claim.dedup_key] = [claim.claim_type, claim.verdict, claim.usable]
     return out
 
@@ -67,15 +72,19 @@ class Baseline:
 
 def baseline_from_run(run: Run, doc: MetricsDoc) -> Baseline:
     """A baseline from a loaded run and its metrics."""
-    return Baseline(label=run.meta.run_id, stamps=run.meta.stamps(), bands=band_snapshot(run),
-                    doc=doc, run=run)
+    return Baseline(
+        label=run.meta.run_id, stamps=run.meta.stamps(), bands=band_snapshot(run), doc=doc, run=run
+    )
 
 
 def baseline_from_file(path: Path) -> Baseline:
     """A baseline from a committed file (`eval/baselines/ci.json`)."""
     raw = read_json(path)
-    if not isinstance(raw, dict) or raw.get("schema") != SCHEMA_VERSION \
-            or not isinstance(raw.get("bands"), dict):
+    if (
+        not isinstance(raw, dict)
+        or raw.get("schema") != SCHEMA_VERSION
+        or not isinstance(raw.get("bands"), dict)
+    ):
         raise DataError(f"{path}: not a baseline file of schema {SCHEMA_VERSION}")
     stamps = {k: str(raw.get(k)) for k in ("reference", "corpus_id", "split", "provider")}
     models = raw.get("models")
@@ -109,9 +118,16 @@ class Comparison:
             "warnings": self.warnings,
             "tier_changes": self.tier_changes,
             "claim_changes": self.claim_changes,
-            "mcnemar": {k: {"worse": m.worse, "better": m.better, "same": m.same,
-                            "p_value": m.p_value, "direction": m.direction}
-                        for k, m in self.mcnemar.items()},
+            "mcnemar": {
+                k: {
+                    "worse": m.worse,
+                    "better": m.better,
+                    "same": m.same,
+                    "p_value": m.p_value,
+                    "direction": m.direction,
+                }
+                for k, m in self.mcnemar.items()
+            },
             "newly_wrong": self.newly_wrong,
             "metrics": {m.key: m.to_json() for m in self.metrics},
         }
@@ -121,8 +137,13 @@ class Comparison:
 _MUST_MATCH = ("reference", "corpus_id", "provider", "split")
 
 
-def compare(run: Run, doc: MetricsDoc, base: Baseline, reviewed: dict[str, int],
-            sealed: set[str] | None = None) -> Comparison:
+def compare(
+    run: Run,
+    doc: MetricsDoc,
+    base: Baseline,
+    reviewed: dict[str, int],
+    sealed: set[str] | None = None,
+) -> Comparison:
     """Compares `run` with `base`.
 
     `reviewed`: `ref_id → reviewed tier` of the gated reference bands.
@@ -138,8 +159,10 @@ def compare(run: Run, doc: MetricsDoc, base: Baseline, reviewed: dict[str, int],
         if key in base.stamps and a != b:
             out.stamp_diff.append((key, a, b))
             if key in _MUST_MATCH:
-                out.warnings.append(f"{key} differs (baseline {a}, new {b}): comparisons are "
-                                    "only sound on the same corpus, reference, split and provider")
+                out.warnings.append(
+                    f"{key} differs (baseline {a}, new {b}): comparisons are "
+                    "only sound on the same corpus, reference, split and provider"
+                )
 
     new_bands = band_snapshot(run)
     touching = 0
@@ -154,12 +177,16 @@ def compare(run: Run, doc: MetricsDoc, base: Baseline, reviewed: dict[str, int],
             if old_tier in C.APPROVAL_TIERS or new_tier in C.APPROVAL_TIERS:
                 touching += 1
             if ref_id not in sealed:
-                out.tier_changes.append({
-                    "ref_id": ref_id, "baseline_tier": old_tier, "new_tier": new_tier,
-                    "reviewed_tier": reviewed.get(ref_id),
-                    "baseline_rule_trace": None if old is None else old.get("rule_trace"),
-                    "new_rule_trace": None if new is None else new.get("rule_trace"),
-                })
+                out.tier_changes.append(
+                    {
+                        "ref_id": ref_id,
+                        "baseline_tier": old_tier,
+                        "new_tier": new_tier,
+                        "reviewed_tier": reviewed.get(ref_id),
+                        "baseline_rule_trace": None if old is None else old.get("rule_trace"),
+                        "new_rule_trace": None if new is None else new.get("rule_trace"),
+                    }
+                )
         old_claims = {} if old is None else dict(old.get("claims") or {})
         new_claims = {} if new is None else dict(new.get("claims") or {})
         for key in sorted(set(old_claims) | set(new_claims)):
@@ -169,8 +196,15 @@ def compare(run: Run, doc: MetricsDoc, base: Baseline, reviewed: dict[str, int],
             n_claims += 1
             if ref_id not in sealed:
                 kind = "added" if before is None else "removed" if after is None else "changed"
-                out.claim_changes.append({"ref_id": ref_id, "dedup_key": key, "kind": kind,
-                                          "baseline": before, "new": after})
+                out.claim_changes.append(
+                    {
+                        "ref_id": ref_id,
+                        "dedup_key": key,
+                        "kind": kind,
+                        "baseline": before,
+                        "new": after,
+                    }
+                )
 
     common = [r for r in sorted(reviewed) if r in new_bands and r in base.bands]
     base_ok = [base.bands[r].get("tier") == reviewed[r] for r in common]
@@ -178,8 +212,12 @@ def compare(run: Run, doc: MetricsDoc, base: Baseline, reviewed: dict[str, int],
     if common:
         out.mcnemar["tier"] = mcnemar_exact(base_ok, new_ok)
         out.mcnemar["serious"] = mcnemar_exact(
-            [(base.bands[r].get("tier") in C.SERIOUS) == (reviewed[r] in C.SERIOUS) for r in common],
-            [(new_bands[r].get("tier") in C.SERIOUS) == (reviewed[r] in C.SERIOUS) for r in common])
+            [
+                (base.bands[r].get("tier") in C.SERIOUS) == (reviewed[r] in C.SERIOUS)
+                for r in common
+            ],
+            [(new_bands[r].get("tier") in C.SERIOUS) == (reviewed[r] in C.SERIOUS) for r in common],
+        )
     newly_wrong = [r for r, b, n in zip(common, base_ok, new_ok, strict=True) if b and not n]
     out.newly_wrong = [r for r in newly_wrong if r not in sealed]
 
@@ -193,19 +231,34 @@ def compare(run: Run, doc: MetricsDoc, base: Baseline, reviewed: dict[str, int],
             a, b = old_items.get(stage) or {}, new_items.get(stage) or {}
             ids = sorted(set(a) & set(b))
             if ids:
-                out.mcnemar[stage] = mcnemar_exact([bool(a[i]) for i in ids],
-                                                   [bool(b[i]) for i in ids])
+                out.mcnemar[stage] = mcnemar_exact(
+                    [bool(a[i]) for i in ids], [bool(b[i]) for i in ids]
+                )
                 new_claim_wrong += out.mcnemar[stage].worse
 
     out.metrics = [
-        ctx.count("compare.tier_changes", "Bands whose tier changed vs the baseline", n_tier,
-                  basis=BASIS_SYSTEM),
-        ctx.count("compare.tier_changes_134", "Tier changes into or out of {1, 3, 4}", touching,
-                  basis=BASIS_SYSTEM),
-        ctx.count("compare.claim_changes", "Claims added, removed or changed vs the baseline",
-                  n_claims, basis=BASIS_SYSTEM),
-        ctx.count("compare.new_reviewed_disagreements",
-                  "Reviewed decisions the baseline agreed with and the new run contradicts",
-                  len(newly_wrong) + new_claim_wrong),
+        ctx.count(
+            "compare.tier_changes",
+            "Bands whose tier changed vs the baseline",
+            n_tier,
+            basis=BASIS_SYSTEM,
+        ),
+        ctx.count(
+            "compare.tier_changes_134",
+            "Tier changes into or out of {1, 3, 4}",
+            touching,
+            basis=BASIS_SYSTEM,
+        ),
+        ctx.count(
+            "compare.claim_changes",
+            "Claims added, removed or changed vs the baseline",
+            n_claims,
+            basis=BASIS_SYSTEM,
+        ),
+        ctx.count(
+            "compare.new_reviewed_disagreements",
+            "Reviewed decisions the baseline agreed with and the new run contradicts",
+            len(newly_wrong) + new_claim_wrong,
+        ),
     ]
     return out

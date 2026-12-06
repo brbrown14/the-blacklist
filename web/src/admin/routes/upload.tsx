@@ -14,7 +14,16 @@ import { useForm } from "react-hook-form";
 
 import { uploadManualSource } from "../api/endpoints";
 import type { ManualUploadResult } from "../api/types";
-import { Button, EmptyState, ErrorNotice, Field, Notice, PageHeader, TextArea, TextInput } from "../components/ui";
+import {
+  Button,
+  EmptyState,
+  ErrorNotice,
+  Field,
+  Notice,
+  PageHeader,
+  TextArea,
+  TextInput,
+} from "../components/ui";
 import { formatBytes } from "../lib/format";
 import { useCan } from "../lib/me";
 import { reasonLength, uploadFileError } from "../lib/validators";
@@ -157,18 +166,27 @@ export function UploadScreen(): ReactElement {
               aria-invalid={invalid || undefined}
               {...register("url", {
                 validate: (v) =>
-                  isHttpUrl(v) ? true : "Enter the full address, starting with http:// or https://.",
+                  isHttpUrl(v)
+                    ? true
+                    : "Enter the full address, starting with http:// or https://.",
               })}
             />
           )}
         </Field>
         <Field label="Title (optional)">
-          {({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} {...register("title")} />}
+          {({ id, describedBy }) => (
+            <TextInput id={id} aria-describedby={describedBy} {...register("title")} />
+          )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Published on (optional)">
             {({ id, describedBy }) => (
-              <TextInput id={id} type="date" aria-describedby={describedBy} {...register("publishedAt")} />
+              <TextInput
+                id={id}
+                type="date"
+                aria-describedby={describedBy}
+                {...register("publishedAt")}
+              />
             )}
           </Field>
           <Field
@@ -188,8 +206,13 @@ export function UploadScreen(): ReactElement {
             )}
           </Field>
         </div>
-        <Field label="Entity ID (optional)" hint="Links the document to an entity so it is analysed for it first.">
-          {({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} {...register("entityId")} />}
+        <Field
+          label="Entity ID (optional)"
+          hint="Links the document to an entity so it is analysed for it first."
+        >
+          {({ id, describedBy }) => (
+            <TextInput id={id} aria-describedby={describedBy} {...register("entityId")} />
+          )}
         </Field>
         <Field
           label="Note"

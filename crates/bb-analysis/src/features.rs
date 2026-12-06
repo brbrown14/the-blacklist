@@ -8,7 +8,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bb_core::enums::{ClaimPolarity, ClaimType, DatePrecision, EffectiveSource, EntityKind, ReputationTier};
+use bb_core::enums::{
+    ClaimPolarity, ClaimType, DatePrecision, EffectiveSource, EntityKind, ReputationTier,
+};
 use bb_core::time::PartialDate;
 use bb_core::{Error, Result};
 use serde_json::Value;
@@ -93,7 +95,13 @@ impl ScoreContext {
 /// Explicit claim types: the band's own words, lyrics or imagery.
 #[must_use]
 pub fn is_explicit_type(t: ClaimType) -> bool {
-    matches!(t, ClaimType::SelfIdentification | ClaimType::Lyrics | ClaimType::Imagery | ClaimType::Statement)
+    matches!(
+        t,
+        ClaimType::SelfIdentification
+            | ClaimType::Lyrics
+            | ClaimType::Imagery
+            | ClaimType::Statement
+    )
 }
 
 /// Tie claim types: a member's organisation membership or conviction.
@@ -105,7 +113,10 @@ pub fn is_tie_type(t: ClaimType) -> bool {
 /// Scene claim types: label affiliation, festival appearance, split.
 #[must_use]
 pub fn is_scene_type(t: ClaimType) -> bool {
-    matches!(t, ClaimType::LabelAffiliation | ClaimType::Festival | ClaimType::Split)
+    matches!(
+        t,
+        ClaimType::LabelAffiliation | ClaimType::Festival | ClaimType::Split
+    )
 }
 
 /// Concrete claim: supports ties and states a fact (not `accusation_only`,
@@ -113,7 +124,9 @@ pub fn is_scene_type(t: ClaimType) -> bool {
 #[must_use]
 pub fn is_concrete(c: &ScoringClaim) -> bool {
     c.polarity == ClaimPolarity::Supports
-        && (is_explicit_type(c.claim_type) || is_tie_type(c.claim_type) || is_scene_type(c.claim_type))
+        && (is_explicit_type(c.claim_type)
+            || is_tie_type(c.claim_type)
+            || is_scene_type(c.claim_type))
 }
 
 /// Explicit claim: concrete and of an explicit type.
@@ -170,7 +183,8 @@ pub fn qualifies(c: &ScoringClaim, q: &QualifyingRules) -> bool {
 /// (`first_seen`) is not a date for the rules.
 #[must_use]
 pub fn rule_date(c: &ScoringClaim) -> Option<PartialDate> {
-    c.event.or_else(|| c.doc_published_at.map(|p| PartialDate::day(p.date())))
+    c.event
+        .or_else(|| c.doc_published_at.map(|p| PartialDate::day(p.date())))
 }
 
 /// The claim's effective date when it says something about the real world
@@ -197,7 +211,9 @@ pub fn years_between(earlier: Date, as_of: Date) -> f64 {
 pub fn truncate(date: Date, precision: DatePrecision) -> Date {
     match precision {
         DatePrecision::Day => date,
-        DatePrecision::Month => Date::from_calendar_date(date.year(), date.month(), 1).unwrap_or(date),
+        DatePrecision::Month => {
+            Date::from_calendar_date(date.year(), date.month(), 1).unwrap_or(date)
+        }
         DatePrecision::Year | DatePrecision::Unknown => {
             Date::from_calendar_date(date.year(), time::Month::January, 1).unwrap_or(date)
         }
@@ -318,8 +334,11 @@ pub fn schema() -> Vec<String> {
 
 /// The recency features. They feed the scorer's `concern` head only, with a
 /// non-decreasing constraint, and never a tier-setting head (A-20).
-pub const RECENCY_FEATURES: [&str; 3] =
-    ["years_since_latest_support", "years_since_earliest_support", "years_active_after_last_tie"];
+pub const RECENCY_FEATURES: [&str; 3] = [
+    "years_since_latest_support",
+    "years_since_earliest_support",
+    "years_active_after_last_tie",
+];
 
 /// A feature vector: one `f64` per name of [`schema`]; `NaN` = missing.
 #[derive(Debug, Clone, PartialEq)]
@@ -332,12 +351,19 @@ impl Features {
     /// Value of a feature (`NaN` when missing or unknown).
     #[must_use]
     pub fn get(&self, name: &str) -> f64 {
-        self.names.iter().position(|n| n == name).and_then(|i| self.values.get(i).copied()).unwrap_or(f64::NAN)
+        self.names
+            .iter()
+            .position(|n| n == name)
+            .and_then(|i| self.values.get(i).copied())
+            .unwrap_or(f64::NAN)
     }
 
     /// Names and values in schema order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, f64)> + '_ {
-        self.names.iter().map(String::as_str).zip(self.values.iter().copied())
+        self.names
+            .iter()
+            .map(String::as_str)
+            .zip(self.values.iter().copied())
     }
 
     /// The JSON object stored in `assessment.features` (`NaN` → `null`).
@@ -362,7 +388,9 @@ impl Features {
         let mut out = Vec::with_capacity(columns.len());
         for c in columns {
             let Some(i) = self.names.iter().position(|n| n == c) else {
-                return Err(Error::Invalid(format!("scorer expects feature {c}, which this build does not produce")));
+                return Err(Error::Invalid(format!(
+                    "scorer expects feature {c}, which this build does not produce"
+                )));
             };
             #[allow(clippy::cast_possible_truncation)]
             out.push(self.values.get(i).copied().unwrap_or(f64::NAN) as f32);
@@ -393,7 +421,12 @@ fn groups<'a>(claims: impl Iterator<Item = &'a ScoringClaim>) -> BTreeSet<&'a st
 }
 
 fn max_weight<'a>(claims: impl Iterator<Item = &'a ScoringClaim>) -> f64 {
-    claims.map(|c| f64::from(c.weight)).fold(f64::NAN, |acc, w| if acc.is_nan() || w > acc { w } else { acc })
+    claims
+        .map(|c| f64::from(c.weight))
+        .fold(
+            f64::NAN,
+            |acc, w| if acc.is_nan() || w > acc { w } else { acc },
+        )
 }
 
 /// Builds the feature vector from the usable claims about an entity (claims
@@ -401,7 +434,12 @@ fn max_weight<'a>(claims: impl Iterator<Item = &'a ScoringClaim>) -> f64 {
 /// the coverage context.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q: &QualifyingRules) -> Features {
+pub fn build(
+    claims: &[ScoringClaim],
+    assoc: &Association,
+    ctx: &ScoreContext,
+    q: &QualifyingRules,
+) -> Features {
     let scope: Vec<&ScoringClaim> = claims.iter().filter(|c| c.domain_enabled).collect();
     let qual: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| qualifies(c, q)).collect();
     let mut f: BTreeMap<String, f64> = BTreeMap::new();
@@ -415,27 +453,48 @@ pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q
 
     let explicit: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_explicit(c)).collect();
     f.insert("n_explicit".into(), count(explicit.len()));
-    f.insert("g_explicit".into(), count(groups(qual.iter().copied().filter(|c| is_explicit(c))).len()));
+    f.insert(
+        "g_explicit".into(),
+        count(groups(qual.iter().copied().filter(|c| is_explicit(c))).len()),
+    );
     f.insert(
         "n_explicit_primary".into(),
-        count(explicit.iter().filter(|c| c.reputation == ReputationTier::Primary).count()),
+        count(
+            explicit
+                .iter()
+                .filter(|c| c.reputation == ReputationTier::Primary)
+                .count(),
+        ),
     );
-    f.insert("max_w_explicit".into(), max_weight(explicit.iter().copied()));
+    f.insert(
+        "max_w_explicit".into(),
+        max_weight(explicit.iter().copied()),
+    );
 
     let ties: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_tie(c)).collect();
     f.insert("n_tie".into(), count(ties.len()));
-    f.insert("g_tie".into(), count(groups(qual.iter().copied().filter(|c| is_tie(c))).len()));
+    f.insert(
+        "g_tie".into(),
+        count(groups(qual.iter().copied().filter(|c| is_tie(c))).len()),
+    );
     f.insert("max_w_tie".into(), max_weight(ties.iter().copied()));
 
     let scene: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_scene(c)).collect();
     f.insert("n_scene".into(), count(scene.len()));
-    f.insert("g_scene".into(), count(groups(qual.iter().copied().filter(|c| is_scene(c))).len()));
+    f.insert(
+        "g_scene".into(),
+        count(groups(qual.iter().copied().filter(|c| is_scene(c))).len()),
+    );
     let related: BTreeSet<_> = scene.iter().filter_map(|c| c.related_entity_id).collect();
     f.insert("n_scene_distinct_related".into(), count(related.len()));
 
     // Counter-evidence.
-    f.insert("n_refuting_statement".into(), count(scope.iter().filter(|c| is_refuting_statement(c)).count()));
-    let supporting: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_supporting(c)).collect();
+    f.insert(
+        "n_refuting_statement".into(),
+        count(scope.iter().filter(|c| is_refuting_statement(c)).count()),
+    );
+    let supporting: Vec<&ScoringClaim> =
+        scope.iter().copied().filter(|c| is_supporting(c)).collect();
     let support_dates: Vec<PartialDate> = supporting.iter().filter_map(|c| dated(c)).collect();
     let latest_support = support_dates.iter().map(|d| d.date).max();
     let earliest_support = support_dates.iter().map(|d| d.date).min();
@@ -444,16 +503,22 @@ pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q
         .filter(|c| c.claim_type == ClaimType::Disavowal)
         .filter_map(|c| rule_date(c))
         .max_by_key(|d| d.date);
-    match latest_disavowal {
-        Some(d) => {
-            let contradicted = supporting.iter().filter_map(|c| rule_date(c)).any(|s| is_after(s, d));
-            f.insert("disavowal_after_last_support".into(), if contradicted { 0.0 } else { 1.0 });
-            f.insert("years_since_disavowal".into(), years_between(d.date, ctx.as_of));
-        }
-        None => {
-            f.insert("disavowal_after_last_support".into(), f64::NAN);
-            f.insert("years_since_disavowal".into(), f64::NAN);
-        }
+    if let Some(d) = latest_disavowal {
+        let contradicted = supporting
+            .iter()
+            .filter_map(|c| rule_date(c))
+            .any(|s| is_after(s, d));
+        f.insert(
+            "disavowal_after_last_support".into(),
+            if contradicted { 0.0 } else { 1.0 },
+        );
+        f.insert(
+            "years_since_disavowal".into(),
+            years_between(d.date, ctx.as_of),
+        );
+    } else {
+        f.insert("disavowal_after_last_support".into(), f64::NAN);
+        f.insert("years_since_disavowal".into(), f64::NAN);
     }
 
     // Source quality, over supporting claims.
@@ -464,7 +529,9 @@ pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q
     let mut best_per_group: BTreeMap<&str, f64> = BTreeMap::new();
     for c in &supporting {
         let w = f64::from(c.weight);
-        let e = best_per_group.entry(c.independence_group.as_str()).or_insert(w);
+        let e = best_per_group
+            .entry(c.independence_group.as_str())
+            .or_insert(w);
         if w > *e {
             *e = w;
         }
@@ -472,9 +539,17 @@ pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q
     f.insert("sum_w".into(), best_per_group.values().sum());
     f.insert("max_w".into(), max_weight(supporting.iter().copied()));
     let n_sup = supporting.len();
-    let rep_share = |r: ReputationTier| share(supporting.iter().filter(|c| c.reputation == r).count(), n_sup);
+    let rep_share = |r: ReputationTier| {
+        share(
+            supporting.iter().filter(|c| c.reputation == r).count(),
+            n_sup,
+        )
+    };
     f.insert("share_research".into(), rep_share(ReputationTier::Research));
-    f.insert("share_journalism".into(), rep_share(ReputationTier::Journalism));
+    f.insert(
+        "share_journalism".into(),
+        rep_share(ReputationTier::Journalism),
+    );
     f.insert("share_crowd".into(), rep_share(ReputationTier::Crowd));
 
     // Recency (concern head only).
@@ -486,21 +561,43 @@ pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q
         "years_since_earliest_support".into(),
         earliest_support.map_or(f64::NAN, |d| years_between(d, ctx.as_of)),
     );
-    let last_tie = ties.iter().filter_map(|c| dated(c)).map(|d| d.date.year()).max();
+    let last_tie = ties
+        .iter()
+        .filter_map(|c| dated(c))
+        .map(|d| d.date.year())
+        .max();
     let active_until = ctx.end_year.unwrap_or_else(|| ctx.as_of.year());
     f.insert(
         "years_active_after_last_tie".into(),
         last_tie.map_or(f64::NAN, |y| f64::from((active_until - y).max(0))),
     );
-    f.insert("share_dated".into(), share(supporting.iter().filter(|c| c.event.is_some()).count(), n_sup));
+    f.insert(
+        "share_dated".into(),
+        share(
+            supporting.iter().filter(|c| c.event.is_some()).count(),
+            n_sup,
+        ),
+    );
 
     // Verification.
-    let confs: Vec<f64> = scope.iter().filter_map(|c| c.extract_confidence.map(f64::from)).collect();
+    let confs: Vec<f64> = scope
+        .iter()
+        .filter_map(|c| c.extract_confidence.map(f64::from))
+        .collect();
     f.insert("mean_extract_conf".into(), mean(&confs));
-    let entails: Vec<f64> = scope.iter().filter_map(|c| c.p_entail.map(f64::from)).collect();
+    let entails: Vec<f64> = scope
+        .iter()
+        .filter_map(|c| c.p_entail.map(f64::from))
+        .collect();
     f.insert("mean_p_entail".into(), mean(&entails));
-    f.insert("share_approved".into(), share(scope.iter().filter(|c| c.approved()).count(), scope.len()));
-    f.insert("n_rejected_by_reviewer".into(), f64::from(ctx.n_rejected_by_reviewer));
+    f.insert(
+        "share_approved".into(),
+        share(scope.iter().filter(|c| c.approved()).count(), scope.len()),
+    );
+    f.insert(
+        "n_rejected_by_reviewer".into(),
+        f64::from(ctx.n_rejected_by_reviewer),
+    );
     f.insert(
         "share_unsupported_in_runs".into(),
         if ctx.n_verified_total == 0 {
@@ -513,48 +610,96 @@ pub fn build(claims: &[ScoringClaim], assoc: &Association, ctx: &ScoreContext, q
     // Language.
     let langs: BTreeSet<&str> = scope.iter().map(|c| c.quote_lang.as_str()).collect();
     f.insert("n_langs".into(), count(langs.len()));
-    f.insert("share_non_english".into(), share(scope.iter().filter(|c| c.quote_lang != "en").count(), scope.len()));
+    f.insert(
+        "share_non_english".into(),
+        share(
+            scope.iter().filter(|c| c.quote_lang != "en").count(),
+            scope.len(),
+        ),
+    );
 
     // Association.
     f.insert("assoc_1hop".into(), assoc.assoc_1hop);
     f.insert("assoc_2hop".into(), assoc.assoc_2hop);
     f.insert("assoc_score".into(), assoc.assoc_score);
     f.insert("assoc_max_contrib".into(), assoc.max_contrib);
-    f.insert("n_flagged_neighbours_1hop".into(), f64::from(assoc.n_flagged_1hop));
-    f.insert("n_flagged_neighbours_2hop".into(), f64::from(assoc.n_flagged_2hop));
+    f.insert(
+        "n_flagged_neighbours_1hop".into(),
+        f64::from(assoc.n_flagged_1hop),
+    );
+    f.insert(
+        "n_flagged_neighbours_2hop".into(),
+        f64::from(assoc.n_flagged_2hop),
+    );
     f.insert("n_t4_neighbours_1hop".into(), f64::from(assoc.n_t4_1hop));
     for k in ASSOC_KINDS {
-        f.insert(format!("c_{k}"), assoc.per_kind.get(k).copied().unwrap_or(0.0));
+        f.insert(
+            format!("c_{k}"),
+            assoc.per_kind.get(k).copied().unwrap_or(0.0),
+        );
     }
-    f.insert("n_releases_on_flagged_labels".into(), f64::from(assoc.n_releases_on_flagged_labels));
-    f.insert("n_flagged_festival_appearances".into(), f64::from(assoc.n_flagged_festival_appearances));
-    f.insert("assoc_most_recent_year".into(), assoc.most_recent_year.map_or(f64::NAN, f64::from));
+    f.insert(
+        "n_releases_on_flagged_labels".into(),
+        f64::from(assoc.n_releases_on_flagged_labels),
+    );
+    f.insert(
+        "n_flagged_festival_appearances".into(),
+        f64::from(assoc.n_flagged_festival_appearances),
+    );
+    f.insert(
+        "assoc_most_recent_year".into(),
+        assoc.most_recent_year.map_or(f64::NAN, f64::from),
+    );
 
     // Crowd.
-    f.insert("lastfm_tag_weight".into(), ctx.lastfm_tag_weight.unwrap_or(f64::NAN));
+    f.insert(
+        "lastfm_tag_weight".into(),
+        ctx.lastfm_tag_weight.unwrap_or(f64::NAN),
+    );
     f.insert(
         "n_crowd_mentions".into(),
-        count(scope.iter().filter(|c| c.reputation == ReputationTier::Crowd).count()),
+        count(
+            scope
+                .iter()
+                .filter(|c| c.reputation == ReputationTier::Crowd)
+                .count(),
+        ),
     );
 
     // Coverage.
     f.insert("n_docs_checked".into(), f64::from(ctx.n_docs_checked));
-    f.insert("n_connectors_checked".into(), f64::from(ctx.n_connectors_checked));
-    f.insert("has_profile_doc".into(), if ctx.has_profile_doc { 1.0 } else { 0.0 });
-    f.insert("short_circuit".into(), if ctx.short_circuit { 1.0 } else { 0.0 });
+    f.insert(
+        "n_connectors_checked".into(),
+        f64::from(ctx.n_connectors_checked),
+    );
+    f.insert(
+        "has_profile_doc".into(),
+        if ctx.has_profile_doc { 1.0 } else { 0.0 },
+    );
+    f.insert(
+        "short_circuit".into(),
+        if ctx.short_circuit { 1.0 } else { 0.0 },
+    );
 
     // Entity.
     for k in EntityKind::ALL {
-        f.insert(format!("kind_{}", k.as_str()), if *k == ctx.entity_kind { 1.0 } else { 0.0 });
+        f.insert(
+            format!("kind_{}", k.as_str()),
+            if *k == ctx.entity_kind { 1.0 } else { 0.0 },
+        );
     }
     f.insert("n_same_name_entities".into(), f64::from(ctx.n_same_name));
     f.insert(
         "active_years".into(),
-        ctx.begin_year.map_or(f64::NAN, |b| f64::from((active_until - b).max(0))),
+        ctx.begin_year
+            .map_or(f64::NAN, |b| f64::from((active_until - b).max(0))),
     );
 
     let names = schema();
-    let values = names.iter().map(|n| f.get(n).copied().unwrap_or(f64::NAN)).collect();
+    let values = names
+        .iter()
+        .map(|n| f.get(n).copied().unwrap_or(f64::NAN))
+        .collect();
     Features { names, values }
 }
 
@@ -580,7 +725,12 @@ pub(crate) mod testkit {
 
     /// A supported, pending claim of `claim_type` from `domain` (which is
     /// also its independence group), numbered `n` for a stable ID.
-    pub(crate) fn claim(n: u128, claim_type: ClaimType, domain: &str, reputation: ReputationTier) -> ScoringClaim {
+    pub(crate) fn claim(
+        n: u128,
+        claim_type: ClaimType,
+        domain: &str,
+        reputation: ReputationTier,
+    ) -> ScoringClaim {
         let polarity = match claim_type {
             ClaimType::Disavowal | ClaimType::Denial => ClaimPolarity::Refutes,
             _ => ClaimPolarity::Supports,
@@ -660,9 +810,27 @@ mod tests {
     fn counts_groups_and_missing_values() {
         let rs = Ruleset::builtin().unwrap();
         let claims = vec![
-            in_year(claim(1, ClaimType::Conviction, "news.example", ReputationTier::Journalism), 2004),
-            claim(2, ClaimType::Conviction, "news.example", ReputationTier::Journalism),
-            claim(3, ClaimType::AccusationOnly, "forum.example", ReputationTier::Crowd),
+            in_year(
+                claim(
+                    1,
+                    ClaimType::Conviction,
+                    "news.example",
+                    ReputationTier::Journalism,
+                ),
+                2004,
+            ),
+            claim(
+                2,
+                ClaimType::Conviction,
+                "news.example",
+                ReputationTier::Journalism,
+            ),
+            claim(
+                3,
+                ClaimType::AccusationOnly,
+                "forum.example",
+                ReputationTier::Crowd,
+            ),
         ];
         let ctx = ScoreContext::empty(date!(2026 - 12 - 01));
         let f = build(&claims, &Association::default(), &ctx, &rs.qualifying);
@@ -685,7 +853,9 @@ mod tests {
         let rs = Ruleset::builtin().unwrap();
         let ctx = ScoreContext::empty(date!(2026 - 12 - 01));
         let f = build(&[], &Association::default(), &ctx, &rs.qualifying);
-        let v = f.vector(&["kind_band".to_owned(), "n_tie".to_owned()]).unwrap();
+        let v = f
+            .vector(&["kind_band".to_owned(), "n_tie".to_owned()])
+            .unwrap();
         assert_eq!(v.len(), 2);
         assert!((v[0] - 1.0).abs() < 1e-6);
         assert!(f.vector(&["made_up".to_owned()]).is_err());
@@ -694,7 +864,12 @@ mod tests {
     #[test]
     fn disabled_domains_are_out_of_scope() {
         let rs = Ruleset::builtin().unwrap();
-        let mut c = claim(1, ClaimType::Lyrics, "news.example", ReputationTier::Journalism);
+        let mut c = claim(
+            1,
+            ClaimType::Lyrics,
+            "news.example",
+            ReputationTier::Journalism,
+        );
         c.domain_enabled = false;
         let ctx = ScoreContext::empty(date!(2026 - 12 - 01));
         let f = build(&[c], &Association::default(), &ctx, &rs.qualifying);

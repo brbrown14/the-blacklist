@@ -6,8 +6,9 @@
 use std::io::BufRead;
 
 use bb_core::{Error, Result};
+use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 
 /// One element with its attributes, text and children.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,13 +38,18 @@ impl XmlNode {
     /// Trimmed text of the first child called `name`, when not empty.
     #[must_use]
     pub fn text_of(&self, name: &str) -> Option<&str> {
-        self.child(name).map(|c| c.text.trim()).filter(|t| !t.is_empty())
+        self.child(name)
+            .map(|c| c.text.trim())
+            .filter(|t| !t.is_empty())
     }
 
     /// An attribute.
     #[must_use]
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -51,26 +57,36 @@ fn xml_err(e: impl std::fmt::Display) -> Error {
     Error::invalid(format!("xml: {e}"))
 }
 
-// UNVERIFIED: quick-xml 0.37 — `Reader::from_reader`, `read_event_into`,
-// `BytesStart::name().as_ref()`, `attributes()` yielding
-// `Result<Attribute>`, `Attribute::unescape_value()`, `BytesText::unescape()`
-// and `BytesCData::into_inner()`.
+// quick-xml 0.42: names and content are `str`; character and entity
+// references in text arrive as their own `Event::GeneralRef`.
 fn start_node(e: &quick_xml::events::BytesStart<'_>) -> Result<XmlNode> {
-    let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+    let name = e.name().as_ref().to_owned();
     let mut attrs = Vec::new();
     for attr in e.attributes() {
         let attr = attr.map_err(xml_err)?;
-        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-        let value = attr.unescape_value().map_err(xml_err)?.into_owned();
+        let key = attr.key.as_ref().to_owned();
+        let value = attr
+            .normalized_value(XmlVersion::Implicit1_0)
+            .map_err(xml_err)?
+            .into_owned();
         attrs.push((key, value));
     }
-    Ok(XmlNode { name, attrs, text: String::new(), children: Vec::new() })
+    Ok(XmlNode {
+        name,
+        attrs,
+        text: String::new(),
+        children: Vec::new(),
+    })
 }
 
 /// Streams the records called `record` (direct children of the root
 /// element). The callback returns `false` to stop early. Returns the number
 /// of records handed over.
-pub fn read_records<R: BufRead>(input: R, record: &str, mut on_record: impl FnMut(XmlNode) -> Result<bool>) -> Result<u64> {
+pub fn read_records<R: BufRead>(
+    input: R,
+    record: &str,
+    mut on_record: impl FnMut(XmlNode) -> Result<bool>,
+) -> Result<u64> {
     let mut reader = Reader::from_reader(input);
     let mut buf = Vec::new();
     // Stack of open elements below the root; empty while outside a record.
@@ -82,14 +98,14 @@ pub fn read_records<R: BufRead>(input: R, record: &str, mut on_record: impl FnMu
         match event {
             Event::Start(e) => {
                 depth += 1;
-                if !stack.is_empty() || (depth == 2 && e.name().as_ref() == record.as_bytes()) {
+                if !stack.is_empty() || (depth == 2 && e.name().as_ref() == record) {
                     stack.push(start_node(&e)?);
                 }
             }
             Event::Empty(e) => {
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(start_node(&e)?);
-                } else if depth == 1 && e.name().as_ref() == record.as_bytes() {
+                } else if depth == 1 && e.name().as_ref() == record {
                     count += 1;
                     if !on_record(start_node(&e)?)? {
                         break;
@@ -98,25 +114,34 @@ pub fn read_records<R: BufRead>(input: R, record: &str, mut on_record: impl FnMu
             }
             Event::Text(t) => {
                 if let Some(node) = stack.last_mut() {
-                    let text = t.unescape().map_err(xml_err)?;
-                    node.text.push_str(&text);
+                    node.text.push_str(&t.xml10_content());
+                }
+            }
+            Event::GeneralRef(r) => {
+                if let Some(node) = stack.last_mut() {
+                    if let Some(c) = r.resolve_char_ref().map_err(xml_err)? {
+                        node.text.push(c);
+                    } else if let Some(text) = resolve_predefined_entity(&r) {
+                        node.text.push_str(text);
+                    } else {
+                        return Err(xml_err(format!("unknown entity &{};", &*r)));
+                    }
                 }
             }
             Event::CData(c) => {
                 if let Some(node) = stack.last_mut() {
-                    node.text.push_str(&String::from_utf8_lossy(&c.into_inner()));
+                    node.text.push_str(&c.into_inner());
                 }
             }
             Event::End(_) => {
                 depth = depth.saturating_sub(1);
                 if let Some(done) = stack.pop() {
-                    match stack.last_mut() {
-                        Some(parent) => parent.children.push(done),
-                        None => {
-                            count += 1;
-                            if !on_record(done)? {
-                                break;
-                            }
+                    if let Some(parent) = stack.last_mut() {
+                        parent.children.push(done);
+                    } else {
+                        count += 1;
+                        if !on_record(done)? {
+                            break;
                         }
                     }
                 }
@@ -144,10 +169,29 @@ mod tests {
         .unwrap();
         assert_eq!(n, 2);
         assert_eq!(seen[0].text_of("name"), Some("A & B"));
-        let alias = seen[0].child("aliases").and_then(|a| a.child("name")).unwrap();
+        let alias = seen[0]
+            .child("aliases")
+            .and_then(|a| a.child("name"))
+            .unwrap();
         assert_eq!(alias.attr("id"), Some("7"));
         assert_eq!(alias.text, "X");
         assert_eq!(seen[1].text_of("id"), Some("2"));
+    }
+
+    #[test]
+    fn resolves_references_cdata_and_attribute_escapes() {
+        let xml = r#"<r><x a="1 &lt; 2">A&#233;&#x21;<![CDATA[<b> & c]]>&quot;</x></r>"#;
+        let mut out = Vec::new();
+        read_records(xml.as_bytes(), "x", |n| {
+            out.push(n);
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].text, "A\u{e9}!<b> & c\"");
+        assert_eq!(out[0].attrs, vec![("a".to_owned(), "1 < 2".to_owned())]);
+        let unknown = read_records("<r><x>&nope;</x></r>".as_bytes(), "x", |_| Ok(true));
+        assert!(unknown.is_err());
     }
 
     #[test]

@@ -87,7 +87,11 @@ pub fn combined_sha256(dir: &Path) -> Result<String> {
 /// Downloads every object under the artefact's prefix into
 /// `<cache_dir>/<stage>/<version>/` (skipping files already present with the
 /// right size) and returns that directory.
-pub async fn fetch_artefact(models: &dyn BlobStore, art: &StageArtefact, cache_dir: &Path) -> Result<PathBuf> {
+pub async fn fetch_artefact(
+    models: &dyn BlobStore,
+    art: &StageArtefact,
+    cache_dir: &Path,
+) -> Result<PathBuf> {
     let prefix = if art.prefix.is_empty() {
         model_prefix(art.role.as_str(), &art.version)
     } else {
@@ -97,7 +101,13 @@ pub async fn fetch_artefact(models: &dyn BlobStore, art: &StageArtefact, cache_d
     let safe_version: String = art
         .version
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '@') { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '@') {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let dest = cache_dir.join(art.role.as_str()).join(safe_version);
     tokio::fs::create_dir_all(&dest).await?;
@@ -110,7 +120,9 @@ pub async fn fetch_artefact(models: &dyn BlobStore, art: &StageArtefact, cache_d
             break;
         }
         for meta in &page {
-            let Some(rel) = meta.key.strip_prefix(&prefix) else { continue };
+            let Some(rel) = meta.key.strip_prefix(&prefix) else {
+                continue;
+            };
             if rel.is_empty() || rel.split('/').any(|p| p == ".." || p.is_empty()) {
                 continue;
             }
@@ -167,24 +179,67 @@ pub fn load_stage(
     }
     match role {
         StageRole::S1 => {
-            models.s1 = Some(Arc::new(OnnxSeqClassifier::load(dir, role, version, provider, cfg.cpu_threads, cfg.batch_size)?));
+            models.s1 = Some(Arc::new(OnnxSeqClassifier::load(
+                dir,
+                role,
+                version,
+                provider,
+                cfg.cpu_threads,
+                cfg.batch_size,
+            )?));
         }
         StageRole::S2 => {
-            models.s2 = Some(Arc::new(OnnxTokenTagger::load(dir, version, provider, cfg.cpu_threads, cfg.tag_batch_size)?));
+            models.s2 = Some(Arc::new(OnnxTokenTagger::load(
+                dir,
+                version,
+                provider,
+                cfg.cpu_threads,
+                cfg.tag_batch_size,
+            )?));
         }
         StageRole::S3 => {
-            models.s3 = Some(Arc::new(OnnxSeqClassifier::load(dir, role, version, provider, cfg.cpu_threads, cfg.batch_size)?));
+            models.s3 = Some(Arc::new(OnnxSeqClassifier::load(
+                dir,
+                role,
+                version,
+                provider,
+                cfg.cpu_threads,
+                cfg.batch_size,
+            )?));
         }
         StageRole::S4 => {
-            models.s4 = Some(Arc::new(OnnxPairClassifier::load(dir, role, version, provider, cfg.cpu_threads, cfg.batch_size)?));
+            models.s4 = Some(Arc::new(OnnxPairClassifier::load(
+                dir,
+                role,
+                version,
+                provider,
+                cfg.cpu_threads,
+                cfg.batch_size,
+            )?));
         }
         StageRole::S5 => {
-            models.s5 = Some(Arc::new(OnnxPairClassifier::load(dir, role, version, provider, cfg.cpu_threads, cfg.batch_size)?));
+            models.s5 = Some(Arc::new(OnnxPairClassifier::load(
+                dir,
+                role,
+                version,
+                provider,
+                cfg.cpu_threads,
+                cfg.batch_size,
+            )?));
         }
         StageRole::S6 => {
-            models.s6 = Some(Arc::new(OnnxTranslator::load(dir, version, provider, cfg.cpu_threads)?));
+            models.s6 = Some(Arc::new(OnnxTranslator::load(
+                dir,
+                version,
+                provider,
+                cfg.cpu_threads,
+            )?));
         }
-        StageRole::Scorer => return Err(Error::Invalid("the scorer is not a chain stage; use load_scorer".into())),
+        StageRole::Scorer => {
+            return Err(Error::Invalid(
+                "the scorer is not a chain stage; use load_scorer".into(),
+            ))
+        }
     }
     Ok(())
 }
@@ -197,7 +252,10 @@ pub async fn load_chain(
     provider: Provider,
     cfg: &ChainConfig,
 ) -> ChainModels {
-    let mut models = ChainModels { provider: Some(provider), ..ChainModels::default() };
+    let mut models = ChainModels {
+        provider: Some(provider),
+        ..ChainModels::default()
+    };
     let cache = PathBuf::from(&cfg.cache_dir);
     for art in artefacts.iter().filter(|a| a.role != StageRole::Scorer) {
         let dir = match fetch_artefact(store, art, &cache).await {
@@ -226,7 +284,10 @@ pub async fn load_chain(
                 tracing::error!(stage = %art.role, version = %art.version, error = %e, "model failed to load");
             }
             Err(e) => {
-                models = ChainModels { provider: Some(provider), ..ChainModels::default() };
+                models = ChainModels {
+                    provider: Some(provider),
+                    ..ChainModels::default()
+                };
                 tracing::error!(error = %e, "model load task panicked; chain reset");
             }
         }
@@ -236,7 +297,11 @@ pub async fn load_chain(
 }
 
 /// Downloads and opens the scorer.
-pub async fn load_scorer(store: &dyn BlobStore, art: &StageArtefact, cfg: &ChainConfig) -> Result<Arc<dyn TabularModel>> {
+pub async fn load_scorer(
+    store: &dyn BlobStore,
+    art: &StageArtefact,
+    cfg: &ChainConfig,
+) -> Result<Arc<dyn TabularModel>> {
     let dir = fetch_artefact(store, art, Path::new(&cfg.cache_dir)).await?;
     let version = art.version.clone();
     let model = tokio::task::spawn_blocking(move || OnnxTabularModel::load(&dir, &version))
@@ -251,11 +316,22 @@ mod tests {
 
     #[test]
     fn provider_resolution() {
-        let mut cfg = ChainConfig::default();
-        cfg.provider = ChainProvider::Cpu;
-        assert_eq!(resolve_provider(&cfg, true, GpuMode::Inference), Provider::Cpu);
+        let mut cfg = ChainConfig {
+            provider: ChainProvider::Cpu,
+            ..ChainConfig::default()
+        };
+        assert_eq!(
+            resolve_provider(&cfg, true, GpuMode::Inference),
+            Provider::Cpu
+        );
         cfg.provider = ChainProvider::Auto;
-        assert_eq!(resolve_provider(&cfg, true, GpuMode::Teacher), Provider::Cpu);
-        assert_eq!(resolve_provider(&cfg, false, GpuMode::Inference), Provider::Cpu);
+        assert_eq!(
+            resolve_provider(&cfg, true, GpuMode::Teacher),
+            Provider::Cpu
+        );
+        assert_eq!(
+            resolve_provider(&cfg, false, GpuMode::Inference),
+            Provider::Cpu
+        );
     }
 }

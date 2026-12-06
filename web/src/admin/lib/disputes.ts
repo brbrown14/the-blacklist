@@ -69,7 +69,9 @@ export const LINKABLE_ACTIONS: readonly string[] = [
   "entity.merge_undo",
 ];
 
-export function hasLinkedAction(timeline: readonly Pick<DisputeTimelineEntry, "action">[]): boolean {
+export function hasLinkedAction(
+  timeline: readonly Pick<DisputeTimelineEntry, "action">[],
+): boolean {
   return timeline.some((entry) => LINKABLE_ACTIONS.includes(entry.action));
 }
 

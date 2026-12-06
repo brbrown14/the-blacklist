@@ -136,8 +136,12 @@ function Card({
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <Badge tone="neutral">{STREAM_LABELS[card.stream]}</Badge>
           {focused ? <Badge tone="info">focused card</Badge> : null}
-          {card.entity && card.entity.tier !== null ? <TierBadge tier={card.entity.tier} compact /> : null}
-          <span className="text-sm text-slate-700">expires {formatUntil(card.expires_at, now)}</span>
+          {card.entity && card.entity.tier !== null ? (
+            <TierBadge tier={card.entity.tier} compact />
+          ) : null}
+          <span className="text-sm text-slate-700">
+            expires {formatUntil(card.expires_at, now)}
+          </span>
         </div>
         <p className="mb-2 font-medium">{STREAM_QUESTIONS[card.stream]}</p>
         {card.entity ? <EntityLine entity={card.entity} /> : null}
@@ -193,7 +197,9 @@ export function SpotChecksScreen(): ReactElement {
   const [last, setLast] = useState<SpotCheckAnswered | null>(null);
 
   // `pending=true` already excludes these; the filter guards a stale cache.
-  const cards = (page.data?.items ?? []).filter((card) => card.answered_at === null && !card.expired);
+  const cards = (page.data?.items ?? []).filter(
+    (card) => card.answered_at === null && !card.expired,
+  );
   const index = Math.min(focus, Math.max(cards.length - 1, 0));
   const current = cards[index] ?? null;
   const week = currentWeek(load.data?.weeks);

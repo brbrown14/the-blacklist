@@ -87,8 +87,9 @@ def rate_interval(x: int, n: int, confidence: float = 0.95) -> tuple[float, floa
     return (low, high, "wilson")
 
 
-def trials_needed_for_bound(x: int, target: float = 0.01, confidence: float = 0.95,
-                            limit: int = 10_000_000) -> int | None:
+def trials_needed_for_bound(
+    x: int, target: float = 0.01, confidence: float = 0.95, limit: int = 10_000_000
+) -> int | None:
     """Smallest `n` whose exact upper bound with `x` events is below `target`.
 
     299 for `x = 0`, `target = 0.01` (metrics.md). `None` when no `n ≤ limit`

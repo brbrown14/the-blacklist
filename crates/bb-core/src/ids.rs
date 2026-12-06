@@ -1,6 +1,6 @@
-//! ID newtypes over UUIDv7 (`cross-cutting-contracts.md`, "Identifiers").
+//! ID newtypes over `UUIDv7` (`cross-cutting-contracts.md`, "Identifiers").
 //!
-//! All primary keys are UUIDv7 generated in the application, so an ID exists
+//! All primary keys are `UUIDv7` generated in the application, so an ID exists
 //! before its insert and B-tree inserts stay local. `bb-db` binds them with
 //! [`as_uuid`](EntityId::as_uuid); nothing outside `bb-db` names `sqlx`.
 

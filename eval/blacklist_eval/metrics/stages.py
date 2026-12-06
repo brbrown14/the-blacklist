@@ -76,14 +76,16 @@ def s4_correct(subject_true: str, subject_pred: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _langs(examples: Sequence[StageExample], used: Callable[[StageExample], bool],
-           ctx: MetricContext) -> list[str]:
+def _langs(
+    examples: Sequence[StageExample], used: Callable[[StageExample], bool], ctx: MetricContext
+) -> list[str]:
     counts = Counter(e.lang for e in examples if used(e) and e.lang)
     return sorted(lang for lang, n in counts.items() if n >= ctx.min_lang_items)
 
 
-def _slice_suffixes(examples: Sequence[StageExample], used: Callable[[StageExample], bool],
-                    ctx: MetricContext) -> list[tuple[str, str, list[StageExample]]]:
+def _slice_suffixes(
+    examples: Sequence[StageExample], used: Callable[[StageExample], bool], ctx: MetricContext
+) -> list[tuple[str, str, list[StageExample]]]:
     """`(key suffix, label suffix, examples)` for the whole set and each language."""
     out = [("", "", [e for e in examples if used(e)])]
     for lang in _langs(examples, used, ctx):
@@ -92,8 +94,9 @@ def _slice_suffixes(examples: Sequence[StageExample], used: Callable[[StageExamp
     return out
 
 
-def s3_metrics(examples: Sequence[StageExample], ctx: MetricContext,
-               basis: str = BASIS_CLICKS) -> tuple[list[Metric], list[dict[str, object]]]:
+def s3_metrics(
+    examples: Sequence[StageExample], ctx: MetricContext, basis: str = BASIS_CLICKS
+) -> tuple[list[Metric], list[dict[str, object]]]:
     """Macro-F1 over `claim_type`, per-type F1 and polarity accuracy.
 
     Returns the metrics and the per-type table (`type, n, precision, recall,
@@ -112,63 +115,114 @@ def s3_metrics(examples: Sequence[StageExample], ctx: MetricContext,
         def stat(idx: np.ndarray, t: np.ndarray = true_arr, p: np.ndarray = pred_arr) -> float:
             return macro_f1(list(t[idx]), list(p[idx]))
 
-        metrics.append(ctx.value(
-            f"stage.s3.macro_f1{suffix}", f"S3 macro-F1 over claim_type{where}",
-            macro_f1(y_true, y_pred), n=len(subset),
-            ci=ctx.bootstrap(stat, len(subset)), basis=basis,
-            target="≥ 0.75" if not suffix else None))
+        metrics.append(
+            ctx.value(
+                f"stage.s3.macro_f1{suffix}",
+                f"S3 macro-F1 over claim_type{where}",
+                macro_f1(y_true, y_pred),
+                n=len(subset),
+                ci=ctx.bootstrap(stat, len(subset)),
+                basis=basis,
+                target="≥ 0.75" if not suffix else None,
+            )
+        )
         if not suffix:
             for score in per_class_scores(y_true, y_pred):
                 thin = 0 < score.support < ctx.thin_n
-                table.append({"type": score.label, "n": score.support,
-                              "precision": score.precision, "recall": score.recall,
-                              "f1": score.f1, "thin": thin})
-                metrics.append(ctx.value(f"stage.s3.f1.{score.label}",
-                                         f"S3 F1, {score.label}", score.f1, n=score.support,
-                                         basis=basis))
+                table.append(
+                    {
+                        "type": score.label,
+                        "n": score.support,
+                        "precision": score.precision,
+                        "recall": score.recall,
+                        "f1": score.f1,
+                        "thin": thin,
+                    }
+                )
+                metrics.append(
+                    ctx.value(
+                        f"stage.s3.f1.{score.label}",
+                        f"S3 F1, {score.label}",
+                        score.f1,
+                        n=score.support,
+                        basis=basis,
+                    )
+                )
 
     def polar(e: StageExample) -> bool:
         return e.polarity_true is not None and e.polarity_pred is not None
 
     for suffix, where, subset in _slice_suffixes(examples, polar, ctx):
-        metrics.append(ctx.rate(
-            f"stage.s3.polarity_acc{suffix}", f"S3 polarity accuracy{where}",
-            sum(1 for e in subset if e.polarity_true == e.polarity_pred), len(subset),
-            basis=basis, target="≥ 0.90" if not suffix else None))
+        metrics.append(
+            ctx.rate(
+                f"stage.s3.polarity_acc{suffix}",
+                f"S3 polarity accuracy{where}",
+                sum(1 for e in subset if e.polarity_true == e.polarity_pred),
+                len(subset),
+                basis=basis,
+                target="≥ 0.90" if not suffix else None,
+            )
+        )
     return (metrics, table)
 
 
-def s4_metrics(examples: Sequence[StageExample], ctx: MetricContext,
-               basis: str = BASIS_CLICKS) -> list[Metric]:
+def s4_metrics(
+    examples: Sequence[StageExample], ctx: MetricContext, basis: str = BASIS_CLICKS
+) -> list[Metric]:
     """Subject-attribution accuracy, namesake trap rate, trap rate."""
     metrics: list[Metric] = []
 
     def used(e: StageExample) -> bool:
         return e.subject_true in ("yes", "no") and e.subject_pred is not None
 
-    unmatched = sum(1 for e in examples
-                    if e.subject_true in ("yes", "no") and e.subject_pred is None)
-    note = (f"{unmatched} reviewed item(s) had no candidate claim and are left out"
-            if unmatched else None)
+    unmatched = sum(
+        1 for e in examples if e.subject_true in ("yes", "no") and e.subject_pred is None
+    )
+    note = (
+        f"{unmatched} reviewed item(s) had no candidate claim and are left out"
+        if unmatched
+        else None
+    )
     for suffix, where, subset in _slice_suffixes(examples, used, ctx):
-        metrics.append(ctx.rate(
-            f"stage.s4.accuracy{suffix}", f"S4 subject-attribution accuracy{where}",
-            sum(1 for e in subset if s4_correct(str(e.subject_true), str(e.subject_pred))),
-            len(subset), basis=basis, target="≥ 0.90" if not suffix else None,
-            note=note if not suffix else None))
+        metrics.append(
+            ctx.rate(
+                f"stage.s4.accuracy{suffix}",
+                f"S4 subject-attribution accuracy{where}",
+                sum(1 for e in subset if s4_correct(str(e.subject_true), str(e.subject_pred))),
+                len(subset),
+                basis=basis,
+                target="≥ 0.90" if not suffix else None,
+                note=note if not suffix else None,
+            )
+        )
     traps = [e for e in examples if used(e) and e.subject_true == "no"]
     namesake = [e for e in traps if e.namesake]
-    metrics.append(ctx.rate("stage.s4.namesake_trap_rate", "S4 namesake trap rate",
-                            sum(1 for e in namesake if e.subject_pred == "yes"), len(namesake),
-                            basis=basis, target="≤ 0.02"))
-    metrics.append(ctx.rate("stage.s4.trap_rate", "S4 trap rate, all subject = no items",
-                            sum(1 for e in traps if e.subject_pred == "yes"), len(traps),
-                            basis=basis, target="≤ 0.02"))
+    metrics.append(
+        ctx.rate(
+            "stage.s4.namesake_trap_rate",
+            "S4 namesake trap rate",
+            sum(1 for e in namesake if e.subject_pred == "yes"),
+            len(namesake),
+            basis=basis,
+            target="≤ 0.02",
+        )
+    )
+    metrics.append(
+        ctx.rate(
+            "stage.s4.trap_rate",
+            "S4 trap rate, all subject = no items",
+            sum(1 for e in traps if e.subject_pred == "yes"),
+            len(traps),
+            basis=basis,
+            target="≤ 0.02",
+        )
+    )
     return metrics
 
 
-def s5_metrics(examples: Sequence[StageExample], ctx: MetricContext,
-               basis: str = BASIS_CLICKS) -> list[Metric]:
+def s5_metrics(
+    examples: Sequence[StageExample], ctx: MetricContext, basis: str = BASIS_CLICKS
+) -> list[Metric]:
     """Supported precision and supported recall at `θ_sup`."""
     metrics: list[Metric] = []
 
@@ -177,28 +231,51 @@ def s5_metrics(examples: Sequence[StageExample], ctx: MetricContext,
 
     for suffix, where, subset in _slice_suffixes(examples, used, ctx):
         said_supported = [e for e in subset if e.s5_pred == "supported"]
-        metrics.append(ctx.rate(
-            f"stage.s5.supported_precision{suffix}", f"S5 supported precision{where}",
-            sum(1 for e in said_supported if e.s5_true), len(said_supported), basis=basis,
-            target="≥ 0.95" if not suffix else None))
+        metrics.append(
+            ctx.rate(
+                f"stage.s5.supported_precision{suffix}",
+                f"S5 supported precision{where}",
+                sum(1 for e in said_supported if e.s5_true),
+                len(said_supported),
+                basis=basis,
+                target="≥ 0.95" if not suffix else None,
+            )
+        )
         approved = [e for e in subset if e.s5_true]
-        metrics.append(ctx.rate(
-            f"stage.s5.supported_recall{suffix}", f"S5 supported recall at θ_sup{where}",
-            sum(1 for e in approved if e.s5_pred == "supported"), len(approved), basis=basis))
+        metrics.append(
+            ctx.rate(
+                f"stage.s5.supported_recall{suffix}",
+                f"S5 supported recall at θ_sup{where}",
+                sum(1 for e in approved if e.s5_pred == "supported"),
+                len(approved),
+                basis=basis,
+            )
+        )
     return metrics
 
 
 def s5_unclear_share(verdicts: Sequence[str | None], ctx: MetricContext) -> Metric:
     """Share of S5 decisions that are `unclear` (alert above 30% in 04)."""
     decided = [v for v in verdicts if v in ("supported", "unsupported", "unclear")]
-    return ctx.rate("stage.s5.unclear_share", "S5 unclear share",
-                    sum(1 for v in decided if v == "unclear"), len(decided),
-                    basis=BASIS_SYSTEM, note="over every candidate claim S5 decided; alert > 0.30")
+    return ctx.rate(
+        "stage.s5.unclear_share",
+        "S5 unclear share",
+        sum(1 for v in decided if v == "unclear"),
+        len(decided),
+        basis=BASIS_SYSTEM,
+        note="over every candidate claim S5 decided; alert > 0.30",
+    )
 
 
-def s1_metrics(positive_probs: Sequence[float | None], n_failed: int,
-               all_probs: Sequence[float], theta: float, ctx: MetricContext,
-               basis: str = BASIS_CLICKS, n_missing: int = 0) -> list[Metric]:
+def s1_metrics(
+    positive_probs: Sequence[float | None],
+    n_failed: int,
+    all_probs: Sequence[float],
+    theta: float,
+    ctx: MetricContext,
+    basis: str = BASIS_CLICKS,
+    n_missing: int = 0,
+) -> list[Metric]:
     """S1 recall at `θ₁` and pass rate.
 
     `positive_probs`: `p_relevant` of each positive chunk (chunks of approved
@@ -212,17 +289,35 @@ def s1_metrics(positive_probs: Sequence[float | None], n_failed: int,
     if n_missing:
         note += f"; {n_missing} positive chunk(s) without an S1 score left out"
     return [
-        ctx.rate("stage.s1.recall", "S1 recall at θ₁", hits, len(scored) + n_failed, basis=basis,
-                 target="≥ 0.98", note=note),
-        ctx.rate("stage.s1.pass_rate", "S1 pass rate (share of chunks kept; a cost signal)",
-                 sum(1 for p in all_probs if p >= theta), len(all_probs), basis=BASIS_SYSTEM,
-                 note=f"θ₁ = {theta:g}"),
+        ctx.rate(
+            "stage.s1.recall",
+            "S1 recall at θ₁",
+            hits,
+            len(scored) + n_failed,
+            basis=basis,
+            target="≥ 0.98",
+            note=note,
+        ),
+        ctx.rate(
+            "stage.s1.pass_rate",
+            "S1 pass rate (share of chunks kept; a cost signal)",
+            sum(1 for p in all_probs if p >= theta),
+            len(all_probs),
+            basis=BASIS_SYSTEM,
+            note=f"θ₁ = {theta:g}",
+        ),
     ]
 
 
-def s2_metrics(pred: dict[str, SpanMap], ref: dict[str, SpanMap], ctx: MetricContext, *,
-               ignore: SpanMap | None = None, chunk_lang: dict[str, str] | None = None,
-               basis: str = BASIS_CLICKS) -> list[Metric]:
+def s2_metrics(
+    pred: dict[str, SpanMap],
+    ref: dict[str, SpanMap],
+    ctx: MetricContext,
+    *,
+    ignore: SpanMap | None = None,
+    chunk_lang: dict[str, str] | None = None,
+    basis: str = BASIS_CLICKS,
+) -> list[Metric]:
     """Span F1, exact and overlap, for `EVIDENCE`; overlap F1 for the other tags.
 
     `pred` and `ref` map a tag to `chunk → spans`. `ignore` applies to
@@ -230,8 +325,9 @@ def s2_metrics(pred: dict[str, SpanMap], ref: dict[str, SpanMap], ctx: MetricCon
     """
     metrics: list[Metric] = []
 
-    def f1_metric(key: str, label: str, counts: dict[str, SpanCounts],
-                  target: str | None) -> Metric:
+    def f1_metric(
+        key: str, label: str, counts: dict[str, SpanCounts], target: str | None
+    ) -> Metric:
         chunks = sorted(counts)
         values = [counts[c] for c in chunks]
 
@@ -239,19 +335,27 @@ def s2_metrics(pred: dict[str, SpanMap], ref: dict[str, SpanMap], ctx: MetricCon
             return total([values[int(i)] for i in idx]).f1
 
         summed = total(values)
-        return ctx.value(key, label, summed.f1 if values else math.nan, n=summed.n_ref,
-                         ci=ctx.bootstrap(stat, len(values)), basis=basis, target=target,
-                         note=f"precision {summed.precision:.3f}, recall {summed.recall:.3f}; "
-                              f"{summed.n_pred} predicted, {summed.n_ref} reference span(s) in "
-                              f"{len(values)} chunk(s)")
+        return ctx.value(
+            key,
+            label,
+            summed.f1 if values else math.nan,
+            n=summed.n_ref,
+            ci=ctx.bootstrap(stat, len(values)),
+            basis=basis,
+            target=target,
+            note=f"precision {summed.precision:.3f}, recall {summed.recall:.3f}; "
+            f"{summed.n_pred} predicted, {summed.n_ref} reference span(s) in "
+            f"{len(values)} chunk(s)",
+        )
 
     evidence_pred = pred.get("EVIDENCE", {})
     evidence_ref = ref.get("EVIDENCE", {})
     if evidence_ref:
         overlap = per_chunk_counts(evidence_pred, evidence_ref, exact=False, ignore=ignore)
         exact = per_chunk_counts(evidence_pred, evidence_ref, exact=True, ignore=ignore)
-        metrics.append(f1_metric("stage.s2.f1_overlap", "S2 span F1, overlap (EVIDENCE)",
-                                 overlap, "≥ 0.80"))
+        metrics.append(
+            f1_metric("stage.s2.f1_overlap", "S2 span F1, overlap (EVIDENCE)", overlap, "≥ 0.80")
+        )
         metrics.append(f1_metric("stage.s2.f1_exact", "S2 span F1, exact (EVIDENCE)", exact, None))
         if chunk_lang:
             per_lang: dict[str, dict[str, SpanCounts]] = defaultdict(dict)
@@ -261,30 +365,49 @@ def s2_metrics(pred: dict[str, SpanMap], ref: dict[str, SpanMap], ctx: MetricCon
                     per_lang[lang][chunk] = counts
             for lang in sorted(per_lang):
                 if total(per_lang[lang]).n_ref >= ctx.min_lang_items:
-                    metrics.append(f1_metric(f"stage.s2.f1_overlap#lang={lang}",
-                                             f"S2 span F1, overlap (EVIDENCE), {lang}",
-                                             per_lang[lang], None))
+                    metrics.append(
+                        f1_metric(
+                            f"stage.s2.f1_overlap#lang={lang}",
+                            f"S2 span F1, overlap (EVIDENCE), {lang}",
+                            per_lang[lang],
+                            None,
+                        )
+                    )
     for tag in C.SPAN_TAGS:
         if tag == "EVIDENCE" or not ref.get(tag):
             continue
         counts = per_chunk_counts(pred.get(tag, {}), ref[tag], exact=False)
-        metrics.append(f1_metric(f"stage.s2.f1_overlap.{tag}", f"S2 span F1, overlap ({tag})",
-                                 counts, None))
+        metrics.append(
+            f1_metric(f"stage.s2.f1_overlap.{tag}", f"S2 span F1, overlap ({tag})", counts, None)
+        )
     return metrics
 
 
-def s6_metrics(cosines: Sequence[float], theta_tr: float, flags: Sequence[bool],
-               ctx: MetricContext) -> list[Metric]:
+def s6_metrics(
+    cosines: Sequence[float], theta_tr: float, flags: Sequence[bool], ctx: MetricContext
+) -> list[Metric]:
     """Translation faithfulness: share of translated quotes whose bge-m3
     cosine with the source is ≥ `θ_tr`; and the share of translations the
     owner did not flag as wrong (`flags`: True = flagged)."""
-    metrics = [ctx.rate("stage.s6.faithfulness", "S6 faithfulness rate",
-                        sum(1 for c in cosines if c >= theta_tr), len(cosines),
-                        basis=BASIS_SYSTEM, note=f"θ_tr = {theta_tr:g}")]
+    metrics = [
+        ctx.rate(
+            "stage.s6.faithfulness",
+            "S6 faithfulness rate",
+            sum(1 for c in cosines if c >= theta_tr),
+            len(cosines),
+            basis=BASIS_SYSTEM,
+            note=f"θ_tr = {theta_tr:g}",
+        )
+    ]
     if flags:
-        metrics.append(ctx.rate("stage.s6.reviewed_faithfulness",
-                                "S6 reviewed faithfulness (translations not flagged as wrong)",
-                                sum(1 for f in flags if not f), len(flags)))
+        metrics.append(
+            ctx.rate(
+                "stage.s6.reviewed_faithfulness",
+                "S6 reviewed faithfulness (translations not flagged as wrong)",
+                sum(1 for f in flags if not f),
+                len(flags),
+            )
+        )
     return metrics
 
 

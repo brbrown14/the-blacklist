@@ -1,7 +1,7 @@
 //! Enums that mirror the Postgres enum types in
 //! `docs/01-foundation-data-model/schema.md`.
 //!
-//! Every enum has a stable snake_case string form used in the database, in
+//! Every enum has a stable `snake_case` string form used in the database, in
 //! JSON and in job payloads. `bb-db` binds `as_str()` with a cast
 //! (`$1::entity_kind`) and reads `col::text` back through `FromStr`.
 
@@ -12,6 +12,7 @@ macro_rules! string_enum {
     ) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, ::serde::Serialize, ::serde::Deserialize)]
+        #[allow(missing_docs)] // variants are named by their string value
         pub enum $name {
             $( $(#[$vmeta])* #[serde(rename = $s)] $variant ),+
         }
@@ -354,7 +355,8 @@ string_enum!(
 
 impl StageRole {
     /// The six chain stages in order, without the scorer.
-    pub const CHAIN: &'static [Self] = &[Self::S1, Self::S2, Self::S3, Self::S4, Self::S5, Self::S6];
+    pub const CHAIN: &'static [Self] =
+        &[Self::S1, Self::S2, Self::S3, Self::S4, Self::S5, Self::S6];
 }
 
 string_enum!(
@@ -403,7 +405,9 @@ string_enum!(
 );
 
 /// External ID sources allowed in `entity_external_id.source`.
-pub const EXTERNAL_ID_SOURCES: &[&str] = &["mb", "wikidata", "discogs", "ma", "lastfm", "bandcamp", "bluesky"];
+pub const EXTERNAL_ID_SOURCES: &[&str] = &[
+    "mb", "wikidata", "discogs", "ma", "lastfm", "bandcamp", "bluesky",
+];
 
 #[cfg(test)]
 mod tests {
@@ -417,7 +421,13 @@ mod tests {
 
     fn round_trip<T>(all: &[T])
     where
-        T: Copy + PartialEq + fmt::Debug + fmt::Display + FromStr<Err = Error> + Serialize + for<'a> Deserialize<'a>,
+        T: Copy
+            + PartialEq
+            + fmt::Debug
+            + fmt::Display
+            + FromStr<Err = Error>
+            + Serialize
+            + for<'a> Deserialize<'a>,
     {
         for v in all {
             let s = v.to_string();

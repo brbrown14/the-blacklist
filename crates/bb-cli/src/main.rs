@@ -87,7 +87,7 @@ enum Command {
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
-    match run(cli).await {
+    match Box::pin(run(cli)).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -100,7 +100,11 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     let (cfg, source) = Config::load_with_source().context("loading configuration")?;
     // Logs go to stderr: stdout is the command's output.
     let _telemetry = bb_core::telemetry::init_stderr("bb-cli", &cfg.telemetry).ok();
-    let ctx = Ctx { cfg, source, json: cli.json };
+    let ctx = Ctx {
+        cfg,
+        source,
+        json: cli.json,
+    };
     match cli.command {
         Command::Db(c) => cmd::db::run(c, &ctx).await,
         Command::Config(c) => cmd::config::run(&c, &ctx),

@@ -52,8 +52,9 @@ def test_tier_change_into_an_approval_tier(tmp_path: Path, run_dir: Path) -> Non
     assert found["compare.tier_changes_134"] == 1.0
     assert found["compare.new_reviewed_disagreements"] == 1.0
     assert result.newly_wrong == [B4]
-    assert [(c["ref_id"], c["baseline_tier"], c["new_tier"]) for c in result.tier_changes] \
-        == [(B4, 0, 1)]
+    assert [(c["ref_id"], c["baseline_tier"], c["new_tier"]) for c in result.tier_changes] == [
+        (B4, 0, 1)
+    ]
 
 
 def test_tier_change_outside_the_approval_tiers(tmp_path: Path, run_dir: Path) -> None:

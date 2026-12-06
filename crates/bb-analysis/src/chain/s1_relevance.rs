@@ -23,7 +23,11 @@ pub fn s1_input(card: &TargetCard, chunk_text: &str) -> SeqInput {
 }
 
 /// `p_relevant` for each chunk text, in input order.
-pub async fn score(model: &dyn SeqClassifier, card: &TargetCard, chunk_texts: &[&str]) -> Result<Vec<f32>> {
+pub async fn score(
+    model: &dyn SeqClassifier,
+    card: &TargetCard,
+    chunk_texts: &[&str],
+) -> Result<Vec<f32>> {
     if chunk_texts.is_empty() {
         return Ok(Vec::new());
     }
@@ -36,8 +40,15 @@ pub async fn score(model: &dyn SeqClassifier, card: &TargetCard, chunk_texts: &[
             inputs.len()
         )));
     }
-    let idx = model.info().calibration.label_index(0, RELEVANT).unwrap_or(1);
-    Ok(outputs.iter().map(|o| o.p(0, idx).clamp(0.0, 1.0)).collect())
+    let idx = model
+        .info()
+        .calibration
+        .label_index(0, RELEVANT)
+        .unwrap_or(1);
+    Ok(outputs
+        .iter()
+        .map(|o| o.p(0, idx).clamp(0.0, 1.0))
+        .collect())
 }
 
 /// The gate decision.
@@ -75,7 +86,10 @@ mod tests {
         let p = score(
             &model,
             &card(),
-            &["The singer was convicted over neo-nazi lyrics.", "The album has nine tracks and a long intro."],
+            &[
+                "The singer was convicted over neo-nazi lyrics.",
+                "The album has nine tracks and a long intro.",
+            ],
         )
         .await
         .unwrap();

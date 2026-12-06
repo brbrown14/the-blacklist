@@ -6,23 +6,28 @@ feature-depth = 1
 
 [advisories]
 version = 2
-ignore = []
+ignore = [
+  # rsa: timing side channel in private-key operations, no fixed release.
+  # Pulled in by openidconnect, which only verifies ID-token signatures
+  # (public-key operations) here.
+  "RUSTSEC-2023-0071",
+]
 
 [licenses]
 version = 2
 allow = [
   "MIT",
+  "MIT-0",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
   "Unicode-3.0",
-  "Unicode-DFS-2016",
   "Zlib",
   "MPL-2.0",
   "CC0-1.0",
-  "CC-BY-4.0",
+  "CDLA-Permissive-2.0", # webpki-roots: the Mozilla root certificate data
   "BSL-1.0",
 ]
 confidence-threshold = 0.8
@@ -30,6 +35,7 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true # workspace path dependencies (publish = false)
 highlight = "all"
 
 [sources]

@@ -101,11 +101,13 @@ pub async fn refresh_site_stats(conn: &mut Conn) -> Result<()> {
 
 /// `maint.session_gc`: deletes expired staff sessions.
 pub async fn delete_expired_sessions(conn: &mut Conn) -> Result<u64> {
-    Ok(sqlx::query("DELETE FROM tower_sessions.session WHERE expiry_date < now()")
-        .execute(conn)
-        .await
-        .db()?
-        .rows_affected())
+    Ok(
+        sqlx::query("DELETE FROM tower_sessions.session WHERE expiry_date < now()")
+            .execute(conn)
+            .await
+            .db()?
+            .rows_affected(),
+    )
 }
 
 /// `maint.journal_export`: every human decision made in `(since, until]`, as
@@ -176,7 +178,10 @@ pub async fn assessed_entities(conn: &mut Conn) -> Result<Vec<uuid::Uuid>> {
 
 /// Published assessments stamped with one pipeline version, for
 /// `bb-cli assessments withdraw --pipeline-version`.
-pub async fn published_with_pipeline_version(conn: &mut Conn, pipeline_version: &str) -> Result<Vec<uuid::Uuid>> {
+pub async fn published_with_pipeline_version(
+    conn: &mut Conn,
+    pipeline_version: &str,
+) -> Result<Vec<uuid::Uuid>> {
     sqlx::query_scalar("SELECT id FROM assessment WHERE status = 'published' AND pipeline_version = $1 ORDER BY id")
         .bind(pipeline_version)
         .fetch_all(conn)
@@ -211,5 +216,11 @@ pub async fn journal_apply(conn: &mut Conn, table: &str, row: &serde_json::Value
         // `_export`, `_audit_head` and anything unknown: nothing to apply.
         _ => return Ok(false),
     };
-    Ok(sqlx::query(crate::dynsql(&sql)).bind(row).execute(conn).await.db()?.rows_affected() > 0)
+    Ok(sqlx::query(crate::dynsql(&sql))
+        .bind(row)
+        .execute(conn)
+        .await
+        .db()?
+        .rows_affected()
+        > 0)
 }

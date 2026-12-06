@@ -103,7 +103,10 @@ pub const CONCEPT_QUERIES: &[&str] = &[
 /// when the term has no alphanumeric token.
 #[must_use]
 pub fn term_tsquery(term_norm: &str, is_prefix: bool) -> Option<String> {
-    let tokens: Vec<&str> = term_norm.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    let tokens: Vec<&str> = term_norm
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
     if tokens.is_empty() {
         return None;
     }
@@ -111,7 +114,13 @@ pub fn term_tsquery(term_norm: &str, is_prefix: bool) -> Option<String> {
     let parts: Vec<String> = tokens
         .iter()
         .enumerate()
-        .map(|(i, t)| if is_prefix && i == last { format!("'{t}':*") } else { format!("'{t}'") })
+        .map(|(i, t)| {
+            if is_prefix && i == last {
+                format!("'{t}':*")
+            } else {
+                format!("'{t}'")
+            }
+        })
         .collect();
     Some(parts.join(" <-> "))
 }
@@ -139,17 +148,29 @@ pub const BAND_FACTORS: [f32; 4] = [1.0, 0.6, 0.3, 0.15];
 /// configuration is language-neutral). Empty bands are left out.
 #[must_use]
 pub fn lexical_bands(terms: &[LexiconTerm]) -> Vec<LexicalBand> {
-    let mut per_band: [BTreeSet<String>; 4] = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+    let mut per_band: [BTreeSet<String>; 4] = [
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeSet::new(),
+    ];
     for t in terms {
         if let Some(q) = term_tsquery(&t.term_norm, t.is_prefix) {
-            per_band[weight_band(t.weight, t.ambiguous)].insert(if q.contains("<->") { format!("({q})") } else { q });
+            per_band[weight_band(t.weight, t.ambiguous)].insert(if q.contains("<->") {
+                format!("({q})")
+            } else {
+                q
+            });
         }
     }
     per_band
         .iter()
         .zip(BAND_FACTORS)
         .filter(|(set, _)| !set.is_empty())
-        .map(|(set, factor)| LexicalBand { tsquery: set.iter().cloned().collect::<Vec<_>>().join(" | "), factor })
+        .map(|(set, factor)| LexicalBand {
+            tsquery: set.iter().cloned().collect::<Vec<_>>().join(" | "),
+            factor,
+        })
         .collect()
 }
 
@@ -160,7 +181,10 @@ pub fn ambiguous_hits(text: &str, ambiguous_terms: &[String]) -> u32 {
         return 0;
     }
     let folded = match_form(text);
-    let n = ambiguous_terms.iter().filter(|t| contains_word(&folded, t)).count();
+    let n = ambiguous_terms
+        .iter()
+        .filter(|t| contains_word(&folded, t))
+        .count();
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
@@ -185,8 +209,11 @@ pub struct Fused {
 #[must_use]
 pub fn fuse(dense: &[ChunkId], lexical: &[ChunkId], mention: &[ChunkId], k: f64) -> Vec<Fused> {
     let mut by_id: HashMap<ChunkId, Fused> = HashMap::new();
-    let lists: [(&[ChunkId], f64, &str); 3] =
-        [(dense, W_DENSE, SRC_KNN), (lexical, W_LEXICAL, SRC_FTS), (mention, W_MENTION, SRC_MENTION)];
+    let lists: [(&[ChunkId], f64, &str); 3] = [
+        (dense, W_DENSE, SRC_KNN),
+        (lexical, W_LEXICAL, SRC_FTS),
+        (mention, W_MENTION, SRC_MENTION),
+    ];
     for (list, weight, source) in lists {
         let mut rank = 0.0_f64;
         let mut seen: BTreeSet<ChunkId> = BTreeSet::new();
@@ -195,14 +222,21 @@ pub fn fuse(dense: &[ChunkId], lexical: &[ChunkId], mention: &[ChunkId], k: f64)
                 continue;
             }
             rank += 1.0;
-            let entry = by_id.entry(*id).or_insert_with(|| Fused { chunk_id: *id, score: 0.0, sources: Vec::new() });
+            let entry = by_id.entry(*id).or_insert_with(|| Fused {
+                chunk_id: *id,
+                score: 0.0,
+                sources: Vec::new(),
+            });
             entry.score += weight / (k + rank);
             entry.sources.push(source.to_owned());
         }
     }
     let mut out: Vec<Fused> = by_id.into_values().collect();
     out.sort_by(|a, b| {
-        b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.chunk_id.cmp(&b.chunk_id))
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.chunk_id.cmp(&b.chunk_id))
     });
     out
 }
@@ -237,10 +271,20 @@ pub struct KeepItem {
 /// remaining slots are filled with the best capped chunks. The caps exist so
 /// that one article cannot crowd out a second source, not to analyse less.
 #[must_use]
-pub fn select_kept(items: &[KeepItem], top_n: usize, max_per_doc: usize, max_per_group: usize, reserved: usize) -> Vec<usize> {
+pub fn select_kept(
+    items: &[KeepItem],
+    top_n: usize,
+    max_per_doc: usize,
+    max_per_group: usize,
+    reserved: usize,
+) -> Vec<usize> {
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by(|a, b| {
-        items[*b].rerank.partial_cmp(&items[*a].rerank).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(b))
+        items[*b]
+            .rerank
+            .partial_cmp(&items[*a].rerank)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(b))
     });
     if items.len() <= top_n {
         return order;
@@ -291,7 +335,11 @@ pub fn select_kept(items: &[KeepItem], top_n: usize, max_per_doc: usize, max_per
             .enumerate()
             .filter(|(_, s)| !items[**s].reserved_eligible)
             .min_by(|a, b| {
-                items[*a.1].rerank.partial_cmp(&items[*b.1].rerank).unwrap_or(std::cmp::Ordering::Equal).then(b.1.cmp(a.1))
+                items[*a.1]
+                    .rerank
+                    .partial_cmp(&items[*b.1].rerank)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(b.1.cmp(a.1))
             })
             .map(|(pos, _)| pos);
         match victim {
@@ -301,7 +349,11 @@ pub fn select_kept(items: &[KeepItem], top_n: usize, max_per_doc: usize, max_per
     }
 
     selected.sort_by(|a, b| {
-        items[*b].rerank.partial_cmp(&items[*a].rerank).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(b))
+        items[*b]
+            .rerank
+            .partial_cmp(&items[*a].rerank)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(b))
     });
     selected
 }
@@ -376,7 +428,12 @@ pub struct Retrieval {
 }
 
 fn universe_stats(u: &analysis::Universe, lexicon_version: i32) -> RetrievalStats {
-    let mut stats = RetrievalStats { universe: u.total, universe_cut: u.cut, lexicon_version, ..RetrievalStats::default() };
+    let mut stats = RetrievalStats {
+        universe: u.total,
+        universe_cut: u.cut,
+        lexicon_version,
+        ..RetrievalStats::default()
+    };
     let mut docs: BTreeSet<DocId> = BTreeSet::new();
     let mut oldest = None;
     let mut newest = None;
@@ -388,8 +445,10 @@ fn universe_stats(u: &analysis::Universe, lexicon_version: i32) -> RetrievalStat
         if docs.insert(c.doc_id) {
             *stats.by_connector.entry(c.connector.clone()).or_insert(0) += 1;
             *stats.by_lang.entry(c.lang.clone()).or_insert(0) += 1;
-            oldest = Some(oldest.map_or(c.fetched_at, |o: time::OffsetDateTime| o.min(c.fetched_at)));
-            newest = Some(newest.map_or(c.fetched_at, |n: time::OffsetDateTime| n.max(c.fetched_at)));
+            oldest =
+                Some(oldest.map_or(c.fetched_at, |o: time::OffsetDateTime| o.min(c.fetched_at)));
+            newest =
+                Some(newest.map_or(c.fetched_at, |n: time::OffsetDateTime| n.max(c.fetched_at)));
         }
     }
     stats.docs = docs.len();
@@ -426,7 +485,11 @@ async fn concept_vectors(embedder: &dyn Embedder, lexicon_version: i32) -> Resul
     if vectors.len() != inputs.len() {
         return Err(Error::upstream(
             "embed",
-            format!("{} vectors returned for {} concept queries", vectors.len(), inputs.len()),
+            format!(
+                "{} vectors returned for {} concept queries",
+                vectors.len(),
+                inputs.len()
+            ),
         ));
     }
     let vectors = Arc::new(vectors);
@@ -444,7 +507,12 @@ async fn concept_vectors(embedder: &dyn Embedder, lexicon_version: i32) -> Resul
 #[must_use]
 pub fn rerank_query(entity: &Entity) -> String {
     let name = entity.canonical_name.trim();
-    let who = match entity.disambiguation.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+    let who = match entity
+        .disambiguation
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+    {
         Some(d) => format!("\"{name}\" ({d})"),
         None => format!("\"{name}\""),
     };
@@ -497,14 +565,16 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
     let (universe, lexical, dense) = {
         let mut tx = bb_db::begin(&env.pool).await?;
         analysis::set_retrieval_settings(&mut tx, cfg.ef_search).await?;
-        let universe = analysis::universe(&mut tx, entity.id, cfg.min_mention_confidence, cap).await?;
+        let universe =
+            analysis::universe(&mut tx, entity.id, cfg.min_mention_confidence, cap).await?;
         let ids: Vec<Uuid> = universe.chunks.iter().map(|c| c.chunk_id.0).collect();
         let k_all = i64::try_from(ids.len()).unwrap_or(i64::MAX);
         let lexical = analysis::rank_lexical(&mut tx, &ids, &bands, k_all).await?;
         let mut best: HashMap<ChunkId, f32> = HashMap::new();
         if universe.chunks.iter().any(|c| c.embedded) {
             for q in concepts.iter() {
-                for (id, sim) in analysis::rank_dense(&mut tx, &ids, q, DENSE_TOP_PER_QUERY).await? {
+                for (id, sim) in analysis::rank_dense(&mut tx, &ids, q, DENSE_TOP_PER_QUERY).await?
+                {
                     let e = best.entry(id).or_insert(f32::NEG_INFINITY);
                     if sim > *e {
                         *e = sim;
@@ -514,23 +584,41 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
         }
         bb_db::commit(tx).await?;
         let mut dense: Vec<(ChunkId, f32)> = best.into_iter().collect();
-        dense.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+        dense.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.0.cmp(&b.0))
+        });
         (universe, lexical, dense)
     };
 
     let mut stats = universe_stats(&universe, lexicon_version);
     if universe.chunks.is_empty() {
-        metrics::histogram!("bb_analysis_run_duration_seconds", "stage" => "retrieve").record(started.elapsed().as_secs_f64());
-        return Ok(Retrieval { stats, lexicon_version, ambiguous_terms, ..Retrieval::default() });
+        metrics::histogram!("bb_analysis_run_duration_seconds", "stage" => "retrieve")
+            .record(started.elapsed().as_secs_f64());
+        return Ok(Retrieval {
+            stats,
+            lexicon_version,
+            ambiguous_terms,
+            ..Retrieval::default()
+        });
     }
 
     // 4. Mention / lexicon ranker.
-    let mut mention: Vec<&UniverseChunk> = universe.chunks.iter().filter(|c| c.lexicon_hits > 0).collect();
+    let mut mention: Vec<&UniverseChunk> = universe
+        .chunks
+        .iter()
+        .filter(|c| c.lexicon_hits > 0)
+        .collect();
     mention.sort_by(|a, b| {
         b.lexicon_hits
             .cmp(&a.lexicon_hits)
             .then(b.mention_count.cmp(&a.mention_count))
-            .then(b.domain_weight.partial_cmp(&a.domain_weight).unwrap_or(std::cmp::Ordering::Equal))
+            .then(
+                b.domain_weight
+                    .partial_cmp(&a.domain_weight)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
             .then(a.chunk_id.cmp(&b.chunk_id))
     });
 
@@ -544,14 +632,19 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
         let listed: BTreeSet<ChunkId> = fused.iter().map(|f| f.chunk_id).collect();
         for c in &universe.chunks {
             if !listed.contains(&c.chunk_id) {
-                fused.push(Fused { chunk_id: c.chunk_id, score: 0.0, sources: Vec::new() });
+                fused.push(Fused {
+                    chunk_id: c.chunk_id,
+                    score: 0.0,
+                    sources: Vec::new(),
+                });
             }
         }
     } else {
         fused.truncate(cfg.rerank_k);
     }
 
-    let by_id: HashMap<ChunkId, &UniverseChunk> = universe.chunks.iter().map(|c| (c.chunk_id, c)).collect();
+    let by_id: HashMap<ChunkId, &UniverseChunk> =
+        universe.chunks.iter().map(|c| (c.chunk_id, c)).collect();
     let mut candidates: Vec<Candidate> = Vec::with_capacity(fused.len());
     for f in fused {
         if let Some(chunk) = by_id.get(&f.chunk_id) {
@@ -565,7 +658,8 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
         }
     }
     stats.fused = candidates.len();
-    metrics::histogram!("bb_analysis_run_duration_seconds", "stage" => "retrieve").record(started.elapsed().as_secs_f64());
+    metrics::histogram!("bb_analysis_run_duration_seconds", "stage" => "retrieve")
+        .record(started.elapsed().as_secs_f64());
 
     // 6. Texts of the candidates.
     let candidate_ids: Vec<Uuid> = candidates.iter().map(|c| c.chunk.chunk_id.0).collect();
@@ -573,19 +667,28 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
         let mut conn = bb_db::acquire(&env.pool).await?;
         analysis::load_chunks(&mut conn, &candidate_ids).await?
     };
-    let mut text_by_id: HashMap<ChunkId, ChunkDoc> = docs.into_iter().map(|d| (d.chunk_id, d)).collect();
+    let mut text_by_id: HashMap<ChunkId, ChunkDoc> =
+        docs.into_iter().map(|d| (d.chunk_id, d)).collect();
     // A chunk deleted since the universe query has no text: it leaves the list.
     candidates.retain(|c| text_by_id.contains_key(&c.chunk.chunk_id));
     stats.fused = candidates.len();
     if candidates.is_empty() {
-        return Ok(Retrieval { stats, lexicon_version, ambiguous_terms, ..Retrieval::default() });
+        return Ok(Retrieval {
+            stats,
+            lexicon_version,
+            ambiguous_terms,
+            ..Retrieval::default()
+        });
     }
 
     // 7. Rerank (CPU model server; the guard makes embedding backfill yield).
     let rerank_started = std::time::Instant::now();
     let query = rerank_query(entity);
-    let documents: Vec<String> =
-        candidates.iter().filter_map(|c| text_by_id.get(&c.chunk.chunk_id)).map(rerank_doc).collect();
+    let documents: Vec<String> = candidates
+        .iter()
+        .filter_map(|c| text_by_id.get(&c.chunk.chunk_id))
+        .map(rerank_doc)
+        .collect();
     let scores = {
         let _guard = env.cpu_gate.rerank_guard();
         env.reranker.rerank(&query, &documents).await?
@@ -593,13 +696,18 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
     if scores.len() != candidates.len() {
         return Err(Error::upstream(
             "rerank",
-            format!("{} scores returned for {} documents", scores.len(), candidates.len()),
+            format!(
+                "{} scores returned for {} documents",
+                scores.len(),
+                candidates.len()
+            ),
         ));
     }
     for (c, s) in candidates.iter_mut().zip(&scores) {
         c.rerank_score = Some(*s);
     }
-    metrics::histogram!("bb_analysis_run_duration_seconds", "stage" => "rerank").record(rerank_started.elapsed().as_secs_f64());
+    metrics::histogram!("bb_analysis_run_duration_seconds", "stage" => "rerank")
+        .record(rerank_started.elapsed().as_secs_f64());
 
     // 8. Selection.
     let items: Vec<KeepItem> = candidates
@@ -608,11 +716,19 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
             doc_id: c.chunk.doc_id,
             group: c.chunk.independence_group.clone(),
             rerank: c.rerank_score.unwrap_or(f32::NEG_INFINITY),
-            reserved_eligible: matches!(c.chunk.reputation, ReputationTier::Primary | ReputationTier::Research)
-                && c.chunk.lexicon_hits > 0,
+            reserved_eligible: matches!(
+                c.chunk.reputation,
+                ReputationTier::Primary | ReputationTier::Research
+            ) && c.chunk.lexicon_hits > 0,
         })
         .collect();
-    let chosen = select_kept(&items, cfg.top_n, MAX_PER_DOC, MAX_PER_GROUP, RESERVED_SLOTS);
+    let chosen = select_kept(
+        &items,
+        cfg.top_n,
+        MAX_PER_DOC,
+        MAX_PER_GROUP,
+        RESERVED_SLOTS,
+    );
     let mut kept: Vec<ChunkDoc> = Vec::with_capacity(chosen.len());
     for idx in chosen {
         candidates[idx].kept = true;
@@ -624,12 +740,20 @@ pub async fn retrieve(env: &Env, entity: &Entity) -> Result<Retrieval> {
 
     #[allow(clippy::cast_precision_loss)]
     {
-        metrics::histogram!("bb_analysis_candidates", "stage" => "universe").record(stats.universe as f64);
-        metrics::histogram!("bb_analysis_candidates", "stage" => "fused").record(stats.fused as f64);
+        metrics::histogram!("bb_analysis_candidates", "stage" => "universe")
+            .record(stats.universe as f64);
+        metrics::histogram!("bb_analysis_candidates", "stage" => "fused")
+            .record(stats.fused as f64);
         metrics::histogram!("bb_analysis_candidates", "stage" => "kept").record(stats.kept as f64);
     }
 
-    Ok(Retrieval { candidates, kept, stats, lexicon_version, ambiguous_terms })
+    Ok(Retrieval {
+        candidates,
+        kept,
+        stats,
+        lexicon_version,
+        ambiguous_terms,
+    })
 }
 
 #[cfg(test)]
@@ -637,16 +761,32 @@ mod tests {
     use super::*;
 
     fn term(norm: &str, weight: f32, ambiguous: bool, is_prefix: bool) -> LexiconTerm {
-        LexiconTerm { term_norm: norm.into(), lang: "en".into(), category: "ideology".into(), weight, ambiguous, is_prefix }
+        LexiconTerm {
+            term_norm: norm.into(),
+            lang: "en".into(),
+            category: "ideology".into(),
+            weight,
+            ambiguous,
+            is_prefix,
+        }
     }
 
     #[test]
     fn tsquery_forms() {
         assert_eq!(term_tsquery("neonazi", false).as_deref(), Some("'neonazi'"));
         assert_eq!(term_tsquery("nazist", true).as_deref(), Some("'nazist':*"));
-        assert_eq!(term_tsquery("white power", false).as_deref(), Some("'white' <-> 'power'"));
-        assert_eq!(term_tsquery("blood & honour", false).as_deref(), Some("'blood' <-> 'honour'"));
-        assert_eq!(term_tsquery("o'brien", false).as_deref(), Some("'o' <-> 'brien'"));
+        assert_eq!(
+            term_tsquery("white power", false).as_deref(),
+            Some("'white' <-> 'power'")
+        );
+        assert_eq!(
+            term_tsquery("blood & honour", false).as_deref(),
+            Some("'blood' <-> 'honour'")
+        );
+        assert_eq!(
+            term_tsquery("o'brien", false).as_deref(),
+            Some("'o' <-> 'brien'")
+        );
         assert_eq!(term_tsquery(" & ", false), None);
     }
 
@@ -671,7 +811,10 @@ mod tests {
     #[test]
     fn ambiguous_hits_are_whole_words() {
         let terms = vec!["88".to_owned(), "wotan".to_owned()];
-        assert_eq!(ambiguous_hits("Released in 1988, a hymn to Wotan.", &terms), 1);
+        assert_eq!(
+            ambiguous_hits("Released in 1988, a hymn to Wotan.", &terms),
+            1
+        );
         assert_eq!(ambiguous_hits("Track 88 praises Wotan", &terms), 2);
     }
 
@@ -684,14 +827,22 @@ mod tests {
         assert_eq!(fused.len(), 3);
         assert_eq!(fused[0].chunk_id, b);
         assert!((fused[0].score - (1.0 / 62.0 + 1.0 / 61.0)).abs() < 1e-12);
-        assert_eq!(fused[0].sources, vec![SRC_KNN.to_owned(), SRC_FTS.to_owned()]);
+        assert_eq!(
+            fused[0].sources,
+            vec![SRC_KNN.to_owned(), SRC_FTS.to_owned()]
+        );
         assert_eq!(fused[1].chunk_id, a);
         assert_eq!(fused[2].chunk_id, c);
         assert!((fused[2].score - 0.5 / 61.0).abs() < 1e-12);
     }
 
     fn item(doc: DocId, group: &str, rerank: f32, eligible: bool) -> KeepItem {
-        KeepItem { doc_id: doc, group: group.into(), rerank, reserved_eligible: eligible }
+        KeepItem {
+            doc_id: doc,
+            group: group.into(),
+            rerank,
+            reserved_eligible: eligible,
+        }
     }
 
     #[test]
@@ -700,10 +851,20 @@ mod tests {
         let mut items: Vec<KeepItem> = Vec::new();
         // Five chunks of one article at the top, then single chunks of others.
         for i in 0..5u8 {
-            items.push(item(long_article, "g-long", 0.99 - f32::from(i) * 0.01, false));
+            items.push(item(
+                long_article,
+                "g-long",
+                0.99 - f32::from(i) * 0.01,
+                false,
+            ));
         }
         for i in 0..5u8 {
-            items.push(item(DocId::new(), &format!("g{i}"), 0.80 - f32::from(i) * 0.01, false));
+            items.push(item(
+                DocId::new(),
+                &format!("g{i}"),
+                0.80 - f32::from(i) * 0.01,
+                false,
+            ));
         }
         // A research profile ranked last.
         items.push(item(DocId::new(), "g-research", 0.10, true));
@@ -718,7 +879,9 @@ mod tests {
         assert_eq!(select_kept(&items, 20, 2, 10, 1).len(), items.len());
 
         // Caps relax when there is nothing else to take.
-        let only: Vec<KeepItem> = (0..6u8).map(|i| item(long_article, "g", 0.9 - f32::from(i) * 0.1, false)).collect();
+        let only: Vec<KeepItem> = (0..6u8)
+            .map(|i| item(long_article, "g", 0.9 - f32::from(i) * 0.1, false))
+            .collect();
         assert_eq!(select_kept(&only, 4, 2, 10, 4), vec![0, 1, 2, 3]);
     }
 

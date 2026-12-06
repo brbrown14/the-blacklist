@@ -16,8 +16,8 @@ use bb_core::enums::EntityKind;
 use bb_core::{Error, Result};
 
 use crate::connector::{
-    Connector, DiscoverCtx, DiscoveredRef, Discovery, DocRelation, FetchRef, FetchRequest, KnownIds, ParseError, ParsedRecords, RawDoc, Seed,
-    TextOutput, ACCEPT_DOCUMENT,
+    Connector, DiscoverCtx, DiscoveredRef, Discovery, DocRelation, FetchRef, FetchRequest,
+    KnownIds, ParseError, ParsedRecords, RawDoc, Seed, TextOutput, ACCEPT_DOCUMENT,
 };
 use crate::fetch::{canon, FetchOutcome};
 use crate::html;
@@ -43,7 +43,9 @@ impl Watchdog {
     /// Builds the connector from its options.
     #[must_use]
     pub fn new(cfg: &ConnectorConfig) -> Self {
-        Self { sites: cfg.list_opt("sites") }
+        Self {
+            sites: cfg.list_opt("sites"),
+        }
     }
 }
 
@@ -58,7 +60,11 @@ pub fn report_links(listing_url: &str, body: &str) -> std::result::Result<Vec<St
     let anchors = html::sel("a[href]")?;
     let mut out: Vec<String> = Vec::new();
     for a in page.select(&anchors) {
-        let Some(abs) = a.value().attr("href").and_then(|h| html::absolute(listing_url, h)) else {
+        let Some(abs) = a
+            .value()
+            .attr("href")
+            .and_then(|h| html::absolute(listing_url, h))
+        else {
             continue;
         };
         let Ok(c) = canon::canonicalize(&abs) else {
@@ -122,14 +128,26 @@ impl Connector for Watchdog {
             return Err(Error::invalid("watchdog discovers from listing seeds only"));
         };
         if !self.sites.iter().any(|s| s == &key) {
-            return Err(Error::forbidden(format!("{key} is not in connectors.watchdog.options.sites")));
+            return Err(Error::forbidden(format!(
+                "{key} is not in connectors.watchdog.options.sites"
+            )));
         }
         let req = FetchRequest::new(url(&key)?).index();
         let body = match ctx.get(&req).await? {
             FetchOutcome::Fetched(f) => String::from_utf8_lossy(&f.body).into_owned(),
             FetchOutcome::NotModified => return Ok(Discovery::default()),
-            FetchOutcome::Gone { status } => return Err(Error::upstream_fatal("watchdog", format!("listing {key} answered {status}"))),
-            FetchOutcome::Denied { reason } => return Err(Error::forbidden(format!("listing {key}: {}", reason.as_str()))),
+            FetchOutcome::Gone { status } => {
+                return Err(Error::upstream_fatal(
+                    "watchdog",
+                    format!("listing {key} answered {status}"),
+                ))
+            }
+            FetchOutcome::Denied { reason } => {
+                return Err(Error::forbidden(format!(
+                    "listing {key}: {}",
+                    reason.as_str()
+                )))
+            }
         };
         let links = report_links(&key, &body).map_err(|e| Error::upstream_fatal("watchdog", e))?;
         let fresh = ctx.new_urls(&links).await?;
@@ -140,16 +158,27 @@ impl Connector for Watchdog {
             };
             refs.push(DiscoveredRef {
                 connector: "watchdog".to_owned(),
-                fetch_ref: FetchRef { kind: EntityKind::Org, external_id: None, url: Some(parsed), hint: Some("report".to_owned()) },
+                fetch_ref: FetchRef {
+                    kind: EntityKind::Org,
+                    external_id: None,
+                    url: Some(parsed),
+                    hint: Some("report".to_owned()),
+                },
                 priority: PRIORITY_REPORT,
                 entity_id: None,
             });
         }
-        Ok(Discovery { refs, ..Discovery::default() })
+        Ok(Discovery {
+            refs,
+            ..Discovery::default()
+        })
     }
 
     fn plan(&self, r: &FetchRef, _known: &KnownIds) -> Result<Vec<FetchRequest>> {
-        let target = r.url.clone().ok_or_else(|| Error::invalid("watchdog needs a URL reference"))?;
+        let target = r
+            .url
+            .clone()
+            .ok_or_else(|| Error::invalid("watchdog needs a URL reference"))?;
         Ok(vec![FetchRequest::new(target).accept(ACCEPT_DOCUMENT)])
     }
 
@@ -178,18 +207,29 @@ mod tests {
     #[test]
     fn links_stay_on_site() {
         let links = report_links("https://watch.example.org/reports/", LISTING).unwrap();
-        assert_eq!(links, vec!["https://watch.example.org/reports/2024-rechtsrock.pdf".to_owned()]);
+        assert_eq!(
+            links,
+            vec!["https://watch.example.org/reports/2024-rechtsrock.pdf".to_owned()]
+        );
     }
 
     #[test]
     fn names_from_lists() {
         let body = "<ul><li>Band One</li><li>x</li><li>This item is a long sentence that goes on and on and certainly is not the name of any band at all, really.</li></ul><table><tr><td>Band Two</td></tr></table>";
-        assert_eq!(listed_names(body).unwrap(), vec!["Band One".to_owned(), "Band Two".to_owned()]);
+        assert_eq!(
+            listed_names(body).unwrap(),
+            vec!["Band One".to_owned(), "Band Two".to_owned()]
+        );
     }
 
     #[test]
     fn report_page_parse() {
-        let doc = generic_html::test_doc("https://watch.example.org/r", "text/html", b"<html><body><ul><li>Band One</li></ul></body></html>", None);
+        let doc = generic_html::test_doc(
+            "https://watch.example.org/r",
+            "text/html",
+            b"<html><body><ul><li>Band One</li></ul></body></html>",
+            None,
+        );
         let recs = Watchdog::default().parse(&doc).unwrap();
         assert_eq!(recs.weak_names, vec!["Band One".to_owned()]);
     }

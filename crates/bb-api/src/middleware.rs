@@ -70,7 +70,11 @@ pub fn surface_of(path: &str) -> Surface {
         Surface::Health
     } else if path == "/metrics" {
         Surface::Metrics
-    } else if path == "/admin" || path == "/auth" || path.starts_with("/admin/") || path.starts_with("/auth/") {
+    } else if path == "/admin"
+        || path == "/auth"
+        || path.starts_with("/admin/")
+        || path.starts_with("/auth/")
+    {
         Surface::Admin
     } else {
         Surface::Public
@@ -87,7 +91,9 @@ fn split_port(host: &str) -> (&str, bool) {
         };
     }
     match host.rsplit_once(':') {
-        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => (name, true),
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            (name, true)
+        }
         _ => (host, false),
     }
 }
@@ -96,7 +102,10 @@ fn split_port(host: &str) -> (&str, bool) {
 /// ignored unless both sides carry one.
 #[must_use]
 pub fn host_matches(request_host: &str, configured: &str) -> bool {
-    let (req, cfg) = (request_host.trim().trim_end_matches('.'), configured.trim().trim_end_matches('.'));
+    let (req, cfg) = (
+        request_host.trim().trim_end_matches('.'),
+        configured.trim().trim_end_matches('.'),
+    );
     if req.is_empty() || cfg.is_empty() {
         return false;
     }
@@ -179,7 +188,8 @@ pub async fn request_context(mut req: Request, next: Next) -> Response {
     let status = resp.status();
     metrics::counter!("bb_http_requests_total", "route" => label, "status" => status.as_u16().to_string())
         .increment(1);
-    metrics::histogram!("bb_http_request_duration_seconds", "route" => label).record(started.elapsed().as_secs_f64());
+    metrics::histogram!("bb_http_request_duration_seconds", "route" => label)
+        .record(started.elapsed().as_secs_f64());
     if status.is_server_error() {
         tracing::warn!(request_id = %id, route = label, status = status.as_u16(), "request failed");
     }
@@ -198,7 +208,9 @@ pub async fn request_context(mut req: Request, next: Next) -> Response {
 pub async fn timeout(State(secs): State<u64>, req: Request, next: Next) -> Response {
     match tokio::time::timeout(Duration::from_secs(secs.max(1)), next.run(req)).await {
         Ok(resp) => resp,
-        Err(_) => ApiError::unavailable("The request took too long. Try again shortly.").into_response(),
+        Err(_) => {
+            ApiError::unavailable("The request took too long. Try again shortly.").into_response()
+        }
     }
 }
 
@@ -232,8 +244,16 @@ pub fn apply_security_headers(headers: &mut HeaderMap, path: &str, https: bool) 
         HeaderName::from_static("permissions-policy"),
         "geolocation=(), camera=(), microphone=(), interest-cohort=()",
     );
-    set_if_absent(headers, HeaderName::from_static("cross-origin-opener-policy"), "same-origin");
-    set_if_absent(headers, HeaderName::from_static("cross-origin-resource-policy"), "same-origin");
+    set_if_absent(
+        headers,
+        HeaderName::from_static("cross-origin-opener-policy"),
+        "same-origin",
+    );
+    set_if_absent(
+        headers,
+        HeaderName::from_static("cross-origin-resource-policy"),
+        "same-origin",
+    );
     if https {
         set_if_absent(
             headers,
@@ -276,10 +296,17 @@ fn slug_for_status(status: StatusCode) -> &'static str {
 /// Finishes a problem document: makes `type` absolute, and fills in
 /// `instance` and `request_id`.
 #[must_use]
-pub fn finish_problem(mut doc: Value, public_origin: &str, instance: &str, request_id: &str) -> Value {
+pub fn finish_problem(
+    mut doc: Value,
+    public_origin: &str,
+    instance: &str,
+    request_id: &str,
+) -> Value {
     if let Some(obj) = doc.as_object_mut() {
         let absolute = match obj.get("type").and_then(Value::as_str) {
-            Some(t) if t.starts_with('/') => Some(format!("{}{t}", public_origin.trim_end_matches('/'))),
+            Some(t) if t.starts_with('/') => {
+                Some(format!("{}{t}", public_origin.trim_end_matches('/')))
+            }
             _ => None,
         };
         if let Some(t) = absolute {
@@ -294,11 +321,14 @@ pub fn finish_problem(mut doc: Value, public_origin: &str, instance: &str, reque
 fn problem_response(mut parts: axum::http::response::Parts, doc: &Value) -> Response {
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.remove(header::CONTENT_ENCODING);
-    parts
-        .headers
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/problem+json"),
+    );
     if !parts.headers.contains_key(header::CACHE_CONTROL) {
-        parts.headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        parts
+            .headers
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     Response::from_parts(parts, Body::from(doc.to_string()))
 }
@@ -309,8 +339,16 @@ fn problem_response(mut parts: axum::http::response::Parts, doc: &Value) -> Resp
 /// `request_id`. Error responses that did not come from [`ApiError`] (axum's
 /// own plain-text rejections, empty 404s and 405s) are turned into problem
 /// documents too, so that API clients only ever see one error shape.
-pub async fn problem_type_layer(State(ctx): State<GlobalCtx>, req: Request, next: Next) -> Response {
-    let request_id = req.extensions().get::<RequestId>().map(|r| r.0.clone()).unwrap_or_default();
+pub async fn problem_type_layer(
+    State(ctx): State<GlobalCtx>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let request_id = req
+        .extensions()
+        .get::<RequestId>()
+        .map(|r| r.0.clone())
+        .unwrap_or_default();
     let instance = req.uri().path().to_owned();
     let resp = next.run(req).await;
     let status = resp.status();
@@ -330,7 +368,9 @@ pub async fn problem_type_layer(State(ctx): State<GlobalCtx>, req: Request, next
             return ApiError::internal("problem body could not be read").into_response();
         };
         return match serde_json::from_slice::<Value>(&bytes) {
-            Ok(doc) => problem_response(parts, &finish_problem(doc, &origin, &instance, &request_id)),
+            Ok(doc) => {
+                problem_response(parts, &finish_problem(doc, &origin, &instance, &request_id))
+            }
             Err(_) => Response::from_parts(parts, Body::from(bytes)),
         };
     }
@@ -344,7 +384,11 @@ pub async fn problem_type_layer(State(ctx): State<GlobalCtx>, req: Request, next
         Err(_) => String::new(),
     };
     let title = status.canonical_reason().unwrap_or("Error");
-    let detail = if text.is_empty() || status.is_server_error() { title.to_owned() } else { text };
+    let detail = if text.is_empty() || status.is_server_error() {
+        title.to_owned()
+    } else {
+        text
+    };
     let doc = json!({
         "type": format!("/problems/{}", slug_for_status(status)),
         "title": title,
@@ -390,7 +434,12 @@ mod tests {
     fn admin_paths_only_on_the_admin_host() {
         let (p, a) = ("example.org", "admin.example.org");
         assert!(!surface_allowed("/admin/api/v1/queue", "example.org", p, a));
-        assert!(surface_allowed("/admin/api/v1/queue", "admin.example.org", p, a));
+        assert!(surface_allowed(
+            "/admin/api/v1/queue",
+            "admin.example.org",
+            p,
+            a
+        ));
         assert!(surface_allowed("/auth/login", "admin.example.org", p, a));
         assert!(!surface_allowed("/api/v1/bands", "admin.example.org", p, a));
         assert!(surface_allowed("/api/v1/bands", "example.org", p, a));
@@ -413,14 +462,22 @@ mod tests {
         assert_eq!(out["type"], "https://example.org/problems/not-found");
         assert_eq!(out["instance"], "/api/v1/bands/1");
         assert_eq!(out["request_id"], "rid");
-        let keep = finish_problem(json!({"type": "about:blank"}), "https://example.org", "/", "r");
+        let keep = finish_problem(
+            json!({"type": "about:blank"}),
+            "https://example.org",
+            "/",
+            "r",
+        );
         assert_eq!(keep["type"], "about:blank");
     }
 
     #[test]
     fn html_gets_the_site_policy_and_api_paths_are_noindex() {
         let mut h = HeaderMap::new();
-        h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
         apply_security_headers(&mut h, "/band/x/y", true);
         assert_eq!(h.get(header::CONTENT_SECURITY_POLICY).unwrap(), HTML_CSP);
         assert!(h.contains_key(header::STRICT_TRANSPORT_SECURITY));
@@ -439,8 +496,17 @@ mod tests {
     fn statuses_map_to_problem_slugs() {
         assert_eq!(slug_for_status(StatusCode::NOT_FOUND), "not-found");
         assert_eq!(slug_for_status(StatusCode::PAYLOAD_TOO_LARGE), "validation");
-        assert_eq!(slug_for_status(StatusCode::TOO_MANY_REQUESTS), "rate-limited");
-        assert_eq!(slug_for_status(StatusCode::INTERNAL_SERVER_ERROR), "internal");
-        assert_eq!(slug_for_status(StatusCode::SERVICE_UNAVAILABLE), "unavailable");
+        assert_eq!(
+            slug_for_status(StatusCode::TOO_MANY_REQUESTS),
+            "rate-limited"
+        );
+        assert_eq!(
+            slug_for_status(StatusCode::INTERNAL_SERVER_ERROR),
+            "internal"
+        );
+        assert_eq!(
+            slug_for_status(StatusCode::SERVICE_UNAVAILABLE),
+            "unavailable"
+        );
     }
 }

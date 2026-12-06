@@ -175,7 +175,12 @@ pub async fn fail_run(conn: &mut Conn, id: RunId, error: &str, at: OffsetDateTim
 
 /// Marks runs of an entity that were abandoned by a killed worker (still
 /// open and created before `created_before`) as `failed`.
-pub async fn fail_stale_runs(conn: &mut Conn, entity_id: EntityId, created_before: OffsetDateTime, at: OffsetDateTime) -> Result<u64> {
+pub async fn fail_stale_runs(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    created_before: OffsetDateTime,
+    at: OffsetDateTime,
+) -> Result<u64> {
     let n = sqlx::query(
         "UPDATE analysis_run SET status = 'failed', error = COALESCE(error, 'abandoned: the worker lease expired'),
                                  finished_at = $3
@@ -229,11 +234,13 @@ pub async fn finish_run(conn: &mut Conn, id: RunId, f: &FinishRun) -> Result<()>
 
 /// One run by ID.
 pub async fn get_run(conn: &mut Conn, id: RunId) -> Result<Option<Run>> {
-    let row: Option<RunDbRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {RUN_COLS} FROM analysis_run WHERE id = $1")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<RunDbRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {RUN_COLS} FROM analysis_run WHERE id = $1"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Run::try_from).transpose()
 }
 
@@ -389,7 +396,12 @@ pub struct Universe {
 
 /// Builds `U(E)`, cut to the `cap` chunks with the highest
 /// `(lexicon_hits, source_domain.weight, fetched_at)`.
-pub async fn universe(conn: &mut Conn, entity_id: EntityId, min_mention_confidence: f32, cap: i64) -> Result<Universe> {
+pub async fn universe(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    min_mention_confidence: f32,
+    cap: i64,
+) -> Result<Universe> {
     let sql = format!(
         "{UNIVERSE_CTE}
          SELECT u.id AS chunk_id, u.doc_id, u.seq, u.lang, u.lexicon_hits, u.created_at, u.embedded,
@@ -440,29 +452,38 @@ pub async fn universe(conn: &mut Conn, entity_id: EntityId, min_mention_confiden
 pub struct UniverseProbe {
     /// Chunks in the (uncut) universe.
     pub count: i64,
-    /// Newest chunk ID (UUIDv7, so also the most recently created).
+    /// Newest chunk ID (`UUIDv7`, so also the most recently created).
     pub newest_chunk_id: Option<ChunkId>,
     /// Newest `chunk.created_at`.
     pub newest_created_at: Option<OffsetDateTime>,
 }
 
 /// Reads the watermark of an entity's universe without loading it.
-pub async fn universe_probe(conn: &mut Conn, entity_id: EntityId, min_mention_confidence: f32) -> Result<UniverseProbe> {
+pub async fn universe_probe(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    min_mention_confidence: f32,
+) -> Result<UniverseProbe> {
     let sql = format!(
         "{UNIVERSE_CTE}
          SELECT count(*) AS n, max(u.id::text) AS newest_id, max(u.created_at) AS newest_created_at FROM u"
     );
-    let (count, newest_id, newest_created_at): (i64, Option<String>, Option<OffsetDateTime>) = sqlx::query_as(crate::dynsql(&sql))
-        .bind(entity_id.0)
-        .bind(min_mention_confidence)
-        .fetch_one(conn)
-        .await
-        .db()?;
+    let (count, newest_id, newest_created_at): (i64, Option<String>, Option<OffsetDateTime>) =
+        sqlx::query_as(crate::dynsql(&sql))
+            .bind(entity_id.0)
+            .bind(min_mention_confidence)
+            .fetch_one(conn)
+            .await
+            .db()?;
     let newest_chunk_id = match newest_id {
         Some(s) => Some(s.parse::<ChunkId>()?),
         None => None,
     };
-    Ok(UniverseProbe { count, newest_chunk_id, newest_created_at })
+    Ok(UniverseProbe {
+        count,
+        newest_chunk_id,
+        newest_created_at,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -487,13 +508,22 @@ pub async fn set_retrieval_settings(conn: &mut Conn, ef_search: u32) -> Result<(
 }
 
 fn to_halfvec(v: &[f32]) -> HalfVector {
-    HalfVector::from(v.iter().map(|x| half::f16::from_f32(*x)).collect::<Vec<half::f16>>())
+    HalfVector::from(
+        v.iter()
+            .map(|x| half::f16::from_f32(*x))
+            .collect::<Vec<half::f16>>(),
+    )
 }
 
 /// Dense ranker: the `k` chunks of the universe nearest to `query` by cosine
 /// distance on `chunk.embedding`, with their cosine similarity. Chunks
 /// without an embedding do not take part.
-pub async fn rank_dense(conn: &mut Conn, universe_ids: &[Uuid], query: &[f32], k: i64) -> Result<Vec<(ChunkId, f32)>> {
+pub async fn rank_dense(
+    conn: &mut Conn,
+    universe_ids: &[Uuid],
+    query: &[f32],
+    k: i64,
+) -> Result<Vec<(ChunkId, f32)>> {
     if universe_ids.is_empty() || query.is_empty() {
         return Ok(Vec::new());
     }
@@ -510,7 +540,10 @@ pub async fn rank_dense(conn: &mut Conn, universe_ids: &[Uuid], query: &[f32], k
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|(id, sim)| (ChunkId(id), sim)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(id, sim)| (ChunkId(id), sim))
+        .collect())
 }
 
 /// One weight band of the lexical ranker: a `tsquery` (in `to_tsquery`
@@ -526,8 +559,16 @@ pub struct LexicalBand {
 
 /// Lexical ranker: `Σ factor × ts_rank_cd(tsv, band, 32)` over the bands,
 /// for chunks of the universe matching at least one band.
-pub async fn rank_lexical(conn: &mut Conn, universe_ids: &[Uuid], bands: &[LexicalBand], k: i64) -> Result<Vec<(ChunkId, f32)>> {
-    let bands: Vec<&LexicalBand> = bands.iter().filter(|b| !b.tsquery.trim().is_empty()).collect();
+pub async fn rank_lexical(
+    conn: &mut Conn,
+    universe_ids: &[Uuid],
+    bands: &[LexicalBand],
+    k: i64,
+) -> Result<Vec<(ChunkId, f32)>> {
+    let bands: Vec<&LexicalBand> = bands
+        .iter()
+        .filter(|b| !b.tsquery.trim().is_empty())
+        .collect();
     if universe_ids.is_empty() || bands.is_empty() {
         return Ok(Vec::new());
     }
@@ -536,7 +577,9 @@ pub async fn rank_lexical(conn: &mut Conn, universe_ids: &[Uuid], bands: &[Lexic
     for i in 0..bands.len() {
         let q = 2 + 2 * i;
         let f = q + 1;
-        score_terms.push(format!("${f}::float4 * ts_rank_cd(c.tsv, to_tsquery('simple', ${q}::text), 32)"));
+        score_terms.push(format!(
+            "${f}::float4 * ts_rank_cd(c.tsv, to_tsquery('simple', ${q}::text), 32)"
+        ));
         match_terms.push(format!("c.tsv @@ to_tsquery('simple', ${q}::text)"));
     }
     let limit_param = 2 + 2 * bands.len();
@@ -555,7 +598,10 @@ pub async fn rank_lexical(conn: &mut Conn, universe_ids: &[Uuid], bands: &[Lexic
         q = q.bind(b.factor);
     }
     let rows = q.bind(k.max(1)).fetch_all(conn).await.db()?;
-    Ok(rows.into_iter().map(|(id, score)| (ChunkId(id), score)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(id, score)| (ChunkId(id), score))
+        .collect())
 }
 
 /// A published, active lexicon term, as the lexical ranker needs it.
@@ -706,13 +752,15 @@ pub async fn mentions_in_chunks(conn: &mut Conn, chunk_ids: &[Uuid]) -> Result<V
     .db()?;
     Ok(rows
         .into_iter()
-        .map(|(chunk_id, entity_id, start, end, confidence)| MentionSpan {
-            chunk_id: ChunkId(chunk_id),
-            entity_id: EntityId(entity_id),
-            start,
-            end,
-            confidence,
-        })
+        .map(
+            |(chunk_id, entity_id, start, end, confidence)| MentionSpan {
+                chunk_id: ChunkId(chunk_id),
+                entity_id: EntityId(entity_id),
+                start,
+                end,
+                confidence,
+            },
+        )
         .collect())
 }
 
@@ -733,7 +781,11 @@ pub async fn namesake_ids(conn: &mut Conn, entity_id: EntityId) -> Result<Vec<En
 }
 
 /// Which of `candidates` lie within two hops of `entity_id` in the graph.
-pub async fn within_two_hops(conn: &mut Conn, entity_id: EntityId, candidates: &[Uuid]) -> Result<Vec<EntityId>> {
+pub async fn within_two_hops(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    candidates: &[Uuid],
+) -> Result<Vec<EntityId>> {
     if candidates.is_empty() {
         return Ok(Vec::new());
     }
@@ -773,7 +825,12 @@ pub struct Relevance {
 }
 
 /// Stored S1 results of an entity for the given chunks and S1 version.
-pub async fn relevance_for(conn: &mut Conn, entity_id: EntityId, s1_version: &str, chunk_ids: &[Uuid]) -> Result<Vec<Relevance>> {
+pub async fn relevance_for(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    s1_version: &str,
+    chunk_ids: &[Uuid],
+) -> Result<Vec<Relevance>> {
     if chunk_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -791,19 +848,32 @@ pub async fn relevance_for(conn: &mut Conn, entity_id: EntityId, s1_version: &st
     .db()?;
     let mut out = Vec::with_capacity(rows.len());
     for (chunk_id, p_relevant, provider) in rows {
-        out.push(Relevance { chunk_id: ChunkId(chunk_id), p_relevant, provider: provider.parse()? });
+        out.push(Relevance {
+            chunk_id: ChunkId(chunk_id),
+            p_relevant,
+            provider: provider.parse()?,
+        });
     }
     Ok(out)
 }
 
 /// Stores S1 results computed during a run. Existing rows are kept.
-pub async fn upsert_relevance(conn: &mut Conn, entity_id: EntityId, s1_version: &str, rows: &[Relevance], at: OffsetDateTime) -> Result<()> {
+pub async fn upsert_relevance(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    s1_version: &str,
+    rows: &[Relevance],
+    at: OffsetDateTime,
+) -> Result<()> {
     if rows.is_empty() {
         return Ok(());
     }
     let ids: Vec<Uuid> = rows.iter().map(|r| r.chunk_id.0).collect();
     let ps: Vec<f32> = rows.iter().map(|r| r.p_relevant).collect();
-    let providers: Vec<String> = rows.iter().map(|r| r.provider.as_str().to_owned()).collect();
+    let providers: Vec<String> = rows
+        .iter()
+        .map(|r| r.provider.as_str().to_owned())
+        .collect();
     sqlx::query(
         "INSERT INTO chunk_relevance (chunk_id, entity_id, s1_version, p_relevant, provider, scored_at)
          SELECT u.chunk_id, $1, $2, u.p, u.provider, $6
@@ -892,7 +962,11 @@ pub struct CachedStageOutputs {
 }
 
 /// Stage outputs from earlier `done` runs of the entity, newest per chunk.
-pub async fn cached_stage_outputs(conn: &mut Conn, entity_id: EntityId, chunk_ids: &[Uuid]) -> Result<Vec<CachedStageOutputs>> {
+pub async fn cached_stage_outputs(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    chunk_ids: &[Uuid],
+) -> Result<Vec<CachedStageOutputs>> {
     if chunk_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -913,7 +987,11 @@ pub async fn cached_stage_outputs(conn: &mut Conn, entity_id: EntityId, chunk_id
             Some(p) => Some(p.parse::<Provider>()?),
             None => None,
         };
-        out.push(CachedStageOutputs { chunk_id: ChunkId(chunk_id), stage_outputs, provider });
+        out.push(CachedStageOutputs {
+            chunk_id: ChunkId(chunk_id),
+            stage_outputs,
+            provider,
+        });
     }
     Ok(out)
 }

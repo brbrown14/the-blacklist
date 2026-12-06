@@ -129,7 +129,12 @@ fn heading_path(path: &[String]) -> Option<String> {
     Some(path[from..].join(" > "))
 }
 
-fn sentence_atoms(block: &CleanBlock, tok: &dyn TokenCounter, glue_first: bool, out: &mut Vec<Atom>) {
+fn sentence_atoms(
+    block: &CleanBlock,
+    tok: &dyn TokenCounter,
+    glue_first: bool,
+    out: &mut Vec<Atom>,
+) {
     let mut first = true;
     for (off, piece) in block.text.split_sentence_bound_indices() {
         let lead = piece.len() - piece.trim_start().len();
@@ -143,7 +148,11 @@ fn sentence_atoms(block: &CleanBlock, tok: &dyn TokenCounter, glue_first: bool, 
             .links
             .iter()
             .filter(|l| l.start >= start && l.start < end)
-            .map(|l| CleanLink { start: l.start - start, end: l.end.min(end) - start, href: l.href.clone() })
+            .map(|l| CleanLink {
+                start: l.start - start,
+                end: l.end.min(end) - start,
+                href: l.href.clone(),
+            })
             .collect();
         out.push(Atom {
             text: text.to_owned(),
@@ -162,7 +171,15 @@ fn table_atoms(block: &CleanBlock, tok: &dyn TokenCounter, out: &mut Vec<Atom>) 
     let push = |text: String, sep: &'static str, out: &mut Vec<Atom>| {
         if !text.is_empty() {
             let tokens = tok.count(&text);
-            out.push(Atom { text, tokens, sep, links: Vec::new(), kind: AtomKind::Row, glue: false, lead_in: None });
+            out.push(Atom {
+                text,
+                tokens,
+                sep,
+                links: Vec::new(),
+                kind: AtomKind::Row,
+                glue: false,
+                lead_in: None,
+            });
         }
     };
     if let Some(label) = &block.label {
@@ -171,12 +188,20 @@ fn table_atoms(block: &CleanBlock, tok: &dyn TokenCounter, out: &mut Vec<Atom>) 
     let Some(rows) = &block.rows else {
         // A table without row data: keep its text, one line per row.
         for (i, line) in block.text.lines().enumerate() {
-            push(line.trim().to_owned(), if i == 0 { "\n\n" } else { "\n" }, out);
+            push(
+                line.trim().to_owned(),
+                if i == 0 { "\n\n" } else { "\n" },
+                out,
+            );
         }
         return;
     };
     let header: Option<&Vec<String>> = if rows.len() > 1 { rows.first() } else { None };
-    let body = if header.is_some() { &rows[1..] } else { &rows[..] };
+    let body = if header.is_some() {
+        &rows[1..]
+    } else {
+        &rows[..]
+    };
     for (i, row) in body.iter().enumerate() {
         let mut cells: Vec<String> = Vec::with_capacity(row.len());
         for (c, cell) in row.iter().enumerate() {
@@ -188,11 +213,23 @@ fn table_atoms(block: &CleanBlock, tok: &dyn TokenCounter, out: &mut Vec<Atom>) 
                 None => cells.push(cell.clone()),
             }
         }
-        push(cells.join("; "), if i == 0 && block.label.is_none() { "\n\n" } else { "\n" }, out);
+        push(
+            cells.join("; "),
+            if i == 0 && block.label.is_none() {
+                "\n\n"
+            } else {
+                "\n"
+            },
+            out,
+        );
     }
 }
 
-fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -> (Vec<Section>, Vec<Atom>, bool) {
+fn build_sections(
+    doc: &Normalized,
+    cfg: &ChunkConfig,
+    tok: &dyn TokenCounter,
+) -> (Vec<Section>, Vec<Atom>, bool) {
     let mut sections: Vec<Section> = vec![Section::default()];
     let mut profile: Vec<Atom> = Vec::new();
     let mut stack: Vec<(u8, String)> = Vec::new();
@@ -202,7 +239,12 @@ fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
     let mut list_lead: Option<usize> = None;
     let mut in_list = false;
 
-    let path_of = |stack: &[(u8, String)]| stack.iter().map(|(_, t)| t.clone()).collect::<Vec<String>>();
+    let path_of = |stack: &[(u8, String)]| {
+        stack
+            .iter()
+            .map(|(_, t)| t.clone())
+            .collect::<Vec<String>>()
+    };
 
     for block in &doc.blocks {
         bytes += block.text.len();
@@ -221,7 +263,12 @@ fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
                     stack.pop();
                 }
                 stack.push((level, truncate_chars(&block.text, MAX_HEADING_CHARS)));
-                sections.push(Section { path: path_of(&stack), level, atoms: Vec::new(), no_overlap: false });
+                sections.push(Section {
+                    path: path_of(&stack),
+                    level,
+                    atoms: Vec::new(),
+                    no_overlap: false,
+                });
             }
             BlockKind::Field => {
                 let text = match &block.label {
@@ -232,10 +279,22 @@ fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
                 let links = block
                     .links
                     .iter()
-                    .map(|l| CleanLink { start: l.start + shift, end: l.end + shift, href: l.href.clone() })
+                    .map(|l| CleanLink {
+                        start: l.start + shift,
+                        end: l.end + shift,
+                        href: l.href.clone(),
+                    })
                     .collect();
                 let tokens = tok.count(&text);
-                profile.push(Atom { text, tokens, sep: "\n", links, kind: AtomKind::Row, glue: false, lead_in: None });
+                profile.push(Atom {
+                    text,
+                    tokens,
+                    sep: "\n",
+                    links,
+                    kind: AtomKind::Row,
+                    glue: false,
+                    lead_in: None,
+                });
             }
             BlockKind::Lyrics => {
                 // One song is one section; it is cut between stanzas only.
@@ -244,7 +303,12 @@ fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
                     path.push(truncate_chars(l, MAX_HEADING_CHARS));
                 }
                 let level = stack.last().map_or(0, |(l, _)| *l);
-                let mut s = Section { path, level, atoms: Vec::new(), no_overlap: true };
+                let mut s = Section {
+                    path,
+                    level,
+                    atoms: Vec::new(),
+                    no_overlap: true,
+                };
                 for stanza in block.text.split("\n\n") {
                     let stanza = stanza.trim();
                     if stanza.is_empty() {
@@ -262,7 +326,12 @@ fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
                 }
                 sections.push(s);
                 // What follows the song continues under the same headings.
-                sections.push(Section { path: path_of(&stack), level, atoms: Vec::new(), no_overlap: false });
+                sections.push(Section {
+                    path: path_of(&stack),
+                    level,
+                    atoms: Vec::new(),
+                    no_overlap: false,
+                });
             }
             BlockKind::Table => {
                 if let Some(s) = sections.last_mut() {
@@ -273,7 +342,11 @@ fn build_sections(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
                 if let Some(s) = sections.last_mut() {
                     if !in_list {
                         in_list = true;
-                        list_lead = s.atoms.len().checked_sub(1).filter(|i| s.atoms[*i].kind == AtomKind::Sentence);
+                        list_lead = s
+                            .atoms
+                            .len()
+                            .checked_sub(1)
+                            .filter(|i| s.atoms[*i].kind == AtomKind::Sentence);
                     }
                     s.atoms.push(Atom {
                         text: block.text.clone(),
@@ -339,7 +412,8 @@ fn overlap_for(section: &Section, prev: &[usize], next: usize, cfg: &ChunkConfig
     if next_atom.kind == AtomKind::ListItem {
         // A list that continues in a new chunk repeats its lead-in instead.
         if let (Some(li), Some(last)) = (next_atom.lead_in, prev.last()) {
-            let same_list = atoms[*last].kind == AtomKind::ListItem && atoms[*last].lead_in == Some(li);
+            let same_list =
+                atoms[*last].kind == AtomKind::ListItem && atoms[*last].lead_in == Some(li);
             if same_list && atoms[li].tokens <= cfg.overlap_tokens {
                 return vec![li];
             }
@@ -377,7 +451,13 @@ fn pack(section: &Section, cfg: &ChunkConfig, tok: &dyn TokenCounter) -> Vec<Pro
             hard_split(&atom.text, cfg.max_tokens, tok, &mut pieces);
             for p in pieces {
                 let tokens = tok.count(&p);
-                out.push(Proto { atoms: Vec::new(), overlap: 0, own_tokens: tokens, total_tokens: tokens, raw: Some(p) });
+                out.push(Proto {
+                    atoms: Vec::new(),
+                    overlap: 0,
+                    own_tokens: tokens,
+                    total_tokens: tokens,
+                    raw: Some(p),
+                });
             }
             continue;
         }
@@ -429,7 +509,13 @@ fn build(section: &Section, proto: &Proto, sole: bool) -> Built {
         let a = &section.atoms[*idx];
         if k > 0 {
             // The overlap ends in a sentence; what follows starts a new thought only if its block did.
-            text.push_str(if k == proto.overlap && a.sep == "\n\n" { "\n\n" } else if k == proto.overlap { " " } else { a.sep });
+            text.push_str(if k == proto.overlap && a.sep == "\n\n" {
+                "\n\n"
+            } else if k == proto.overlap {
+                " "
+            } else {
+                a.sep
+            });
         }
         if k == proto.overlap {
             overlap_bytes = text.len();
@@ -437,7 +523,11 @@ fn build(section: &Section, proto: &Proto, sole: bool) -> Built {
         let base = text.len();
         text.push_str(&a.text);
         for l in &a.links {
-            links.push(ChunkLink { start: base + l.start, end: base + l.end, href: l.href.clone() });
+            links.push(ChunkLink {
+                start: base + l.start,
+                end: base + l.end,
+                href: l.href.clone(),
+            });
         }
     }
     Built {
@@ -502,7 +592,11 @@ fn pack_siblings(built: Vec<Built>, cfg: &ChunkConfig, tok: &dyn TokenCounter) -
             p.text.push_str("\n\n");
             p.text.push_str(&b.text);
             for l in b.links {
-                p.links.push(ChunkLink { start: base + l.start, end: base + l.end, href: l.href });
+                p.links.push(ChunkLink {
+                    start: base + l.start,
+                    end: base + l.end,
+                    href: l.href,
+                });
             }
             p.tokens = tok.count(&p.text);
         }
@@ -527,7 +621,12 @@ pub fn chunk_document(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounte
     let mut built: Vec<Built> = Vec::new();
 
     if !profile.is_empty() {
-        let section = Section { path: vec![PROFILE_HEADING.to_owned()], level: 1, atoms: profile, no_overlap: true };
+        let section = Section {
+            path: vec![PROFILE_HEADING.to_owned()],
+            level: 1,
+            atoms: profile,
+            no_overlap: true,
+        };
         for proto in pack(&section, cfg, tok) {
             built.push(build(&section, &proto, false));
         }
@@ -550,7 +649,13 @@ pub fn chunk_document(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounte
         let path = heading_path(&b.path);
         let tokens = tok.count(&b.text);
         if tokens <= cfg.max_tokens {
-            chunks.push(Chunk { heading_path: path, text: b.text, token_count: tokens, links: b.links, overlap_bytes: b.overlap_bytes });
+            chunks.push(Chunk {
+                heading_path: path,
+                text: b.text,
+                token_count: tokens,
+                links: b.links,
+                overlap_bytes: b.overlap_bytes,
+            });
             continue;
         }
         // The per-atom counts under-estimated: split once more. Link ranges
@@ -559,7 +664,13 @@ pub fn chunk_document(doc: &Normalized, cfg: &ChunkConfig, tok: &dyn TokenCounte
         hard_split(&b.text, cfg.max_tokens, tok, &mut pieces);
         for p in pieces {
             let token_count = tok.count(&p);
-            chunks.push(Chunk { heading_path: path.clone(), text: p, token_count, links: Vec::new(), overlap_bytes: 0 });
+            chunks.push(Chunk {
+                heading_path: path.clone(),
+                text: p,
+                token_count,
+                links: Vec::new(),
+                overlap_bytes: 0,
+            });
         }
     }
     if cfg.max_chunks_per_doc > 0 && chunks.len() > cfg.max_chunks_per_doc {
@@ -575,39 +686,83 @@ mod tests {
     use crate::tokens::HeuristicCounter;
 
     fn cfg() -> ChunkConfig {
-        ChunkConfig { target_tokens: 60, max_tokens: 80, min_tokens: 10, overlap_tokens: 20, ..ChunkConfig::default() }
+        ChunkConfig {
+            target_tokens: 60,
+            max_tokens: 80,
+            min_tokens: 10,
+            overlap_tokens: 20,
+            ..ChunkConfig::default()
+        }
     }
 
     fn block(kind: BlockKind, text: &str) -> CleanBlock {
-        CleanBlock { kind, text: text.to_owned(), heading_level: None, label: None, rows: None, links: Vec::new(), from_html: false }
+        CleanBlock {
+            kind,
+            text: text.to_owned(),
+            heading_level: None,
+            label: None,
+            rows: None,
+            links: Vec::new(),
+            from_html: false,
+        }
     }
 
     fn heading(level: u8, text: &str) -> CleanBlock {
-        CleanBlock { heading_level: Some(level), ..block(BlockKind::Heading, text) }
+        CleanBlock {
+            heading_level: Some(level),
+            ..block(BlockKind::Heading, text)
+        }
     }
 
     fn doc(blocks: Vec<CleanBlock>) -> Normalized {
-        Normalized { title: None, blocks, chars: 0, dropped: 0 }
+        Normalized {
+            title: None,
+            blocks,
+            chars: 0,
+            dropped: 0,
+        }
     }
 
     fn long_paragraph(n: usize) -> String {
-        (0..n).map(|i| format!("Sentence number {i} tells a short story about a band.")).collect::<Vec<_>>().join(" ")
+        (0..n)
+            .map(|i| format!("Sentence number {i} tells a short story about a band."))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     #[test]
     fn respects_max_and_keeps_every_sentence() {
         let c = cfg();
         let text = long_paragraph(40);
-        let out = chunk_document(&doc(vec![heading(2, "History"), block(BlockKind::Paragraph, &text)]), &c, &HeuristicCounter);
+        let out = chunk_document(
+            &doc(vec![
+                heading(2, "History"),
+                block(BlockKind::Paragraph, &text),
+            ]),
+            &c,
+            &HeuristicCounter,
+        );
         assert!(out.chunks.len() > 3);
         for ch in &out.chunks {
-            assert!(ch.token_count <= c.max_tokens, "chunk of {} tokens", ch.token_count);
+            assert!(
+                ch.token_count <= c.max_tokens,
+                "chunk of {} tokens",
+                ch.token_count
+            );
             assert_eq!(ch.heading_path.as_deref(), Some("History"));
             assert!(ch.text.is_char_boundary(ch.overlap_bytes));
         }
-        let own: String = out.chunks.iter().map(|ch| ch.text[ch.overlap_bytes..].to_owned()).collect::<Vec<_>>().join(" ");
+        let own: String = out
+            .chunks
+            .iter()
+            .map(|ch| ch.text[ch.overlap_bytes..].to_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
         for i in 0..40 {
-            assert!(own.contains(&format!("Sentence number {i} tells")), "sentence {i} lost");
+            assert!(
+                own.contains(&format!("Sentence number {i} tells")),
+                "sentence {i} lost"
+            );
         }
         // Later chunks repeat the end of their predecessor.
         assert!(out.chunks[1].overlap_bytes > 0);
@@ -634,11 +789,18 @@ mod tests {
         );
         assert_eq!(out.chunks[0].heading_path.as_deref(), Some(PROFILE_HEADING));
         assert_eq!(out.chunks[0].text, "Country: Norway");
-        let paths: Vec<&str> = out.chunks.iter().filter_map(|ch| ch.heading_path.as_deref()).collect();
+        let paths: Vec<&str> = out
+            .chunks
+            .iter()
+            .filter_map(|ch| ch.heading_path.as_deref())
+            .collect();
         assert!(paths.contains(&"Band > History"));
         assert!(paths.contains(&"Band > Controversy"));
         // No overlap across a section boundary.
-        let first_controversy = out.chunks.iter().find(|ch| ch.heading_path.as_deref() == Some("Band > Controversy"));
+        let first_controversy = out
+            .chunks
+            .iter()
+            .find(|ch| ch.heading_path.as_deref() == Some("Band > Controversy"));
         assert_eq!(first_controversy.map(|ch| ch.overlap_bytes), Some(0));
     }
 
@@ -653,7 +815,10 @@ mod tests {
         ]);
         let out = chunk_document(&doc(vec![t]), &c, &HeuristicCounter);
         assert_eq!(out.chunks.len(), 1);
-        assert_eq!(out.chunks[0].text, "Year: 1994; Title: Debut\nYear: 1996; Title: Second");
+        assert_eq!(
+            out.chunks[0].text,
+            "Year: 1994; Title: Debut\nYear: 1996; Title: Second"
+        );
     }
 
     #[test]
@@ -661,10 +826,26 @@ mod tests {
         let c = cfg();
         let giant = "word ".repeat(400);
         let mut p = block(BlockKind::Paragraph, "See Darkthrone here.");
-        p.links.push(CleanLink { start: 4, end: 14, href: "https://example.org/d".to_owned() });
-        let out = chunk_document(&doc(vec![block(BlockKind::Paragraph, giant.trim()), heading(2, "Links"), p]), &c, &HeuristicCounter);
+        p.links.push(CleanLink {
+            start: 4,
+            end: 14,
+            href: "https://example.org/d".to_owned(),
+        });
+        let out = chunk_document(
+            &doc(vec![
+                block(BlockKind::Paragraph, giant.trim()),
+                heading(2, "Links"),
+                p,
+            ]),
+            &c,
+            &HeuristicCounter,
+        );
         assert!(out.chunks.iter().all(|ch| ch.token_count <= c.max_tokens));
-        let linked = out.chunks.iter().find(|ch| !ch.links.is_empty()).unwrap_or_else(|| panic!("link lost"));
+        let linked = out
+            .chunks
+            .iter()
+            .find(|ch| !ch.links.is_empty())
+            .unwrap_or_else(|| panic!("link lost"));
         let l = &linked.links[0];
         assert_eq!(&linked.text[l.start..l.end], "Darkthrone");
     }
@@ -673,7 +854,11 @@ mod tests {
     fn chunk_cap_truncates() {
         let mut c = cfg();
         c.max_chunks_per_doc = 2;
-        let out = chunk_document(&doc(vec![block(BlockKind::Paragraph, &long_paragraph(40))]), &c, &HeuristicCounter);
+        let out = chunk_document(
+            &doc(vec![block(BlockKind::Paragraph, &long_paragraph(40))]),
+            &c,
+            &HeuristicCounter,
+        );
         assert_eq!(out.chunks.len(), 2);
         assert!(out.truncated);
     }

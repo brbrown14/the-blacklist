@@ -1,0 +1,3 @@
+dist
+# Written by `bb-cli config wording-ts`; CI diffs it byte for byte.
+src/shared/wording/generated.ts

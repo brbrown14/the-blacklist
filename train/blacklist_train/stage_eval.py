@@ -9,6 +9,7 @@ one, the chain's default is written and the metrics say so
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -45,7 +46,7 @@ def _nan_to_none(d: dict[str, Any]) -> dict[str, Any]:
     for k, v in d.items():
         if isinstance(v, dict):
             out[k] = _nan_to_none(v)
-        elif isinstance(v, float) and v != v:
+        elif isinstance(v, float) and math.isnan(v):
             out[k] = None
         else:
             out[k] = v
@@ -121,7 +122,7 @@ def _s2(features, logits):
     t = fit_temperature(x, y)
     metrics: dict[str, Any] = {
         "n": len(features),
-        "n_tokens": int(len(y)),
+        "n_tokens": len(y),
         "token_accuracy": accuracy(y, np.argmax(x, axis=1)) if len(y) else float("nan"),
         "n_fully_labelled_windows": len(gold_spans),
         "note": "span F1 is per encoder window, not per merged chunk",
@@ -147,15 +148,15 @@ def _s3(features, logits):
     theta, source = L.DEFAULT_THRESHOLDS["theta_type"], "default"
     if len(y) >= 50:
         theta, _ = grid_argmax(
-            lambda th: macro_f1(y, with_theta(th), len(L.S3_TYPE)), [i / 20 for i in range(0, 19)]
+            lambda th: macro_f1(y, with_theta(th), len(L.S3_TYPE)), [i / 20 for i in range(19)]
         )
         source = "max macro_f1"
     final = with_theta(theta)
     metrics = {
-        "n": int(len(y)),
+        "n": len(y),
         "macro_f1": macro_f1(y, final, len(L.S3_TYPE)),
         "type_accuracy": accuracy(y, final),
-        "n_polarity": int(len(yp)),
+        "n_polarity": len(yp),
         "polarity_accuracy": accuracy(yp, np.argmax(xp, axis=1)) if len(yp) else float("nan"),
         "threshold_source": {"theta_type": source},
     }
@@ -182,12 +183,12 @@ def _s4(features, logits):
 
     theta, source = L.DEFAULT_THRESHOLDS["theta_subject"], "default"
     if int((y == yes).sum()) >= MIN_POSITIVES and int((y != yes).sum()) >= MIN_POSITIVES:
-        theta, _ = grid_argmax(f_half, [0.5 + i / 40 for i in range(0, 19)])
+        theta, _ = grid_argmax(f_half, [0.5 + i / 40 for i in range(19)])
         source = "max F0.5 of yes"
     d = decide(theta)
     n_no = int((y == no).sum())
     metrics = {
-        "n": int(len(y)),
+        "n": len(y),
         "accuracy": accuracy(y, arg),
         "trap_rate": float((d & (y == no)).sum() / n_no) if n_no else float("nan"),
         "yes_precision": float((d & (y == yes)).sum() / d.sum()) if d.any() else float("nan"),
@@ -212,11 +213,15 @@ def _s5(features, logits):
         thresholds["theta_con"], source["theta_con"] = fitted, "lowest with precision>=0.90"
     supported = probs[:, ent] >= thresholds["theta_sup"]
     n_ent = int((y == ent).sum())
-    p_arg, r_arg = precision_recall(y, np.argmax(probs, axis=1), ent) if len(y) else (float("nan"), float("nan"))
+    p_arg, r_arg = (
+        precision_recall(y, np.argmax(probs, axis=1), ent) if len(y) else (float("nan"), float("nan"))
+    )
     metrics = {
-        "n": int(len(y)),
+        "n": len(y),
         "accuracy": accuracy(y, np.argmax(probs, axis=1)) if len(y) else float("nan"),
-        "supported_precision": float((supported & (y == ent)).sum() / supported.sum()) if supported.any() else float("nan"),
+        "supported_precision": float((supported & (y == ent)).sum() / supported.sum())
+        if supported.any()
+        else float("nan"),
         "supported_recall": float((supported & (y == ent)).sum() / n_ent) if n_ent else float("nan"),
         "entailment_precision_argmax": p_arg,
         "entailment_recall_argmax": r_arg,

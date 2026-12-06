@@ -40,7 +40,15 @@ import {
 } from "./shortcuts";
 
 function key(k: string, extra: Partial<KeyInput> = {}): KeyInput {
-  return { key: k, ctrlKey: false, metaKey: false, altKey: false, inEditable: false, time: 0, ...extra };
+  return {
+    key: k,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    inEditable: false,
+    time: 0,
+    ...extra,
+  };
 }
 
 function row(id: string, tier: Tier, extra: Partial<ResultRow> = {}): ResultRow {
@@ -79,10 +87,28 @@ function claim(id: string, extra: Record<string, unknown> = {}): Claim {
 describe("shortcuts", () => {
   it("lists exactly the documented keys", () => {
     expect(WORKSPACE_SHORTCUTS.map((b) => b.keys.join(" "))).toEqual([
-      "j", "k", "a", "r", "c", "t", "1", "2", "3", "4", "g q", "?",
+      "j",
+      "k",
+      "a",
+      "r",
+      "c",
+      "t",
+      "1",
+      "2",
+      "3",
+      "4",
+      "g q",
+      "?",
     ]);
     expect(RESULTS_SHORTCUTS.map((b) => b.keys.join(" "))).toEqual(["n", "o", "f"]);
-    expect(SPOT_CHECK_SHORTCUTS.map((b) => b.keys.join(" "))).toEqual(["1", "2", "3", "j", "k", "o"]);
+    expect(SPOT_CHECK_SHORTCUTS.map((b) => b.keys.join(" "))).toEqual([
+      "1",
+      "2",
+      "3",
+      "j",
+      "k",
+      "o",
+    ]);
   });
 
   it("has no single-key shortcut for publish or override", () => {
@@ -164,11 +190,23 @@ describe("review state", () => {
   it("converts a selection to UTF-8 byte offsets", () => {
     expect(utf8Length("é")).toBe(2);
     const text = "Über 😀 band";
-    expect(selectionToByteOffsets(text, 0, 4)).toEqual({ quote_start: 0, quote_end: 5, quote: "Über" });
+    expect(selectionToByteOffsets(text, 0, 4)).toEqual({
+      quote_start: 0,
+      quote_end: 5,
+      quote: "Über",
+    });
     // A selection that splits the emoji's surrogate pair is widened to the whole character.
-    expect(selectionToByteOffsets(text, 6, 7)).toEqual({ quote_start: 6, quote_end: 10, quote: "😀" });
+    expect(selectionToByteOffsets(text, 6, 7)).toEqual({
+      quote_start: 6,
+      quote_end: 10,
+      quote: "😀",
+    });
     expect(selectionToByteOffsets(text, 4, 5)).toBeNull();
-    expect(selectionToByteOffsets(text, 11, 8)).toEqual({ quote_start: 11, quote_end: 14, quote: "ban" });
+    expect(selectionToByteOffsets(text, 11, 8)).toEqual({
+      quote_start: 11,
+      quote_end: 14,
+      quote: "ban",
+    });
     expect(selectionToByteOffsets(text, 3, 3)).toBeNull();
   });
 });
@@ -213,7 +251,9 @@ describe("results map", () => {
       "reviewed, override, has review reasons, association from an unreviewed result, disavowal contradicted",
     );
     expect(dotGlyph(row("c", 2, { trajectory: "dormant" })).marker).toBe("clock");
-    expect(dotGlyph(row("d", 3, { review_reasons: ["tier_requires_review"] })).heavyOutline).toBe(false);
+    expect(dotGlyph(row("d", 3, { review_reasons: ["tier_requires_review"] })).heavyOutline).toBe(
+      false,
+    );
   });
 
   it("keeps a dot's place and clamps confidence", () => {
@@ -258,7 +298,9 @@ describe("results map", () => {
   });
 
   it("reviews T4, T3, T1, then T2 from unreviewed, then the rest", () => {
-    expect([4, 3, 1].map((t) => reviewRank({ tier: t as Tier, from_unreviewed: false }))).toEqual([0, 1, 2]);
+    expect([4, 3, 1].map((t) => reviewRank({ tier: t as Tier, from_unreviewed: false }))).toEqual([
+      0, 1, 2,
+    ]);
     expect(reviewRank({ tier: 2, from_unreviewed: true })).toBe(3);
     expect(reviewRank({ tier: 2, from_unreviewed: false })).toBe(4);
     expect(reviewRank({ tier: 0, from_unreviewed: true })).toBe(4);
@@ -272,7 +314,13 @@ describe("results map", () => {
       row("t4", 4),
     ];
     expect([...rows].sort(compareReviewOrder).map((r) => r.entity_id)).toEqual([
-      "t4", "t3why", "t3lo", "t3hi", "t1", "t2u", "t0",
+      "t4",
+      "t3why",
+      "t3lo",
+      "t3hi",
+      "t1",
+      "t2u",
+      "t0",
     ]);
   });
 
@@ -287,8 +335,12 @@ describe("results map", () => {
   });
 
   it("offers mark-reviewed only for unreviewed rows without blocking reasons", () => {
-    expect(markReviewedBlocker(row("a", 3, { review_reasons: ["tier_requires_review"] }))).toBeNull();
+    expect(
+      markReviewedBlocker(row("a", 3, { review_reasons: ["tier_requires_review"] })),
+    ).toBeNull();
     expect(markReviewedBlocker(row("a", 3, { reviewed: true }))).toBe("Already reviewed.");
-    expect(markReviewedBlocker(row("a", 2, { review_reasons: ["dormant_ties"] }))).toContain("dormant_ties");
+    expect(markReviewedBlocker(row("a", 2, { review_reasons: ["dormant_ties"] }))).toContain(
+      "dormant_ties",
+    );
   });
 });

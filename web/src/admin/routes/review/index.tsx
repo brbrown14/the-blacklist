@@ -439,8 +439,8 @@ export function ReviewWorkspace({ entityId }: { entityId: string }): ReactElemen
         ) : null}
         {data.rescore_pending ? (
           <Notice tone="info" title="Re-score pending">
-            A claim decision or new evidence is being scored. The draft refreshes by itself in a
-            few seconds; publishing waits for it.
+            A claim decision or new evidence is being scored. The draft refreshes by itself in a few
+            seconds; publishing waits for it.
           </Notice>
         ) : null}
         {data.analysis_pending ? (
@@ -454,9 +454,7 @@ export function ReviewWorkspace({ entityId }: { entityId: string }): ReactElemen
             {null}
           </Notice>
         ) : null}
-        {translation.isError ? (
-          <ErrorNotice error={translation.error} onReload={reload} />
-        ) : null}
+        {translation.isError ? <ErrorNotice error={translation.error} onReload={reload} /> : null}
       </div>
 
       <div className="flex min-h-0 flex-1 gap-3">
@@ -492,7 +490,9 @@ export function ReviewWorkspace({ entityId }: { entityId: string }): ReactElemen
                     <Badge tone="info">awaiting second approval</Badge>
                   ) : null}
                   {assessment.publish_hold ? <Badge tone="warn">publish hold</Badge> : null}
-                  {assessment.status === "withdrawn" ? <Badge tone="danger">withdrawn</Badge> : null}
+                  {assessment.status === "withdrawn" ? (
+                    <Badge tone="danger">withdrawn</Badge>
+                  ) : null}
                 </>
               ) : (
                 <Badge tone="neutral">no assessment</Badge>
@@ -517,9 +517,14 @@ export function ReviewWorkspace({ entityId }: { entityId: string }): ReactElemen
               </Link>
             </div>
             {temporal !== null && temporal.dormant ? (
-              <Notice tone="info" title={`Dormant ties: latest evidence ${
-                temporal.latest_support ? (yearOf(temporal.latest_support.date) ?? "unknown") : "unknown"
-              }`}>
+              <Notice
+                tone="info"
+                title={`Dormant ties: latest evidence ${
+                  temporal.latest_support
+                    ? (yearOf(temporal.latest_support.date) ?? "unknown")
+                    : "unknown"
+                }`}
+              >
                 {temporal.members_departed === true ? "Implicated members departed. " : ""}
                 Information only: dormancy never lowers a tier. If you judge evidence stale, reject
                 the claim with reason “stale”, or override the tier with a written reason.
@@ -596,8 +601,8 @@ export function ReviewWorkspace({ entityId }: { entityId: string }): ReactElemen
             </Panel>
             <p className="text-xs text-slate-700">
               Decisions here are also training and evaluation labels for the models. Reason codes
-              matter; a changed decision replaces the earlier label. Press <kbd className="bb-kbd">?</kbd>{" "}
-              for keyboard shortcuts.
+              matter; a changed decision replaces the earlier label. Press{" "}
+              <kbd className="bb-kbd">?</kbd> for keyboard shortcuts.
             </p>
           </div>
         </div>
@@ -824,7 +829,11 @@ export function ReviewWorkspace({ entityId }: { entityId: string }): ReactElemen
           onConfirm={(note) => {
             act.mutate({
               run: () =>
-                approveAssessment(assessment.id, assessment.etag, note.length > 0 ? note : undefined),
+                approveAssessment(
+                  assessment.id,
+                  assessment.etag,
+                  note.length > 0 ? note : undefined,
+                ),
               message:
                 approve.mode === "first_approval"
                   ? "First approval recorded. A different reviewer gives the second."

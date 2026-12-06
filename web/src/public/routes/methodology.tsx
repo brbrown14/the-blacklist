@@ -32,7 +32,9 @@ export function MethodologyPage(): ReactElement {
   return (
     <Page narrow>
       <PageHeading lead={t("methodology.lead")}>{t("methodology.title")}</PageHeading>
-      <p className="mb-6 border-l-4 border-line-strong pl-3 text-sm text-muted">{t("content.draft")}</p>
+      <p className="mb-6 border-l-4 border-line-strong pl-3 text-sm text-muted">
+        {t("content.draft")}
+      </p>
 
       {meta?.method_status === "provisional" ? (
         <Notice tone="attention" role="note" className="mb-6">

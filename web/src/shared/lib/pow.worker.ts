@@ -12,7 +12,10 @@ const SLICE = 50_000;
 
 interface WorkerScope {
   postMessage(message: PowWorkerResponse): void;
-  addEventListener(type: "message", listener: (event: MessageEvent<PowWorkerRequest>) => void): void;
+  addEventListener(
+    type: "message",
+    listener: (event: MessageEvent<PowWorkerRequest>) => void,
+  ): void;
 }
 
 const scope = self as unknown as WorkerScope;

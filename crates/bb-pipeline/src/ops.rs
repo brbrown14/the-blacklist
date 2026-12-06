@@ -8,7 +8,9 @@ use bb_core::version::CHUNKER_VERSION;
 use bb_core::{Error, Result};
 use bb_db::queue::{self, EnqueueOpts, JobCtx, NewJob};
 use bb_db::repo::chunk as repo;
-use bb_db::repo::er::{self as er_repo, Candidate, MergeLogEntry, SplitAssignment, SplitResult, UndoReport};
+use bb_db::repo::er::{
+    self as er_repo, Candidate, MergeLogEntry, SplitAssignment, SplitResult, UndoReport,
+};
 use bb_db::repo::settings;
 use bb_db::{Env, HalfVector};
 use serde::Serialize;
@@ -46,9 +48,17 @@ pub async fn reparse(env: &Env, doc_id: DocId) -> Result<ReparseReport> {
         return Err(Error::not_found(format!("document {doc_id}")));
     }
     repo::reset_doc_chunks(&mut tx, doc_id).await?;
-    let job = queue::enqueue(&mut tx, &DocParse { v: 1, doc_id }, EnqueueOpts::priority(priority::STAFF)).await?;
+    let job = queue::enqueue(
+        &mut tx,
+        &DocParse { v: 1, doc_id },
+        EnqueueOpts::priority(priority::STAFF),
+    )
+    .await?;
     bb_db::commit(tx).await?;
-    Ok(ReparseReport { doc_id, enqueued: job.is_some() })
+    Ok(ReparseReport {
+        doc_id,
+        enqueued: job.is_some(),
+    })
 }
 
 /// Result of `pipeline rechunk`.
@@ -67,7 +77,9 @@ pub struct RechunkReport {
 /// chunks (mentions cascade) and enqueues `doc.chunk`.
 pub async fn rechunk(env: &Env, from_version: i16, limit: Option<u64>) -> Result<RechunkReport> {
     if from_version == CHUNKER_VERSION {
-        return Err(Error::invalid(format!("documents at version {from_version} are already at the current chunker version")));
+        return Err(Error::invalid(format!(
+            "documents at version {from_version} are already at the current chunker version"
+        )));
     }
     let mut report = RechunkReport::default();
     let mut after: Option<DocId> = None;
@@ -76,23 +88,27 @@ pub async fn rechunk(env: &Env, from_version: i16, limit: Option<u64>) -> Result
             let mut conn = bb_db::acquire(&env.pool).await?;
             repo::docs_for_rechunk(&mut conn, from_version, after, 500).await?
         };
-        let Some(last) = page.last().copied() else { break };
+        let Some(last) = page.last().copied() else {
+            break;
+        };
         for doc_id in page {
             if limit.is_some_and(|l| report.docs >= l) {
                 return Ok(report);
             }
             let mut tx = bb_db::begin(&env.pool).await?;
-            match repo::reset_doc_chunks(&mut tx, doc_id).await? {
-                Some(n) => {
-                    queue::enqueue(&mut tx, &DocChunk { v: 1, doc_id }, EnqueueOpts::priority(priority::VERSION_CHANGE)).await?;
-                    bb_db::commit(tx).await?;
-                    report.docs += 1;
-                    report.chunks_deleted += n;
-                }
-                None => {
-                    bb_db::rollback(tx).await?;
-                    report.pinned += 1;
-                }
+            if let Some(n) = repo::reset_doc_chunks(&mut tx, doc_id).await? {
+                queue::enqueue(
+                    &mut tx,
+                    &DocChunk { v: 1, doc_id },
+                    EnqueueOpts::priority(priority::VERSION_CHANGE),
+                )
+                .await?;
+                bb_db::commit(tx).await?;
+                report.docs += 1;
+                report.chunks_deleted += n;
+            } else {
+                bb_db::rollback(tx).await?;
+                report.pinned += 1;
             }
         }
         after = Some(last);
@@ -125,7 +141,9 @@ pub async fn retag_all(env: &Env) -> Result<EnqueueReport> {
         },
     )
     .await?;
-    Ok(EnqueueReport { enqueued: job.is_some() })
+    Ok(EnqueueReport {
+        enqueued: job.is_some(),
+    })
 }
 
 /// Result of `pipeline embed-status`.
@@ -176,7 +194,11 @@ pub async fn embed_status(env: &Env) -> Result<EmbedStatus> {
 
 /// `bb-cli pipeline embed-backfill --now`: runs the sweeper in this process.
 pub async fn embed_backfill_now(env: &Env) -> Result<SweepReport> {
-    let ctx = JobCtx::detached(kind::MAINT_EMBED_BACKFILL, env.pool.clone(), env.clock.clone());
+    let ctx = JobCtx::detached(
+        kind::MAINT_EMBED_BACKFILL,
+        env.pool.clone(),
+        env.clock.clone(),
+    );
     maint::embed_backfill(env, &ctx).await
 }
 
@@ -201,17 +223,37 @@ pub async fn reembed(env: &Env, resume: bool) -> Result<ReembedReport> {
     let stamp = env.embedder.model_stamp().to_owned();
     let mut tx = bb_db::begin(&env.pool).await?;
     let previous = settings::get_state(&mut tx, KV_REEMBED).await?;
-    let same = previous.as_ref().and_then(|v| v.get("stamp")).and_then(serde_json::Value::as_str) == Some(stamp.as_str());
-    let cleared = if resume && same { 0 } else { repo::clear_embedding_next(&mut tx).await? };
+    let same = previous
+        .as_ref()
+        .and_then(|v| v.get("stamp"))
+        .and_then(serde_json::Value::as_str)
+        == Some(stamp.as_str());
+    let cleared = if resume && same {
+        0
+    } else {
+        repo::clear_embedding_next(&mut tx).await?
+    };
     settings::set_state(
         &mut tx,
         KV_REEMBED,
         &json!({ "active": true, "stamp": stamp, "started_at": env.clock.now().unix_timestamp() }),
     )
     .await?;
-    queue::enqueue_singleton(&mut tx, queues::MAINT, kind::MAINT_EMBED_BACKFILL, json!({ "v": 1 }), priority::SCHEDULED).await?;
+    queue::enqueue_singleton(
+        &mut tx,
+        queues::MAINT,
+        kind::MAINT_EMBED_BACKFILL,
+        json!({ "v": 1 }),
+        priority::SCHEDULED,
+    )
+    .await?;
     bb_db::commit(tx).await?;
-    Ok(ReembedReport { stamp, active: true, cleared, requeued: 0 })
+    Ok(ReembedReport {
+        stamp,
+        active: true,
+        cleared,
+        requeued: 0,
+    })
 }
 
 /// `bb-cli pipeline reembed --abort`: stops a re-embed, clears
@@ -220,11 +262,21 @@ pub async fn reembed(env: &Env, resume: bool) -> Result<ReembedReport> {
 pub async fn reembed_abort(env: &Env) -> Result<ReembedReport> {
     let stamp = env.embedder.model_stamp().to_owned();
     let mut tx = bb_db::begin(&env.pool).await?;
-    settings::set_state(&mut tx, KV_REEMBED, &json!({ "active": false, "stamp": stamp, "aborted": true })).await?;
+    settings::set_state(
+        &mut tx,
+        KV_REEMBED,
+        &json!({ "active": false, "stamp": stamp, "aborted": true }),
+    )
+    .await?;
     let cleared = repo::clear_embedding_next(&mut tx).await?;
     let requeued = repo::requeue_unembedded_done(&mut tx).await?;
     bb_db::commit(tx).await?;
-    Ok(ReembedReport { stamp, active: false, cleared, requeued })
+    Ok(ReembedReport {
+        stamp,
+        active: false,
+        cleared,
+        requeued,
+    })
 }
 
 /// Result of `pipeline embed-check`.
@@ -255,13 +307,27 @@ pub async fn embed_check(env: &Env, sample: usize) -> Result<EmbedCheckReport> {
     let estimate = repo::chunk_count_estimate(&mut conn).await?.max(1);
     // Oversample three times: not every sampled row is embedded with this stamp.
     let percent = ((sample as f64 * 300.0) / estimate as f64).clamp(0.01, 100.0);
-    let rows = repo::sample_embedded(&mut conn, &stamp, percent as f32, i64::try_from(sample).unwrap_or(1000)).await?;
-    let mut report =
-        EmbedCheckReport { sampled: rows.len(), compared: 0, min_cosine: None, mean_cosine: None, below_threshold: Vec::new(), ok: false };
+    let rows = repo::sample_embedded(
+        &mut conn,
+        &stamp,
+        percent as f32,
+        i64::try_from(sample).unwrap_or(1000),
+    )
+    .await?;
+    let mut report = EmbedCheckReport {
+        sampled: rows.len(),
+        compared: 0,
+        min_cosine: None,
+        mean_cosine: None,
+        below_threshold: Vec::new(),
+        ok: false,
+    };
     let mut sum = 0.0f64;
     for part in rows.chunks(env.cfg.pipeline.embed.http_batch.max(1)) {
-        let inputs: Vec<String> =
-            part.iter().map(|r| embed_input(r.title.as_deref(), r.heading_path.as_deref(), &r.text)).collect();
+        let inputs: Vec<String> = part
+            .iter()
+            .map(|r| embed_input(r.title.as_deref(), r.heading_path.as_deref(), &r.text))
+            .collect();
         let vectors = env.embedder.embed(&inputs).await?;
         if vectors.len() != inputs.len() {
             return Err(Error::upstream("embed", "wrong number of vectors"));
@@ -271,7 +337,9 @@ pub async fn embed_check(env: &Env, sample: usize) -> Result<EmbedCheckReport> {
                 report.below_threshold.push(ChunkId(row.id));
                 continue;
             };
-            let Some(cos) = repo::cosine_to_stored(&mut conn, ChunkId(row.id), HalfVector::from(half)).await? else {
+            let Some(cos) =
+                repo::cosine_to_stored(&mut conn, ChunkId(row.id), HalfVector::from(half)).await?
+            else {
                 continue;
             };
             report.compared += 1;
@@ -364,7 +432,11 @@ fn view(p: &er_repo::ErProfile) -> EntityView {
         country: p.entity.country.clone(),
         years: (p.entity.begin_year, p.entity.end_year),
         aliases: p.aliases.iter().map(|a| a.alias.clone()).collect(),
-        external_ids: p.external_ids.iter().map(|x| format!("{}:{}", x.source, x.external_id)).collect(),
+        external_ids: p
+            .external_ids
+            .iter()
+            .map(|x| format!("{}:{}", x.source, x.external_id))
+            .collect(),
         members: p.members.len(),
         releases: p.releases.len(),
         protected: p.published_serious || p.approved_claim,
@@ -375,8 +447,12 @@ fn view(p: &er_repo::ErProfile) -> EntityView {
 /// current ruleset gives the pair.
 pub async fn er_show(env: &Env, a: EntityId, b: EntityId) -> Result<PairView> {
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let pa = er_repo::load_profile(&mut conn, a).await?.ok_or_else(|| Error::not_found(format!("entity {a}")))?;
-    let pb = er_repo::load_profile(&mut conn, b).await?.ok_or_else(|| Error::not_found(format!("entity {b}")))?;
+    let pa = er_repo::load_profile(&mut conn, a)
+        .await?
+        .ok_or_else(|| Error::not_found(format!("entity {a}")))?;
+    let pb = er_repo::load_profile(&mut conn, b)
+        .await?
+        .ok_or_else(|| Error::not_found(format!("entity {b}")))?;
     let (sa, sb) = (crate::er::side_of(&pa), crate::er::side_of(&pb));
     let name = score::name_match(&sa, &sb);
     let rarity = match name.norm() {
@@ -404,7 +480,10 @@ pub async fn er_show(env: &Env, a: EntityId, b: EntityId) -> Result<PairView> {
         p: scored.p,
         features: scored.to_json(),
         decision: decision.to_owned(),
-        failed_guards: score::failed_guards(&sa, &sb, None).into_iter().map(str::to_owned).collect(),
+        failed_guards: score::failed_guards(&sa, &sb, None)
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         candidate,
         history,
     })
@@ -422,9 +501,18 @@ pub struct MergeReport {
 }
 
 /// `bb-cli er merge <survivor> <merged> --actor staff:<id>`.
-pub async fn er_merge(env: &Env, survivor: EntityId, merged: EntityId, actor: &str) -> Result<MergeReport> {
+pub async fn er_merge(
+    env: &Env,
+    survivor: EntityId,
+    merged: EntityId,
+    actor: &str,
+) -> Result<MergeReport> {
     let merge_log_id = crate::er::merge(env, survivor, merged, actor).await?;
-    Ok(MergeReport { merge_log_id, survivor, merged })
+    Ok(MergeReport {
+        merge_log_id,
+        survivor,
+        merged,
+    })
 }
 
 /// `bb-cli er undo <merge_log_id> --actor staff:<id>`.
@@ -434,7 +522,12 @@ pub async fn er_undo(env: &Env, merge_log_id: Uuid, actor: &str) -> Result<UndoR
 
 /// `bb-cli er split <entity> --assignment <file> --actor staff:<id>`: the
 /// CLI reads the assignment (JSON) and passes it here.
-pub async fn er_split(env: &Env, entity_id: EntityId, assignment: SplitAssignment, actor: &str) -> Result<SplitResult> {
+pub async fn er_split(
+    env: &Env,
+    entity_id: EntityId,
+    assignment: SplitAssignment,
+    actor: &str,
+) -> Result<SplitResult> {
     crate::er::split(env, entity_id, &assignment, actor).await
 }
 
@@ -497,7 +590,10 @@ pub fn stratified_sample(merges: Vec<MergeLogEntry>, n: usize, seed: u64) -> Vec
                 break;
             }
             if let Some(m) = v.get(round) {
-                out.push(AuditSampleRow { stratum: key.clone(), merge: m.clone() });
+                out.push(AuditSampleRow {
+                    stratum: key.clone(),
+                    merge: m.clone(),
+                });
                 took = true;
             }
         }
@@ -547,7 +643,12 @@ mod tests {
         let b = stratified_sample(all.clone(), 12, 7);
         assert_eq!(a, b);
         assert_eq!(a.len(), 12);
-        assert_eq!(a.iter().filter(|r| r.stratum.starts_with("auto:fuzzy")).count(), 6);
+        assert_eq!(
+            a.iter()
+                .filter(|r| r.stratum.starts_with("auto:fuzzy"))
+                .count(),
+            6
+        );
         let c = stratified_sample(all.clone(), 12, 8);
         assert_ne!(a, c);
         assert_eq!(stratified_sample(all, 500, 1).len(), 60);

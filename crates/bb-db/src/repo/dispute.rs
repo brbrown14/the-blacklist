@@ -38,7 +38,7 @@ pub struct DisputeRow {
     pub handled_by: Option<StaffId>,
     /// Submission time.
     pub created_at: OffsetDateTime,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
@@ -132,7 +132,11 @@ pub async fn list_json(
 /// One dispute in full, still without contact data: the text, the evidence
 /// URLs, the disputed assessment and the review actions on the entity since
 /// the dispute was opened (the timeline that "upheld" must be linked to).
-pub async fn detail_json(conn: &mut Conn, id: DisputeId, now: OffsetDateTime) -> Result<Option<Value>> {
+pub async fn detail_json(
+    conn: &mut Conn,
+    id: DisputeId,
+    now: OffsetDateTime,
+) -> Result<Option<Value>> {
     sqlx::query_scalar(crate::dynsql(&format!(
         "SELECT {json} || jsonb_build_object(
             'body', d.body,
@@ -188,11 +192,12 @@ pub async fn lock(conn: &mut Conn, id: DisputeId) -> Result<Option<DisputeRow>> 
 /// The encrypted contact address (`nonce(24) || XChaCha20-Poly1305
 /// ciphertext`), or `None` when none was given or it has been purged.
 pub async fn contact_ciphertext(conn: &mut Conn, id: DisputeId) -> Result<Option<Vec<u8>>> {
-    let row: Option<Option<Vec<u8>>> = sqlx::query_scalar("SELECT contact_enc FROM dispute WHERE id = $1")
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Option<Vec<u8>>> =
+        sqlx::query_scalar("SELECT contact_enc FROM dispute WHERE id = $1")
+            .bind(id.0)
+            .fetch_optional(conn)
+            .await
+            .db()?;
     Ok(row.flatten())
 }
 
@@ -200,7 +205,12 @@ pub async fn contact_ciphertext(conn: &mut Conn, id: DisputeId) -> Result<Option
 /// was opened (claim rejected or reclassified, override set, assessment
 /// withdrawn, merge undone), or explicitly linked to the dispute. `upheld`
 /// and `partially_upheld` need at least one.
-pub async fn linked_action_count(conn: &mut Conn, dispute_id: DisputeId, entity_id: EntityId, since: OffsetDateTime) -> Result<i64> {
+pub async fn linked_action_count(
+    conn: &mut Conn,
+    dispute_id: DisputeId,
+    entity_id: EntityId,
+    since: OffsetDateTime,
+) -> Result<i64> {
     sqlx::query_scalar(
         "SELECT count(*) FROM review_action ra
          WHERE ra.at >= $3
@@ -269,7 +279,11 @@ pub async fn apply_transition(conn: &mut Conn, id: DisputeId, t: &Transition) ->
 /// Deletes the contact address of disputes closed more than `days` ago
 /// (retention: 90 days). Returns the IDs that were purged, so that the
 /// caller can write one `dispute.contact_purged` audit entry each.
-pub async fn purge_contacts(conn: &mut Conn, now: OffsetDateTime, days: i32) -> Result<Vec<DisputeId>> {
+pub async fn purge_contacts(
+    conn: &mut Conn,
+    now: OffsetDateTime,
+    days: i32,
+) -> Result<Vec<DisputeId>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE dispute SET contact_enc = NULL, updated_at = clock_timestamp()
          WHERE contact_enc IS NOT NULL AND status = 'closed'
@@ -299,14 +313,19 @@ pub struct TipRow {
     pub url: Option<String>,
     /// Status.
     pub status: TipStatus,
-    /// ETag for `If-Match`.
+    /// `ETag` for `If-Match`.
     pub etag: String,
 }
 
 /// Tips for triage: tips about entities with a published T2+ assessment
 /// first, then oldest first. Each carries the URL's host and that domain's
 /// reputation when the domain is known.
-pub async fn tips_json(conn: &mut Conn, status: Option<TipStatus>, limit: i64, offset: i64) -> Result<Vec<Value>> {
+pub async fn tips_json(
+    conn: &mut Conn,
+    status: Option<TipStatus>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Value>> {
     sqlx::query_scalar(crate::dynsql(&format!(
         "SELECT jsonb_build_object(
             'id', t.id, 'entity_id', t.entity_id,
@@ -338,22 +357,34 @@ pub async fn tips_json(conn: &mut Conn, status: Option<TipStatus>, limit: i64, o
 
 /// Locks a tip `FOR UPDATE`.
 pub async fn tip_lock(conn: &mut Conn, id: TipId) -> Result<Option<TipRow>> {
-    let row: Option<(Uuid, Option<Uuid>, Option<String>, String, String)> = sqlx::query_as(crate::dynsql(&format!(
-        "SELECT id, entity_id, url, status::text, {etag} FROM tip WHERE id = $1 FOR UPDATE",
-        etag = etag_sql("updated_at")
-    )))
-    .bind(id.0)
-    .fetch_optional(conn)
-    .await
-    .db()?;
+    let row: Option<(Uuid, Option<Uuid>, Option<String>, String, String)> =
+        sqlx::query_as(crate::dynsql(&format!(
+            "SELECT id, entity_id, url, status::text, {etag} FROM tip WHERE id = $1 FOR UPDATE",
+            etag = etag_sql("updated_at")
+        )))
+        .bind(id.0)
+        .fetch_optional(conn)
+        .await
+        .db()?;
     row.map(|(id, entity_id, url, status, etag)| {
-        Ok(TipRow { id: TipId(id), entity_id: entity_id.map(EntityId), url, status: status.parse()?, etag })
+        Ok(TipRow {
+            id: TipId(id),
+            entity_id: entity_id.map(EntityId),
+            url,
+            status: status.parse()?,
+            etag,
+        })
     })
     .transpose()
 }
 
 /// Marks a tip `triaged` and links it to an entity.
-pub async fn tip_set_triaged(conn: &mut Conn, id: TipId, entity_id: EntityId, staff: StaffId) -> Result<()> {
+pub async fn tip_set_triaged(
+    conn: &mut Conn,
+    id: TipId,
+    entity_id: EntityId,
+    staff: StaffId,
+) -> Result<()> {
     sqlx::query(
         "UPDATE tip SET status = 'triaged', entity_id = $2, triaged_by = $3, updated_at = clock_timestamp() WHERE id = $1",
     )

@@ -143,7 +143,11 @@ fn decode_once(src: &str) -> Option<(String, Vec<u32>)> {
 }
 
 fn is_invisible(c: char) -> bool {
-    (c.is_control() && !c.is_whitespace()) || matches!(c, '\u{200B}'..='\u{200D}' | '\u{FEFF}' | '\u{00AD}' | '\u{2060}')
+    (c.is_control() && !c.is_whitespace())
+        || matches!(
+            c,
+            '\u{200B}'..='\u{200D}' | '\u{FEFF}' | '\u{00AD}' | '\u{2060}'
+        )
 }
 
 /// Removes control and zero-width characters, collapses whitespace and
@@ -211,7 +215,10 @@ fn nfc_mapped(src: &str) -> (String, Vec<u32>) {
 }
 
 fn compose(first: &[u32], second: &[u32]) -> Vec<u32> {
-    first.iter().map(|i| second.get(*i as usize).copied().unwrap_or(0)).collect()
+    first
+        .iter()
+        .map(|i| second.get(*i as usize).copied().unwrap_or(0))
+        .collect()
 }
 
 /// Cleans a text. Returns the cleaned text and, for every byte offset of
@@ -224,7 +231,9 @@ pub fn clean_text(src: &str, decode_entities: bool, keep_lines: bool) -> (String
     let mut map: Vec<u32> = (0..=src.len()).map(pos).collect();
     if decode_entities {
         for _ in 0..4 {
-            let Some((next, m)) = decode_once(&text) else { break };
+            let Some((next, m)) = decode_once(&text) else {
+                break;
+            };
             map = compose(&map, &m);
             text = next;
         }
@@ -262,8 +271,14 @@ fn phrases() -> &'static [String] {
     static PHRASES: OnceLock<Vec<String>> = OnceLock::new();
     PHRASES.get_or_init(|| {
         let file: PhraseFile =
-            toml::from_str(include_str!("../data/boilerplate.toml")).unwrap_or(PhraseFile { phrases: Vec::new() });
-        file.phrases.iter().map(|p| match_form(p)).filter(|p| !p.is_empty()).collect()
+            toml::from_str(include_str!("../data/boilerplate.toml")).unwrap_or(PhraseFile {
+                phrases: Vec::new(),
+            });
+        file.phrases
+            .iter()
+            .map(|p| match_form(p))
+            .filter(|p| !p.is_empty())
+            .collect()
     })
 }
 
@@ -306,14 +321,26 @@ fn clean_block(b: &TextBlock, from_html: bool) -> Option<CleanBlock> {
         let e = (l.end as usize).min(b.text.len());
         let (cs, ce) = (map[s] as usize, map[e] as usize);
         if cs < ce && ce <= text.len() && text.is_char_boundary(cs) && text.is_char_boundary(ce) {
-            links.push(CleanLink { start: cs, end: ce, href: l.href.trim().to_owned() });
+            links.push(CleanLink {
+                start: cs,
+                end: ce,
+                href: l.href.trim().to_owned(),
+            });
         }
     }
     Some(CleanBlock {
-        kind: if b.kind == BlockKind::RawHtml { BlockKind::Paragraph } else { b.kind },
+        kind: if b.kind == BlockKind::RawHtml {
+            BlockKind::Paragraph
+        } else {
+            b.kind
+        },
         text,
         heading_level: b.heading_level,
-        label: b.label.as_deref().map(|l| clean(l, decode)).filter(|l| !l.is_empty()),
+        label: b
+            .label
+            .as_deref()
+            .map(|l| clean(l, decode))
+            .filter(|l| !l.is_empty()),
         rows: if has_rows { rows } else { None },
         links,
         from_html,
@@ -336,14 +363,21 @@ fn cleaned_blocks(parsed: &ParsedText, doc_url: &str) -> Vec<CleanBlock> {
 }
 
 fn is_content(kind: BlockKind) -> bool {
-    matches!(kind, BlockKind::Paragraph | BlockKind::ListItem | BlockKind::Quote | BlockKind::Caption)
+    matches!(
+        kind,
+        BlockKind::Paragraph | BlockKind::ListItem | BlockKind::Quote | BlockKind::Caption
+    )
 }
 
 /// Normalises a parsed document. `domain_boilerplate` holds the block
 /// hashes that `maint.boilerplate` found on most pages of the document's
 /// domain; they are applied to HTML-derived blocks only.
 #[must_use]
-pub fn normalize(parsed: &ParsedText, doc_url: &str, domain_boilerplate: Option<&HashSet<Vec<u8>>>) -> Normalized {
+pub fn normalize(
+    parsed: &ParsedText,
+    doc_url: &str,
+    domain_boilerplate: Option<&HashSet<Vec<u8>>>,
+) -> Normalized {
     let cleaned = cleaned_blocks(parsed, doc_url);
     let mut seen: HashSet<Vec<u8>> = HashSet::new();
     let mut blocks: Vec<CleanBlock> = Vec::with_capacity(cleaned.len());
@@ -351,7 +385,11 @@ pub fn normalize(parsed: &ParsedText, doc_url: &str, domain_boilerplate: Option<
     for b in cleaned {
         if is_content(b.kind) {
             let long = b.text.chars().count() >= DUPLICATE_MIN_CHARS;
-            let hash = if long || (b.from_html && domain_boilerplate.is_some()) { Some(block_hash(&b.text)) } else { None };
+            let hash = if long || (b.from_html && domain_boilerplate.is_some()) {
+                Some(block_hash(&b.text))
+            } else {
+                None
+            };
             if b.from_html {
                 let by_domain = match (&hash, domain_boilerplate) {
                     (Some(h), Some(set)) => set.contains(h),
@@ -382,7 +420,9 @@ pub fn normalize(parsed: &ParsedText, doc_url: &str, domain_boilerplate: Option<
         let level = blocks[i].heading_level.unwrap_or(6);
         let has_content = blocks[i + 1..]
             .iter()
-            .take_while(|n| !(n.kind == BlockKind::Heading && n.heading_level.unwrap_or(6) <= level))
+            .take_while(|n| {
+                !(n.kind == BlockKind::Heading && n.heading_level.unwrap_or(6) <= level)
+            })
             .any(|n| n.kind != BlockKind::Heading);
         if !has_content {
             keep[i] = false;
@@ -396,11 +436,17 @@ pub fn normalize(parsed: &ParsedText, doc_url: &str, domain_boilerplate: Option<
         .filter(|b| b.kind != BlockKind::Heading)
         .map(|b| {
             b.text.chars().count()
-                + b.rows.as_ref().map_or(0, |r| r.iter().flatten().map(|c| c.chars().count()).sum::<usize>())
+                + b.rows.as_ref().map_or(0, |r| {
+                    r.iter().flatten().map(|c| c.chars().count()).sum::<usize>()
+                })
         })
         .sum();
     Normalized {
-        title: parsed.title.as_deref().map(|t| clean(t, true)).filter(|t| !t.is_empty()),
+        title: parsed
+            .title
+            .as_deref()
+            .map(|t| clean(t, true))
+            .filter(|t| !t.is_empty()),
         blocks,
         chars,
         dropped,
@@ -444,7 +490,10 @@ mod tests {
 
     #[test]
     fn cleaning_results() {
-        assert_eq!(clean("  Hello\u{00A0}  world \n next ", true), "Hello world next");
+        assert_eq!(
+            clean("  Hello\u{00A0}  world \n next ", true),
+            "Hello world next"
+        );
         assert_eq!(clean("Tom &amp;amp; Jerry", true), "Tom & Jerry");
         assert_eq!(clean("Tom &amp; Jerry", false), "Tom &amp; Jerry");
         assert_eq!(clean("e\u{0301}cole", true), "école");
@@ -455,7 +504,11 @@ mod tests {
     fn links_follow_the_text() {
         let mut b = TextBlock::new(BlockKind::Paragraph, "  See   &amp; hear  Darkthrone  now");
         let start = b.text.find("Darkthrone").unwrap_or(0);
-        b.links.push(Link { start: pos(start), end: pos(start + 10), href: "https://example.org/d".into() });
+        b.links.push(Link {
+            start: pos(start),
+            end: pos(start + 10),
+            href: "https://example.org/d".into(),
+        });
         let c = clean_block(&b, false).unwrap_or_else(|| panic!("block dropped"));
         assert_eq!(c.text, "See & hear Darkthrone now");
         assert_eq!(&c.text[c.links[0].start..c.links[0].end], "Darkthrone");
@@ -467,15 +520,20 @@ mod tests {
         let long = "This paragraph is long enough to count as a duplicate when repeated.";
         p.blocks.push(TextBlock::new(BlockKind::Paragraph, long));
         p.blocks.push(TextBlock::new(BlockKind::Paragraph, long));
-        p.blocks.push(TextBlock::new(BlockKind::Paragraph, "Short."));
-        p.blocks.push(TextBlock::new(BlockKind::Paragraph, "Short."));
+        p.blocks
+            .push(TextBlock::new(BlockKind::Paragraph, "Short."));
+        p.blocks
+            .push(TextBlock::new(BlockKind::Paragraph, "Short."));
         let n = normalize(&p, "https://example.org/a", None);
         assert_eq!(n.blocks.len(), 3);
         assert_eq!(n.dropped, 1);
         // Typed blocks are never dropped by the phrase list.
         let mut q = ParsedText::new(DocId::new());
-        q.blocks.push(TextBlock::new(BlockKind::Paragraph, "All rights reserved."));
+        q.blocks
+            .push(TextBlock::new(BlockKind::Paragraph, "All rights reserved."));
         assert_eq!(normalize(&q, "https://example.org/a", None).blocks.len(), 1);
-        assert!(is_phrase_boilerplate("© 2020 Example. All rights reserved."));
+        assert!(is_phrase_boilerplate(
+            "© 2020 Example. All rights reserved."
+        ));
     }
 }

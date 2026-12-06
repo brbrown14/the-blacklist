@@ -41,7 +41,12 @@ impl HttpReranker {
     /// A client for the server described by `[inference.rerank]`.
     #[must_use]
     pub fn new(http: ModelHttp, cfg: &ModelServerConfig) -> Self {
-        Self { http, base_url: cfg.base_url.clone(), model: cfg.model.clone(), batch: cfg.batch.max(1) }
+        Self {
+            http,
+            base_url: cfg.base_url.clone(),
+            model: cfg.model.clone(),
+            batch: cfg.batch.max(1),
+        }
     }
 
     /// Whether the server answers `/health`.
@@ -59,18 +64,29 @@ impl Reranker for HttpReranker {
     async fn rerank(&self, query: &str, documents: &[String]) -> Result<Vec<f32>> {
         let mut scores = vec![f32::NEG_INFINITY; documents.len()];
         for (g, group) in documents.chunks(self.batch).enumerate() {
-            let req = RerankRequest { model: &self.model, query, documents: group };
-            let resp: RerankResponse = self.http.post_json(SERVICE, &self.base_url, "/v1/rerank", &req).await?;
+            let req = RerankRequest {
+                model: &self.model,
+                query,
+                documents: group,
+            };
+            let resp: RerankResponse = self
+                .http
+                .post_json(SERVICE, &self.base_url, "/v1/rerank", &req)
+                .await?;
             if resp.results.len() != group.len() {
                 return Err(Error::upstream(
                     SERVICE,
-                    format!("asked for {} scores, got {}", group.len(), resp.results.len()),
+                    format!(
+                        "asked for {} scores, got {}",
+                        group.len(),
+                        resp.results.len()
+                    ),
                 ));
             }
             for item in resp.results {
-                let slot = scores
-                    .get_mut(g * self.batch + item.index)
-                    .ok_or_else(|| Error::upstream(SERVICE, format!("result index {} out of range", item.index)))?;
+                let slot = scores.get_mut(g * self.batch + item.index).ok_or_else(|| {
+                    Error::upstream(SERVICE, format!("result index {} out of range", item.index))
+                })?;
                 *slot = item.relevance_score;
             }
         }

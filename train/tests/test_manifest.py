@@ -1,7 +1,12 @@
 from blacklist_train.hashing import ids_sha256, json_sha256
 from blacklist_train.manifest import build_manifest, same_data
 
-PARAMS = {"seed": 1, "click_weight": 5.0, "input_format": "in1", "teacher_version": "qwen@x/extract@1+verify@1"}
+PARAMS = {
+    "seed": 1,
+    "click_weight": 5.0,
+    "input_format": "in1",
+    "teacher_version": "qwen@x/extract@1+verify@1",
+}
 TEACHER = [{"id": "b", "located": {"v": 1, "split": "train"}}, {"id": "a", "located": {"v": 1, "s1": {}}}]
 TUNE = [{"id": "t", "located": {"v": 1, "split": "tune"}}]
 CLICKS = [
@@ -11,7 +16,7 @@ CLICKS = [
 
 
 def build(**over):
-    kwargs = dict(teacher_train=TEACHER, teacher_tune=TUNE, clicks=CLICKS, train_run="run-1")
+    kwargs = {"teacher_train": TEACHER, "teacher_tune": TUNE, "clicks": CLICKS, "train_run": "run-1"}
     kwargs.update(over)
     return build_manifest("s4", PARAMS, "xlm-roberta-base", **kwargs)
 
@@ -49,7 +54,14 @@ def test_fingerprint_ignores_row_order_and_run_but_not_content():
     changed = [{"id": "a", "located": {"v": 1, "s1": {"label": "relevant"}}}, TEACHER[0]]
     _d, c = build(teacher_train=changed)
     assert not same_data(a, c)
-    _d, d = build_manifest("s4", {**PARAMS, "click_weight": 3.0}, "xlm-roberta-base", teacher_train=TEACHER, teacher_tune=TUNE, clicks=CLICKS)
+    _d, d = build_manifest(
+        "s4",
+        {**PARAMS, "click_weight": 3.0},
+        "xlm-roberta-base",
+        teacher_train=TEACHER,
+        teacher_tune=TUNE,
+        clicks=CLICKS,
+    )
     assert not same_data(a, d)
 
 
@@ -61,7 +73,10 @@ def test_same_data_needs_a_fingerprint():
 
 
 def test_scorer_manifest_lists_bands():
-    bands = [{"entity_id": "e2", "split": "val", "tier": 0, "features": {}}, {"entity_id": "e1", "split": "train", "tier": 4, "features": {"n_lyrics": 2}}]
+    bands = [
+        {"entity_id": "e2", "split": "val", "tier": 0, "features": {}},
+        {"entity_id": "e1", "split": "train", "tier": 4, "features": {"n_lyrics": 2}},
+    ]
     doc, summary = build_manifest("scorer", {"seed": 1}, "lightgbm", bands=bands)
     assert summary["ref_band_entity_ids"] == ["e1", "e2"] and summary["n_bands"] == 2
     assert doc["ref_band"][0]["sha256"] == json_sha256({"tier": 4, "features": {"n_lyrics": 2}})

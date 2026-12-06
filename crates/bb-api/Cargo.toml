@@ -50,7 +50,6 @@ arc-swap = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
-testcontainers = { workspace = true }
 wiremock = { workspace = true }
 
 [lints]

@@ -11,7 +11,9 @@ use axum::http::{HeaderMap, Request};
 
 /// The address of the directly connected peer, from axum's `ConnectInfo`.
 pub fn peer_ip<B>(req: &Request<B>) -> Option<IpAddr> {
-    req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip())
 }
 
 fn parse_forwarded_entry(entry: &str) -> Option<IpAddr> {
@@ -83,6 +85,7 @@ mod tests {
     use super::*;
     use axum::http::HeaderValue;
 
+    #[allow(clippy::unnecessary_wraps)] // matches client_ip's return type
     fn ip(s: &str) -> Option<IpAddr> {
         Some(s.parse().unwrap())
     }
@@ -117,7 +120,10 @@ mod tests {
 
     #[test]
     fn missing_or_short_header_falls_back_to_the_peer() {
-        assert_eq!(client_ip(&HeaderMap::new(), ip("10.0.0.2"), 1), ip("10.0.0.2"));
+        assert_eq!(
+            client_ip(&HeaderMap::new(), ip("10.0.0.2"), 1),
+            ip("10.0.0.2")
+        );
         let h = xff(&["198.51.100.7"]);
         assert_eq!(client_ip(&h, ip("10.0.0.2"), 2), ip("10.0.0.2"));
         let h = xff(&["not-an-address"]);
@@ -143,8 +149,14 @@ mod tests {
 
     #[test]
     fn forwarded_entries_with_ports_parse() {
-        assert_eq!(parse_forwarded_entry("198.51.100.7:4711"), ip("198.51.100.7"));
-        assert_eq!(parse_forwarded_entry("[2001:db8::1]:4711"), ip("2001:db8::1"));
+        assert_eq!(
+            parse_forwarded_entry("198.51.100.7:4711"),
+            ip("198.51.100.7")
+        );
+        assert_eq!(
+            parse_forwarded_entry("[2001:db8::1]:4711"),
+            ip("2001:db8::1")
+        );
         assert_eq!(parse_forwarded_entry("[2001:db8::1]"), ip("2001:db8::1"));
         assert_eq!(parse_forwarded_entry(""), None);
     }

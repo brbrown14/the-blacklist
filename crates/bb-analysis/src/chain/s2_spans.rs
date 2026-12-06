@@ -12,7 +12,10 @@ use bb_core::inference::{TagSpan, TokenTagger};
 use bb_core::text::{ceil_char_boundary, floor_char_boundary};
 use bb_core::{Error, Result};
 
-use super::{dropped, sentence_bounds, sentence_range_of, AuxSpan, SpanOut, DATE, EVIDENCE, REL_ENTITY, SPEAKER};
+use super::{
+    dropped, sentence_bounds, sentence_range_of, AuxSpan, SpanOut, DATE, EVIDENCE, REL_ENTITY,
+    SPEAKER,
+};
 use crate::verify::{normalise_for_match, MIN_QUOTE_WORDS};
 
 /// Maximum distance, in characters, between an auxiliary span and the
@@ -37,7 +40,11 @@ pub async fn tag(model: &dyn TokenTagger, texts: &[String]) -> Result<Vec<Vec<Ta
     }
     let out = model.tag(texts).await?;
     if out.len() != texts.len() {
-        return Err(Error::internal(format!("S2 returned {} outputs for {} inputs", out.len(), texts.len())));
+        return Err(Error::internal(format!(
+            "S2 returned {} outputs for {} inputs",
+            out.len(),
+            texts.len()
+        )));
     }
     Ok(out)
 }
@@ -102,7 +109,12 @@ pub fn decode(text: &str, raw: &[TagSpan], limits: &SpanLimits) -> (Vec<SpanOut>
             }
             evidence.push(span);
         } else if label == SPEAKER || label == REL_ENTITY || label == DATE {
-            aux.push(AuxSpan { start, end, label: label.to_owned(), score: r.score });
+            aux.push(AuxSpan {
+                start,
+                end,
+                label: label.to_owned(),
+                score: r.score,
+            });
         }
     }
 
@@ -110,7 +122,9 @@ pub fn decode(text: &str, raw: &[TagSpan], limits: &SpanLimits) -> (Vec<SpanOut>
     aux.sort_by_key(|s| (s.start, s.end));
 
     // Cap: the best `max_spans` live spans stay.
-    let mut live: Vec<usize> = (0..evidence.len()).filter(|i| evidence[*i].live()).collect();
+    let mut live: Vec<usize> = (0..evidence.len())
+        .filter(|i| evidence[*i].live())
+        .collect();
     live.sort_by(|a, b| {
         evidence[*b]
             .score
@@ -174,12 +188,21 @@ mod tests {
     use super::*;
 
     fn limits() -> SpanLimits {
-        SpanLimits { min_chars: 12, max_chars: 600, max_spans: 2 }
+        SpanLimits {
+            min_chars: 12,
+            max_chars: 600,
+            max_spans: 2,
+        }
     }
 
     fn span(text: &str, needle: &str, label: &str, score: f32) -> TagSpan {
         let start = text.find(needle).unwrap();
-        TagSpan { label: label.into(), start, end: start + needle.len(), score }
+        TagSpan {
+            label: label.into(),
+            start,
+            end: start + needle.len(),
+            score,
+        }
     }
 
     #[test]
@@ -189,8 +212,18 @@ mod tests {
         let raw = vec![
             span(text, "the singer was convicted in 2004.", EVIDENCE, 0.9),
             span(text, "Too short.", EVIDENCE, 0.95),
-            span(text, "The band released a split on Example Records.", EVIDENCE, 0.8),
-            span(text, "They later played a festival near Berlin.", EVIDENCE, 0.5),
+            span(
+                text,
+                "The band released a split on Example Records.",
+                EVIDENCE,
+                0.8,
+            ),
+            span(
+                text,
+                "They later played a festival near Berlin.",
+                EVIDENCE,
+                0.5,
+            ),
             span(text, "Der Spiegel", SPEAKER, 0.9),
             span(text, "2004", DATE, 0.9),
             span(text, "1994", DATE, 0.9),
@@ -203,7 +236,10 @@ mod tests {
         assert_eq!(ev[1].dropped.as_deref(), Some(dropped::TOO_SHORT));
         assert!(ev[2].live());
         assert_eq!(ev[3].dropped.as_deref(), Some(dropped::OVER_CAP));
-        assert_eq!(&text[ev[0].speaker.as_ref().unwrap().start..ev[0].speaker.as_ref().unwrap().end], "Der Spiegel");
+        assert_eq!(
+            &text[ev[0].speaker.as_ref().unwrap().start..ev[0].speaker.as_ref().unwrap().end],
+            "Der Spiegel"
+        );
         let d = ev[0].date.as_ref().unwrap();
         assert_eq!(&text[d.start..d.end], "2004");
         let r = ev[2].rel_entity.as_ref().unwrap();
@@ -215,7 +251,12 @@ mod tests {
     fn snaps_and_trims() {
         let text = "  Zażółć gęślą jaźń tutaj.  ";
         let inside = text.find('ż').unwrap() + 1;
-        let raw = vec![TagSpan { label: EVIDENCE.into(), start: 0, end: text.len() + 10, score: 0.7 }];
+        let raw = vec![TagSpan {
+            label: EVIDENCE.into(),
+            start: 0,
+            end: text.len() + 10,
+            score: 0.7,
+        }];
         let (ev, _) = decode(text, &raw, &limits());
         assert_eq!(&text[ev[0].start..ev[0].end], "Zażółć gęślą jaźń tutaj.");
         assert!(snap(text, inside, inside + 1).is_some());

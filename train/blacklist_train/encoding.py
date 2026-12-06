@@ -49,7 +49,9 @@ class Encoder:
         # Used when the stage's strategy cannot truncate a pair (the fixed side alone
         # fills the window); the Rust encoder would return an error for such an input.
         self._fallback = Tokenizer.from_file(tokenizer_path)
-        self._fallback.enable_truncation(max_length=max_length, stride=0, strategy="longest_first", direction="right")
+        self._fallback.enable_truncation(
+            max_length=max_length, stride=0, strategy="longest_first", direction="right"
+        )
         self._fallback.no_padding()
         self.fallbacks = 0
         pad = None
@@ -69,7 +71,7 @@ class Encoder:
         """The leading window, then the overflowing ones."""
         try:
             return self._windows(self._main.encode(a, b))
-        except Exception:
+        except Exception:  # noqa: BLE001
             self.fallbacks += 1
             return self._windows(self._fallback.encode(a, b))
 

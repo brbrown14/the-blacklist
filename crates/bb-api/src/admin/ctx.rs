@@ -29,7 +29,9 @@ pub const MAX_LIMIT: i64 = 100;
 
 /// Parses a path ID; an unparsable ID is a 404, like a missing row.
 pub fn parse_id<T: FromStr>(raw: &str, what: &str) -> ApiResult<T> {
-    raw.trim().parse::<T>().map_err(|_| ApiError::not_found(format!("No {what} has this ID.")))
+    raw.trim()
+        .parse::<T>()
+        .map_err(|_| ApiError::not_found(format!("No {what} has this ID.")))
 }
 
 /// One invalid field (422).
@@ -59,7 +61,10 @@ impl Params {
     pub fn parse<T: FromStr>(&self, key: &str) -> ApiResult<Option<T>> {
         match self.get(key) {
             None => Ok(None),
-            Some(raw) => raw.parse::<T>().map(Some).map_err(|_| invalid(key, "invalid", "This value is not valid.")),
+            Some(raw) => raw
+                .parse::<T>()
+                .map(Some)
+                .map_err(|_| invalid(key, "invalid", "This value is not valid.")),
         }
     }
 
@@ -77,16 +82,22 @@ impl Params {
     pub fn time(&self, key: &str) -> ApiResult<Option<OffsetDateTime>> {
         match self.get(key) {
             None => Ok(None),
-            Some(raw) => parse_time(raw).map(Some).ok_or_else(|| invalid(key, "invalid", "Use an RFC 3339 time or YYYY-MM-DD.")),
+            Some(raw) => parse_time(raw)
+                .map(Some)
+                .ok_or_else(|| invalid(key, "invalid", "Use an RFC 3339 time or YYYY-MM-DD.")),
         }
     }
 
     /// `(limit, offset)` from `limit` and the opaque `cursor`.
     pub fn page(&self) -> ApiResult<(i64, i64)> {
-        let limit = self.parse::<i64>("limit")?.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+        let limit = self
+            .parse::<i64>("limit")?
+            .unwrap_or(DEFAULT_LIMIT)
+            .clamp(1, MAX_LIMIT);
         let offset = match self.get("cursor") {
             None => 0,
-            Some(c) => decode_cursor(c).ok_or_else(|| invalid("cursor", "invalid", "This cursor is not valid."))?,
+            Some(c) => decode_cursor(c)
+                .ok_or_else(|| invalid("cursor", "invalid", "This cursor is not valid."))?,
         };
         Ok((limit, offset))
     }
@@ -120,7 +131,11 @@ pub fn encode_cursor(offset: i64) -> String {
 /// Decodes a cursor made by [`encode_cursor`].
 #[must_use]
 pub fn decode_cursor(cursor: &str) -> Option<i64> {
-    cursor.strip_prefix('o')?.parse::<i64>().ok().filter(|o| (0..=10_000_000).contains(o))
+    cursor
+        .strip_prefix('o')?
+        .parse::<i64>()
+        .ok()
+        .filter(|o| (0..=10_000_000).contains(o))
 }
 
 /// Builds `{items, next_cursor}` from a page fetched with `limit + 1` rows.
@@ -136,42 +151,69 @@ pub fn page_body(mut items: Vec<Value>, limit: i64, offset: i64) -> Value {
 /// matches anything.
 #[must_use]
 pub fn etag_matches(if_match: &str, current: &str) -> bool {
-    if_match.split(',').map(str::trim).any(|tag| tag == "*" || tag.trim_start_matches("W/") == current)
+    if_match
+        .split(',')
+        .map(str::trim)
+        .any(|tag| tag == "*" || tag.trim_start_matches("W/") == current)
 }
 
 /// Enforces `If-Match`: 428 when the header is missing, 412 when the item
 /// changed since the client read it.
 pub fn check_etag(headers: &HeaderMap, current: &str) -> ApiResult<()> {
-    let Some(sent) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty())
+    let Some(sent) = headers
+        .get(header::IF_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
     else {
-        return Err(ApiError::precondition_required("Send If-Match with the ETag from your last read of this item."));
+        return Err(ApiError::precondition_required(
+            "Send If-Match with the ETag from your last read of this item.",
+        ));
     };
     if etag_matches(sent, current) {
         Ok(())
     } else {
-        Err(ApiError::precondition_failed("This item changed since you loaded it. Reload and try again.")
-            .with_extra(json!({ "current_etag": current })))
+        Err(ApiError::precondition_failed(
+            "This item changed since you loaded it. Reload and try again.",
+        )
+        .with_extra(json!({ "current_etag": current })))
     }
 }
 
 /// Parses a JSON body. An empty body is `{}`, so bodies whose fields are
 /// all optional may be omitted. Malformed input is a 422.
 pub fn read_json<T: DeserializeOwned>(body: &Bytes) -> ApiResult<T> {
-    let slice: &[u8] = if body.iter().all(u8::is_ascii_whitespace) { b"{}" } else { body.as_ref() };
-    serde_json::from_slice::<T>(slice).map_err(|e| invalid("body", "invalid_json", &format!("The body is not valid: {e}")))
+    let slice: &[u8] = if body.iter().all(u8::is_ascii_whitespace) {
+        b"{}"
+    } else {
+        body.as_ref()
+    };
+    serde_json::from_slice::<T>(slice).map_err(|e| {
+        invalid(
+            "body",
+            "invalid_json",
+            &format!("The body is not valid: {e}"),
+        )
+    })
 }
 
 /// A trimmed, non-empty optional string.
 #[must_use]
 pub fn clean(s: Option<&str>) -> Option<String> {
-    s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+    s.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// A required free-text field with a minimum length (in characters).
 pub fn required_text(field: &str, value: Option<&str>, min_chars: usize) -> ApiResult<String> {
     match clean(value) {
         Some(v) if v.chars().count() >= min_chars && v.chars().count() <= 4000 => Ok(v),
-        Some(_) => Err(invalid(field, "length", &format!("Write between {min_chars} and 4000 characters."))),
+        Some(_) => Err(invalid(
+            field,
+            "length",
+            &format!("Write between {min_chars} and 4000 characters."),
+        )),
         None => Err(invalid(field, "required", "This field is required.")),
     }
 }
@@ -179,7 +221,10 @@ pub fn required_text(field: &str, value: Option<&str>, min_chars: usize) -> ApiR
 /// JSON with the item's `etag` field copied into the `ETag` header.
 #[must_use]
 pub fn json_with_etag(status: StatusCode, body: Value) -> Response {
-    let etag = body.get("etag").and_then(Value::as_str).and_then(|e| HeaderValue::from_str(e).ok());
+    let etag = body
+        .get("etag")
+        .and_then(Value::as_str)
+        .and_then(|e| HeaderValue::from_str(e).ok());
     let mut resp = (status, Json(body)).into_response();
     if let Some(etag) = etag {
         resp.headers_mut().insert(header::ETAG, etag);
@@ -310,7 +355,12 @@ pub fn audit_payload(actor: &Actor, rec: &Rec, action_id: ReviewActionId) -> Val
 
 /// Writes the `review_action` row and (unless the callee did) the
 /// `audit_log` row of one mutation, on the mutation's transaction.
-pub async fn record(conn: &mut Conn, actor: &Actor, now: OffsetDateTime, rec: Rec) -> ApiResult<ReviewActionId> {
+pub async fn record(
+    conn: &mut Conn,
+    actor: &Actor,
+    now: OffsetDateTime,
+    rec: Rec,
+) -> ApiResult<ReviewActionId> {
     let id = ReviewActionId::new();
     review::insert_action(
         conn,
@@ -337,8 +387,13 @@ pub async fn record(conn: &mut Conn, actor: &Actor, now: OffsetDateTime, rec: Re
     )
     .await?;
     if rec.audit {
-        let target = rec.target_id.map(|u| u.to_string()).or_else(|| rec.target_key.clone()).unwrap_or_default();
-        let mut entry = AuditEntry::new(actor.audit_actor(), rec.action).payload(audit_payload(actor, &rec, id));
+        let target = rec
+            .target_id
+            .map(|u| u.to_string())
+            .or_else(|| rec.target_key.clone())
+            .unwrap_or_default();
+        let mut entry = AuditEntry::new(actor.audit_actor(), rec.action)
+            .payload(audit_payload(actor, &rec, id));
         if !target.is_empty() {
             entry = entry.target(rec.target_type, target);
         }
@@ -364,9 +419,15 @@ mod tests {
     #[test]
     fn if_match_statuses() {
         let mut h = HeaderMap::new();
-        assert_eq!(check_etag(&h, "\"a\"").map_err(|e| e.status), Err(StatusCode::PRECONDITION_REQUIRED));
+        assert_eq!(
+            check_etag(&h, "\"a\"").map_err(|e| e.status),
+            Err(StatusCode::PRECONDITION_REQUIRED)
+        );
         h.insert(header::IF_MATCH, HeaderValue::from_static("\"b\""));
-        assert_eq!(check_etag(&h, "\"a\"").map_err(|e| e.status), Err(StatusCode::PRECONDITION_FAILED));
+        assert_eq!(
+            check_etag(&h, "\"a\"").map_err(|e| e.status),
+            Err(StatusCode::PRECONDITION_FAILED)
+        );
         h.insert(header::IF_MATCH, HeaderValue::from_static("\"a\""));
         assert!(check_etag(&h, "\"a\"").is_ok());
     }
@@ -390,7 +451,10 @@ mod tests {
     #[test]
     fn dates_and_times() {
         assert!(parse_time("2026-03-01T10:00:00Z").is_some());
-        assert_eq!(parse_time("2026-03-01").map(|t| t.unix_timestamp()), Some(1_772_323_200));
+        assert_eq!(
+            parse_time("2026-03-01").map(time::OffsetDateTime::unix_timestamp),
+            Some(1_772_323_200)
+        );
         assert!(parse_time("yesterday").is_none());
         assert!(parse_date("2026-02-30").is_none());
     }
@@ -410,6 +474,9 @@ mod tests {
     fn required_text_lengths() {
         assert!(required_text("reason", Some("  too short "), 20).is_err());
         assert!(required_text("reason", None, 1).is_err());
-        assert_eq!(required_text("note", Some(" ok "), 1).ok().as_deref(), Some("ok"));
+        assert_eq!(
+            required_text("note", Some(" ok "), 1).ok().as_deref(),
+            Some("ok")
+        );
     }
 }

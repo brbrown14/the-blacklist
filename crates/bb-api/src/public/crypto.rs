@@ -1,5 +1,5 @@
 //! Small wrappers around HMAC-SHA-256, SHA-256 and base64url, so that the
-//! callers (challenge, cursors, client hash, ETags) stay free of crate
+//! callers (challenge, cursors, client hash, `ETags`) stay free of crate
 //! details.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -16,17 +16,14 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     // HMAC accepts keys of every length; the error arm cannot be reached and
     // falls back to a keyed hash so that it could never yield a fixed value.
-    match <HmacSha256 as Mac>::new_from_slice(key) {
-        Ok(mut mac) => {
-            mac.update(data);
-            out.copy_from_slice(mac.finalize().into_bytes().as_slice());
-        }
-        Err(_) => {
-            let mut joined = Vec::with_capacity(key.len() + data.len());
-            joined.extend_from_slice(key);
-            joined.extend_from_slice(data);
-            out = sha256(&joined);
-        }
+    if let Ok(mut mac) = <HmacSha256 as Mac>::new_from_slice(key) {
+        mac.update(data);
+        out.copy_from_slice(mac.finalize().into_bytes().as_slice());
+    } else {
+        let mut joined = Vec::with_capacity(key.len() + data.len());
+        joined.extend_from_slice(key);
+        joined.extend_from_slice(data);
+        out = sha256(&joined);
     }
     out
 }

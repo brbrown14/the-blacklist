@@ -5,8 +5,7 @@
  */
 
 export type SummaryPart =
-  | { kind: "text"; text: string }
-  | { kind: "cite"; claimId: string; number: number };
+  { kind: "text"; text: string } | { kind: "cite"; claimId: string; number: number };
 
 const MARKER = /\[c:([0-9a-fA-F-]{1,64})\]/g;
 

@@ -67,7 +67,12 @@ impl AdminState {
 
 /// Enqueues `assessment.score` for an entity on the caller's transaction.
 /// `None` when a live job for the entity already exists.
-pub async fn enqueue_rescore(conn: &mut Conn, entity_id: EntityId, reason: &str, priority: i16) -> ApiResult<Option<JobId>> {
+pub async fn enqueue_rescore(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    reason: &str,
+    priority: i16,
+) -> ApiResult<Option<JobId>> {
     let mut payload = AssessmentScore::new(entity_id);
     payload.reason = Some(reason.to_owned());
     Ok(queue::enqueue(conn, &payload, EnqueueOpts::priority(priority)).await?)
@@ -86,11 +91,19 @@ pub fn router(state: crate::state::AppState) -> axum::Router {
         secrets.session_key.expose(),
         secrets.session_key_previous.expose(),
     ));
-    let sessions = session::layer(state.admin_pool.clone(), https, state.cfg.admin.session_idle_minutes);
-    let st = AdminState { auth: Arc::new(AuthRuntime::new(secrets.audit_ip_key.expose())), app: state };
+    let sessions = session::layer(
+        state.admin_pool.clone(),
+        https,
+        state.cfg.admin.session_idle_minutes,
+    );
+    let st = AdminState {
+        auth: Arc::new(AuthRuntime::new(secrets.audit_ip_key.expose())),
+        app: state,
+    };
 
-    let open: Router<AdminState> =
-        Router::new().route("/auth/login", get(oidc::login)).route("/auth/callback", get(oidc::callback));
+    let open: Router<AdminState> = Router::new()
+        .route("/auth/login", get(oidc::login))
+        .route("/auth/callback", get(oidc::callback));
 
     let protected: Router<AdminState> = Router::new()
         .route("/auth/me", get(oidc::me))
@@ -171,8 +184,14 @@ pub fn router(state: crate::state::AppState) -> axum::Router {
 
     Router::new()
         .nest(BASE, open.merge(protected))
-        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
         .layer(sessions)
-        .layer(axum::middleware::from_fn_with_state(signer, session::sign_cookies))
+        .layer(axum::middleware::from_fn_with_state(
+            signer,
+            session::sign_cookies,
+        ))
         .with_state(st)
 }

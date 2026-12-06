@@ -34,7 +34,8 @@ use crate::supervisor::Shared;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cfg = Config::load().context("loading configuration")?;
-    let telemetry = bb_core::telemetry::init("bb-worker", &cfg.telemetry).context("initialising telemetry")?;
+    let telemetry =
+        bb_core::telemetry::init("bb-worker", &cfg.telemetry).context("initialising telemetry")?;
     telemetry.spawn_upkeep();
 
     let worker_name = cfg.worker.name.clone().unwrap_or_else(default_worker_name);
@@ -42,7 +43,9 @@ async fn main() -> anyhow::Result<()> {
 
     let env = Env::connect(cfg, "bb-worker").await.context("connecting")?;
     if !env.cfg.database.skip_migration_check {
-        bb_db::pool::check_migrations(&env.pool).await.context("checking the schema version")?;
+        bb_db::pool::check_migrations(&env.pool)
+            .await
+            .context("checking the schema version")?;
     }
     if let Err(e) = env.buckets.check().await {
         // The object store may come up after us; handlers retry on their own.
@@ -57,7 +60,13 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(kinds = ?registry.kinds(), "handlers registered");
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let shared = Arc::new(Shared::new(env.clone(), worker_name, registry, shutdown_rx, telemetry));
+    let shared = Arc::new(Shared::new(
+        env.clone(),
+        worker_name,
+        registry,
+        shutdown_rx,
+        telemetry,
+    ));
 
     // Models first, so the first leased job already sees the chain.
     models::reload(&shared).await;

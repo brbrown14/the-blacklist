@@ -18,7 +18,8 @@ use crate::{Conn, DbResultExt};
 // source_domain
 // ---------------------------------------------------------------------------
 
-const DOMAIN_COLS: &str = "domain, reputation::text AS reputation, weight, independence_group, min_delay_ms, strict, \
+const DOMAIN_COLS: &str =
+    "domain, reputation::text AS reputation, weight, independence_group, min_delay_ms, strict, \
                            breaker_trips, daily_cap, blocked_until, enabled, notes";
 
 #[derive(Debug, sqlx::FromRow)]
@@ -85,17 +86,23 @@ impl TryFrom<DomainRow> for SourceDomain {
 
 /// One domain row.
 pub async fn get_domain(conn: &mut Conn, domain: &str) -> Result<Option<SourceDomain>> {
-    let row: Option<DomainRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {DOMAIN_COLS} FROM source_domain WHERE domain = $1")))
-        .bind(domain)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<DomainRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {DOMAIN_COLS} FROM source_domain WHERE domain = $1"
+    )))
+    .bind(domain)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(SourceDomain::try_from).transpose()
 }
 
 /// Returns the domain row, creating it with defaults (`unknown` reputation,
 /// weight 0.3, its own independence group) when it does not exist yet.
-pub async fn ensure_domain(conn: &mut Conn, domain: &str, default_delay_ms: i32) -> Result<SourceDomain> {
+pub async fn ensure_domain(
+    conn: &mut Conn,
+    domain: &str,
+    default_delay_ms: i32,
+) -> Result<SourceDomain> {
     sqlx::query(
         "INSERT INTO source_domain (domain, independence_group, min_delay_ms) VALUES ($1, $1, $2)
          ON CONFLICT (domain) DO NOTHING",
@@ -163,7 +170,13 @@ pub async fn upsert_domain_seed(conn: &mut Conn, s: &DomainSeed) -> Result<bool>
 }
 
 /// Writes the breaker state of a domain.
-pub async fn set_block(conn: &mut Conn, domain: &str, blocked_until: Option<OffsetDateTime>, trips: i16, enabled: bool) -> Result<()> {
+pub async fn set_block(
+    conn: &mut Conn,
+    domain: &str,
+    blocked_until: Option<OffsetDateTime>,
+    trips: i16,
+    enabled: bool,
+) -> Result<()> {
     sqlx::query(
         "UPDATE source_domain SET blocked_until = $2, breaker_trips = $3, enabled = $4, updated_at = now() WHERE domain = $1",
     )
@@ -179,14 +192,20 @@ pub async fn set_block(conn: &mut Conn, domain: &str, blocked_until: Option<Offs
 
 /// Sets `blocked_until` without touching the trip counter (`Retry-After`,
 /// operator pause).
-pub async fn set_blocked_until(conn: &mut Conn, domain: &str, until: Option<OffsetDateTime>) -> Result<bool> {
-    let n = sqlx::query("UPDATE source_domain SET blocked_until = $2, updated_at = now() WHERE domain = $1")
-        .bind(domain)
-        .bind(until)
-        .execute(conn)
-        .await
-        .db()?
-        .rows_affected();
+pub async fn set_blocked_until(
+    conn: &mut Conn,
+    domain: &str,
+    until: Option<OffsetDateTime>,
+) -> Result<bool> {
+    let n = sqlx::query(
+        "UPDATE source_domain SET blocked_until = $2, updated_at = now() WHERE domain = $1",
+    )
+    .bind(domain)
+    .bind(until)
+    .execute(conn)
+    .await
+    .db()?
+    .rows_affected();
     Ok(n == 1)
 }
 
@@ -220,10 +239,12 @@ pub async fn resume_domain(conn: &mut Conn, domain: &str) -> Result<bool> {
 
 /// Every domain row, by name.
 pub async fn list_domains(conn: &mut Conn) -> Result<Vec<SourceDomain>> {
-    let rows: Vec<DomainRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {DOMAIN_COLS} FROM source_domain ORDER BY domain")))
-        .fetch_all(conn)
-        .await
-        .db()?;
+    let rows: Vec<DomainRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {DOMAIN_COLS} FROM source_domain ORDER BY domain"
+    )))
+    .fetch_all(conn)
+    .await
+    .db()?;
     rows.into_iter().map(SourceDomain::try_from).collect()
 }
 
@@ -240,7 +261,10 @@ pub async fn disabled_domains(conn: &mut Conn, domains: &[String]) -> Result<Vec
 }
 
 /// Documents stored per domain today (for `crawl status`).
-pub async fn docs_per_domain_since(conn: &mut Conn, since: OffsetDateTime) -> Result<Vec<(String, i64)>> {
+pub async fn docs_per_domain_since(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+) -> Result<Vec<(String, i64)>> {
     sqlx::query_as("SELECT domain, count(*) FROM source_doc WHERE fetched_at >= $1 GROUP BY domain")
         .bind(since)
         .fetch_all(conn)
@@ -372,22 +396,25 @@ impl TryFrom<DocRow> for SourceDoc {
 
 /// One document by ID.
 pub async fn get_doc(conn: &mut Conn, id: DocId) -> Result<Option<SourceDoc>> {
-    let row: Option<DocRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {DOC_COLS} FROM source_doc WHERE id = $1")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<DocRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {DOC_COLS} FROM source_doc WHERE id = $1"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(SourceDoc::try_from).transpose()
 }
 
 /// The newest version of a canonical URL.
 pub async fn latest_for_url(conn: &mut Conn, url_canonical: &str) -> Result<Option<SourceDoc>> {
-    let row: Option<DocRow> =
-        sqlx::query_as(crate::dynsql(&format!("SELECT {DOC_COLS} FROM source_doc WHERE url_canonical = $1 AND is_latest")))
-            .bind(url_canonical)
-            .fetch_optional(conn)
-            .await
-            .db()?;
+    let row: Option<DocRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {DOC_COLS} FROM source_doc WHERE url_canonical = $1 AND is_latest"
+    )))
+    .bind(url_canonical)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(SourceDoc::try_from).transpose()
 }
 
@@ -396,11 +423,13 @@ pub async fn known_urls(conn: &mut Conn, canonicals: &[String]) -> Result<Vec<St
     if canonicals.is_empty() {
         return Ok(Vec::new());
     }
-    sqlx::query_scalar("SELECT DISTINCT url_canonical FROM source_doc WHERE url_canonical = ANY($1)")
-        .bind(canonicals)
-        .fetch_all(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT DISTINCT url_canonical FROM source_doc WHERE url_canonical = ANY($1)",
+    )
+    .bind(canonicals)
+    .fetch_all(conn)
+    .await
+    .db()
 }
 
 /// A document about to be stored. Its snapshot object must already exist.
@@ -579,7 +608,11 @@ pub async fn set_parse_result(
 /// Moves a document to another canonical URL (`<link rel="canonical">` on a
 /// syndicated copy) when no document uses that URL yet. Returns whether it
 /// moved.
-pub async fn set_canonical_if_free(conn: &mut Conn, id: DocId, url_canonical: &str) -> Result<bool> {
+pub async fn set_canonical_if_free(
+    conn: &mut Conn,
+    id: DocId,
+    url_canonical: &str,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE source_doc SET url_canonical = $2
          WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM source_doc o WHERE o.url_canonical = $2)",
@@ -594,7 +627,12 @@ pub async fn set_canonical_if_free(conn: &mut Conn, id: DocId, url_canonical: &s
 }
 
 /// Links a document to an entity. `about` wins over `mentions`.
-pub async fn link_doc_entity(conn: &mut Conn, doc_id: DocId, entity_id: EntityId, about: bool) -> Result<()> {
+pub async fn link_doc_entity(
+    conn: &mut Conn,
+    doc_id: DocId,
+    entity_id: EntityId,
+    about: bool,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO doc_entity (doc_id, entity_id, relation) VALUES ($1, $2, $3)
          ON CONFLICT (doc_id, entity_id) DO UPDATE
@@ -715,7 +753,11 @@ pub async fn evict_candidates(conn: &mut Conn, class: u8, limit: i64) -> Result<
         ),
         other => return Err(Error::Invalid(format!("unknown eviction class {other}"))),
     };
-    sqlx::query_as(crate::dynsql(&sql)).bind(limit.clamp(1, 10_000)).fetch_all(conn).await.db()
+    sqlx::query_as(crate::dynsql(&sql))
+        .bind(limit.clamp(1, 10_000))
+        .fetch_all(conn)
+        .await
+        .db()
 }
 
 /// Deletes one evictable document (chunks and mentions cascade). Call inside
@@ -777,7 +819,11 @@ pub async fn existing_doc_ids(conn: &mut Conn, ids: &[Uuid]) -> Result<Vec<Uuid>
 
 /// A page of `(id, snapshot_key, content_hash, pinned)` in ID order, for the
 /// garbage collector's integrity pass.
-pub async fn docs_page(conn: &mut Conn, after: Option<Uuid>, limit: i64) -> Result<Vec<(Uuid, String, Vec<u8>, bool)>> {
+pub async fn docs_page(
+    conn: &mut Conn,
+    after: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<(Uuid, String, Vec<u8>, bool)>> {
     sqlx::query_as(
         "SELECT id, snapshot_key, content_hash, pinned FROM source_doc
          WHERE ($1::uuid IS NULL OR id > $1) ORDER BY id LIMIT $2",
@@ -832,13 +878,19 @@ pub async fn robots_put(conn: &mut Conn, row: &RobotsRow) -> Result<()> {
 }
 
 /// Origins whose cached robots.txt is older than `before`, oldest first.
-pub async fn robots_stale(conn: &mut Conn, before: OffsetDateTime, limit: i64) -> Result<Vec<String>> {
-    sqlx::query_scalar("SELECT origin FROM robots_cache WHERE fetched_at < $1 ORDER BY fetched_at LIMIT $2")
-        .bind(before)
-        .bind(limit.clamp(1, 10_000))
-        .fetch_all(conn)
-        .await
-        .db()
+pub async fn robots_stale(
+    conn: &mut Conn,
+    before: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT origin FROM robots_cache WHERE fetched_at < $1 ORDER BY fetched_at LIMIT $2",
+    )
+    .bind(before)
+    .bind(limit.clamp(1, 10_000))
+    .fetch_all(conn)
+    .await
+    .db()
 }
 
 // ---------------------------------------------------------------------------
@@ -860,12 +912,14 @@ pub async fn is_suppressed(conn: &mut Conn, scope: &str, values: &[String]) -> R
     if values.is_empty() {
         return Ok(false);
     }
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM suppression WHERE scope = $1 AND match_value = ANY($2))")
-        .bind(scope)
-        .bind(values)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM suppression WHERE scope = $1 AND match_value = ANY($2))",
+    )
+    .bind(scope)
+    .bind(values)
+    .fetch_one(conn)
+    .await
+    .db()
 }
 
 // ---------------------------------------------------------------------------
@@ -906,7 +960,13 @@ pub async fn external_ids_of_source(
 /// Records that an ID assertion points at an ID owned by another entity
 /// (`merge_candidate` with `features.reason = "id_assertion"`). Nothing is
 /// moved; 03 scores and decides. Returns `true` when a row was written.
-pub async fn propose_merge(conn: &mut Conn, a: EntityId, b: EntityId, score: f32, features: &Value) -> Result<bool> {
+pub async fn propose_merge(
+    conn: &mut Conn,
+    a: EntityId,
+    b: EntityId,
+    score: f32,
+    features: &Value,
+) -> Result<bool> {
     if a == b {
         return Ok(false);
     }
@@ -929,7 +989,13 @@ pub async fn propose_merge(conn: &mut Conn, a: EntityId, b: EntityId, score: f32
 
 /// Writes an entity-level weak signal (G-16). Never evidence, never a tier
 /// input.
-pub async fn upsert_weak_label(conn: &mut Conn, entity_id: EntityId, source: &str, signal: &str, value: f32) -> Result<()> {
+pub async fn upsert_weak_label(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    source: &str,
+    signal: &str,
+    value: f32,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO weak_label (id, entity_id, source, signal, value) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (COALESCE(entity_id, chunk_id), source, signal)

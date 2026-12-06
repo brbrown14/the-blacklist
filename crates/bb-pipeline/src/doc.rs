@@ -75,8 +75,17 @@ struct Prepared {
 
 /// Priority of the embed job of a chunk (`embedding-pipeline.md`).
 #[must_use]
-pub fn embed_priority(requested: bool, lexicon_hits: i16, reputation: ReputationTier, assessed_or_near: bool, in_scope: bool) -> i16 {
-    let quality = matches!(reputation, ReputationTier::Research | ReputationTier::Journalism);
+pub fn embed_priority(
+    requested: bool,
+    lexicon_hits: i16,
+    reputation: ReputationTier,
+    assessed_or_near: bool,
+    in_scope: bool,
+) -> i16 {
+    let quality = matches!(
+        reputation,
+        ReputationTier::Research | ReputationTier::Journalism
+    );
     if requested {
         75
     } else if lexicon_hits > 0 && quality {
@@ -94,15 +103,26 @@ pub fn embed_priority(requested: bool, lexicon_hits: i16, reputation: Reputation
 
 /// Whether a new chunk is embedded while the volume filter is on.
 #[must_use]
-pub fn passes_volume_filter(has_mention: bool, lexicon_hits: i16, doc_is_about: bool, reputation: ReputationTier) -> bool {
+pub fn passes_volume_filter(
+    has_mention: bool,
+    lexicon_hits: i16,
+    doc_is_about: bool,
+    reputation: ReputationTier,
+) -> bool {
     has_mention
         || lexicon_hits > 0
         || doc_is_about
-        || matches!(reputation, ReputationTier::Research | ReputationTier::Journalism)
+        || matches!(
+            reputation,
+            ReputationTier::Research | ReputationTier::Journalism
+        )
 }
 
 fn is_music_source(info: &DocInfo) -> bool {
-    matches!(info.reputation, ReputationTier::Reference | ReputationTier::Primary) || data::is_music_press(&info.domain)
+    matches!(
+        info.reputation,
+        ReputationTier::Reference | ReputationTier::Primary
+    ) || data::is_music_press(&info.domain)
 }
 
 /// Loads what pass 2 needs from the database and scores the matches.
@@ -146,10 +166,17 @@ pub async fn resolve_and_score(
         .filter(|(_, _, active)| *active)
         .map(|(id, survivor, _)| (id, survivor))
         .collect();
-    let mut alias_ids: Vec<Uuid> = raw.matches.iter().flat_map(|m| m.entries.iter().map(|e| e.alias_id)).collect();
+    let mut alias_ids: Vec<Uuid> = raw
+        .matches
+        .iter()
+        .flat_map(|m| m.entries.iter().map(|e| e.alias_id))
+        .collect();
     alias_ids.sort_unstable();
     alias_ids.dedup();
-    let live_aliases: HashSet<Uuid> = repo::existing_alias_ids(conn, &alias_ids).await?.into_iter().collect();
+    let live_aliases: HashSet<Uuid> = repo::existing_alias_ids(conn, &alias_ids)
+        .await?
+        .into_iter()
+        .collect();
 
     let mut ctx = DocContext {
         about: about_set,
@@ -175,12 +202,18 @@ pub async fn resolve_and_score(
         }
     }
     if !uncertain.is_empty() {
-        let mut anchor_ids: Vec<Uuid> = mention::anchors(raw, &ctx).into_iter().chain(ctx.about.iter().copied()).collect();
+        let mut anchor_ids: Vec<Uuid> = mention::anchors(raw, &ctx)
+            .into_iter()
+            .chain(ctx.about.iter().copied())
+            .collect();
         anchor_ids.sort_unstable();
         anchor_ids.dedup();
         let mut cand_ids: Vec<Uuid> = uncertain.into_iter().collect();
         cand_ids.sort_unstable();
-        ctx.neighbours = repo::neighbour_pairs(conn, &cand_ids, &anchor_ids).await?.into_iter().collect();
+        ctx.neighbours = repo::neighbour_pairs(conn, &cand_ids, &anchor_ids)
+            .await?
+            .into_iter()
+            .collect();
         ctx.release_titles = repo::release_titles(conn, &cand_ids, MAX_RELEASE_TITLES).await?;
     }
     Ok(mention::score(raw, &ctx, Some(lexicon)))
@@ -193,7 +226,9 @@ fn count_mention_kinds(mentions: &[Mention]) {
     for m in mentions {
         if m.confidence >= mention::CONF_LINK {
             link += 1;
-        } else if (m.confidence - mention::CONF_UNAMBIGUOUS).abs() < 1e-6 || (m.confidence - mention::CONF_TRANSLIT).abs() < 1e-6 {
+        } else if (m.confidence - mention::CONF_UNAMBIGUOUS).abs() < 1e-6
+            || (m.confidence - mention::CONF_TRANSLIT).abs() < 1e-6
+        {
             unambiguous += 1;
         } else {
             context += 1;
@@ -239,7 +274,10 @@ fn prepare(
     if normalized.dropped > 0 {
         metrics::counter!("bb_pipeline_blocks_dropped_total").increment(normalized.dropped as u64);
     }
-    let had_html = parsed.blocks.iter().any(|b| b.kind == bb_core::text::BlockKind::RawHtml);
+    let had_html = parsed
+        .blocks
+        .iter()
+        .any(|b| b.kind == bb_core::text::BlockKind::RawHtml);
     let mut out = if normalized.chars < MIN_EXTRACT_CHARS && had_html {
         // Extraction found no usable text: the document is kept with zero chunks.
         metrics::counter!("bb_pipeline_extract_fallback_total", "reason" => "empty").increment(1);
@@ -262,7 +300,11 @@ fn prepare(
         sample.push_str(&c.text);
         sample.push('\n');
     }
-    let doc_lang = if out.chunks.is_empty() { None } else { Some(detector.detect(&sample, hint, &cfg.lang)) };
+    let doc_lang = if out.chunks.is_empty() {
+        None
+    } else {
+        Some(detector.detect(&sample, hint, &cfg.lang))
+    };
     let mut inherited = 0usize;
     let langs: Vec<String> = out
         .chunks
@@ -278,11 +320,23 @@ fn prepare(
         })
         .collect();
 
-    let inputs: Vec<(&str, &[ChunkLink])> = out.chunks.iter().map(|c| (c.text.as_str(), c.links.as_slice())).collect();
+    let inputs: Vec<(&str, &[ChunkLink])> = out
+        .chunks
+        .iter()
+        .map(|c| (c.text.as_str(), c.links.as_slice()))
+        .collect();
     let raw = mention::collect(gaz, &inputs, &info.url);
     let counts: Vec<(u32, u32)> = raw.forms.iter().map(|f| lexicon.count(f)).collect();
     let lexicon_hits = mention::doc_lexicon_hits(&counts);
-    Prepared { chunks: out.chunks, langs, doc_lang, raw, lexicon_hits, truncated: out.truncated, inherited }
+    Prepared {
+        chunks: out.chunks,
+        langs,
+        doc_lang,
+        raw,
+        lexicon_hits,
+        truncated: out.truncated,
+        inherited,
+    }
 }
 
 /// Runs `doc.chunk` for one document. `ctx` is the running job, when there
@@ -304,7 +358,12 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
     let Some(tokens) = state::token_counter(env).await? else {
         return Ok(DocOutcome::NotReady("tokenizer file is missing"));
     };
-    let bytes = match env.buckets.derived.get(&ParsedText::object_key(doc_id)).await {
+    let bytes = match env
+        .buckets
+        .derived
+        .get(&ParsedText::object_key(doc_id))
+        .await
+    {
         Ok(b) => b,
         Err(Error::NotFound(_)) => return Ok(DocOutcome::Missing),
         Err(e) => return Err(e),
@@ -318,36 +377,69 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
     let boilerplate = state::boilerplate(env).await?;
 
     let prepared = {
-        let (env2, info2, gaz2, lex2) = (env.clone(), info.clone(), Arc::clone(&gaz), Arc::clone(&lexicon));
-        state::cpu(move || Ok(prepare(&parsed, &info2, &env2, &gaz2, &lex2, tokens.as_ref(), &boilerplate))).await?
+        let (env2, info2, gaz2, lex2) = (
+            env.clone(),
+            info.clone(),
+            Arc::clone(&gaz),
+            Arc::clone(&lexicon),
+        );
+        state::cpu(move || {
+            Ok(prepare(
+                &parsed,
+                &info2,
+                &env2,
+                &gaz2,
+                &lex2,
+                tokens.as_ref(),
+                &boilerplate,
+            ))
+        })
+        .await?
     };
     metrics::counter!("bb_pipeline_lang_inherited_total").increment(prepared.inherited as u64);
 
     let mut conn = bb_db::acquire(&env.pool).await?;
-    let mentions = resolve_and_score(&mut conn, env, &info, &about, &prepared.raw, &lexicon).await?;
+    let mentions =
+        resolve_and_score(&mut conn, env, &info, &about, &prepared.raw, &lexicon).await?;
     let mentioned: Vec<Uuid> = {
-        let mut v: Vec<Uuid> = mentions.iter().map(|m| m.entity_id).chain(about.iter().map(|e| e.0)).collect();
+        let mut v: Vec<Uuid> = mentions
+            .iter()
+            .map(|m| m.entity_id)
+            .chain(about.iter().map(|e| e.0))
+            .collect();
         v.sort_unstable();
         v.dedup();
         v
     };
-    let flags: HashMap<Uuid, EntityEmbedFlags> =
-        repo::entity_embed_flags(&mut conn, &mentioned).await?.into_iter().map(|f| (f.entity_id, f)).collect();
+    let flags: HashMap<Uuid, EntityEmbedFlags> = repo::entity_embed_flags(&mut conn, &mentioned)
+        .await?
+        .into_iter()
+        .map(|f| (f.entity_id, f))
+        .collect();
     drop(conn);
     let filter = state::filter_on(env).await?;
 
     // Per-chunk embed status and priority.
-    let about_requested = about.iter().any(|e| flags.get(&e.0).is_some_and(|f| f.requested));
+    let about_requested = about
+        .iter()
+        .any(|e| flags.get(&e.0).is_some_and(|f| f.requested));
     let ids: Vec<ChunkId> = prepared.chunks.iter().map(|_| ChunkId::new()).collect();
     let mut new_chunks: Vec<NewChunk> = Vec::with_capacity(prepared.chunks.len());
     let mut priorities: Vec<Option<i16>> = Vec::with_capacity(prepared.chunks.len());
-    let mut stats = DocStats { truncated: prepared.truncated, ..DocStats::default() };
+    let mut stats = DocStats {
+        truncated: prepared.truncated,
+        ..DocStats::default()
+    };
     for (i, c) in prepared.chunks.iter().enumerate() {
         let hits = prepared.lexicon_hits.get(i).copied().unwrap_or(0);
-        let here: Vec<&EntityEmbedFlags> =
-            mentions.iter().filter(|m| m.chunk == i).filter_map(|m| flags.get(&m.entity_id)).collect();
+        let here: Vec<&EntityEmbedFlags> = mentions
+            .iter()
+            .filter(|m| m.chunk == i)
+            .filter_map(|m| flags.get(&m.entity_id))
+            .collect();
         let has_mention = mentions.iter().any(|m| m.chunk == i);
-        let embed = !filter || passes_volume_filter(has_mention, hits, !about.is_empty(), info.reputation);
+        let embed =
+            !filter || passes_volume_filter(has_mention, hits, !about.is_empty(), info.reputation);
         let priority = embed_priority(
             about_requested || here.iter().any(|f| f.requested),
             hits,
@@ -359,7 +451,11 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
         if !embed {
             stats.deferred += 1;
         }
-        let lang = prepared.langs.get(i).cloned().unwrap_or_else(|| crate::langdetect::UNDETERMINED.to_owned());
+        let lang = prepared
+            .langs
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| crate::langdetect::UNDETERMINED.to_owned());
         metrics::counter!("bb_pipeline_chunks_created_total", "lang" => lang.clone()).increment(1);
         metrics::histogram!("bb_pipeline_chunk_tokens").record(c.token_count as f64);
         new_chunks.push(NewChunk {
@@ -370,7 +466,11 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
             lang,
             token_count: i16::try_from(c.token_count).unwrap_or(i16::MAX),
             lexicon_hits: hits,
-            embed_status: if embed { "pending".to_owned() } else { "deferred".to_owned() },
+            embed_status: if embed {
+                "pending".to_owned()
+            } else {
+                "deferred".to_owned()
+            },
         });
     }
 
@@ -386,20 +486,39 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
         }
         Some(_) => {}
     }
-    let inserted: HashSet<ChunkId> = repo::insert_chunks(&mut tx, doc_id, &new_chunks).await?.into_iter().collect();
+    let inserted: HashSet<ChunkId> = repo::insert_chunks(&mut tx, doc_id, &new_chunks)
+        .await?
+        .into_iter()
+        .collect();
     stats.chunks = inserted.len();
-    let new_mentions: Vec<NewMention> =
-        to_new_mentions(&mentions, &ids).into_iter().filter(|m| inserted.contains(&m.chunk_id)).collect();
+    let new_mentions: Vec<NewMention> = to_new_mentions(&mentions, &ids)
+        .into_iter()
+        .filter(|m| inserted.contains(&m.chunk_id))
+        .collect();
     stats.mentions = repo::insert_mentions(&mut tx, &new_mentions).await?;
-    let mut doc_entities: Vec<EntityId> =
-        mentions.iter().filter(|m| m.confidence >= DOC_ENTITY_MIN_CONFIDENCE).map(|m| EntityId(m.entity_id)).collect();
+    let mut doc_entities: Vec<EntityId> = mentions
+        .iter()
+        .filter(|m| m.confidence >= DOC_ENTITY_MIN_CONFIDENCE)
+        .map(|m| EntityId(m.entity_id))
+        .collect();
     doc_entities.sort_unstable();
     doc_entities.dedup();
     repo::add_doc_mentions(&mut tx, doc_id, &doc_entities).await?;
-    repo::mark_doc_chunked(&mut tx, doc_id, CHUNKER_VERSION, prepared.doc_lang.as_deref()).await?;
+    repo::mark_doc_chunked(
+        &mut tx,
+        doc_id,
+        CHUNKER_VERSION,
+        prepared.doc_lang.as_deref(),
+    )
+    .await?;
 
     // Embed jobs: chunks of the same priority share jobs.
-    let batch = env.cfg.pipeline.embed.job_batch.clamp(1, ChunkEmbed::MAX_IDS);
+    let batch = env
+        .cfg
+        .pipeline
+        .embed
+        .job_batch
+        .clamp(1, ChunkEmbed::MAX_IDS);
     let mut by_priority: Vec<(i16, Vec<ChunkId>)> = Vec::new();
     for (i, p) in priorities.iter().enumerate() {
         let Some(p) = p else { continue };
@@ -413,8 +532,13 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
     }
     for (priority, chunk_ids) in by_priority {
         for part in chunk_ids.chunks(batch) {
-            let job = ChunkEmbed { v: 1, chunk_ids: part.to_vec(), target: EmbedTarget::Current };
-            let opts = EnqueueOpts::priority(priority).trace(ctx.and_then(|c| c.trace_parent.clone()));
+            let job = ChunkEmbed {
+                v: 1,
+                chunk_ids: part.to_vec(),
+                target: EmbedTarget::Current,
+            };
+            let opts =
+                EnqueueOpts::priority(priority).trace(ctx.and_then(|c| c.trace_parent.clone()));
             if queue::enqueue(&mut tx, &job, opts).await?.is_some() {
                 stats.embed_jobs += 1;
             }
@@ -423,7 +547,8 @@ pub async fn process_doc(env: &Env, ctx: Option<&JobCtx>, doc_id: DocId) -> Resu
     bb_db::commit(tx).await?;
 
     count_mention_kinds(&mentions);
-    metrics::counter!("bb_pipeline_docs_chunked_total", "connector" => info.connector.clone()).increment(1);
+    metrics::counter!("bb_pipeline_docs_chunked_total", "connector" => info.connector.clone())
+        .increment(1);
     tracing::debug!(doc = %doc_id, chunks = stats.chunks, mentions = stats.mentions, jobs = stats.embed_jobs, "document chunked");
     Ok(DocOutcome::Done(stats))
 }
@@ -460,8 +585,13 @@ pub async fn retag_doc(env: &Env, doc_id: DocId, tag_mentions: bool) -> Result<R
         let (gaz2, lex2, url) = (Arc::clone(&gaz), Arc::clone(&lexicon), info.url.clone());
         state::cpu(move || {
             const NO_LINKS: &[ChunkLink] = &[];
-            let inputs: Vec<(&str, &[ChunkLink])> = rows.iter().map(|r| (r.text.as_str(), NO_LINKS)).collect();
-            let raw = if tag_mentions { mention::collect(&gaz2, &inputs, &url) } else { forms_only(&inputs) };
+            let inputs: Vec<(&str, &[ChunkLink])> =
+                rows.iter().map(|r| (r.text.as_str(), NO_LINKS)).collect();
+            let raw = if tag_mentions {
+                mention::collect(&gaz2, &inputs, &url)
+            } else {
+                forms_only(&inputs)
+            };
             let counts: Vec<(u32, u32)> = raw.forms.iter().map(|f| lex2.count(f)).collect();
             Ok((raw, mention::doc_lexicon_hits(&counts)))
         })
@@ -474,15 +604,23 @@ pub async fn retag_doc(env: &Env, doc_id: DocId, tag_mentions: bool) -> Result<R
     } else {
         Vec::new()
     };
-    let changed: Vec<(ChunkId, i16)> =
-        ids.iter().zip(hits.iter()).zip(old_hits.iter()).filter(|((_, new), old)| new != old).map(|((id, new), _)| (*id, *new)).collect();
+    let changed: Vec<(ChunkId, i16)> = ids
+        .iter()
+        .zip(hits.iter())
+        .zip(old_hits.iter())
+        .filter(|((_, new), old)| new != old)
+        .map(|((id, new), _)| (*id, *new))
+        .collect();
 
     let mut tx = bb_db::begin(&env.pool).await?;
     let mut stats = RetagStats::default();
     if !mentions.is_empty() {
         stats.mentions = repo::insert_mentions(&mut tx, &to_new_mentions(&mentions, &ids)).await?;
-        let mut doc_entities: Vec<EntityId> =
-            mentions.iter().filter(|m| m.confidence >= DOC_ENTITY_MIN_CONFIDENCE).map(|m| EntityId(m.entity_id)).collect();
+        let mut doc_entities: Vec<EntityId> = mentions
+            .iter()
+            .filter(|m| m.confidence >= DOC_ENTITY_MIN_CONFIDENCE)
+            .map(|m| EntityId(m.entity_id))
+            .collect();
         doc_entities.sort_unstable();
         doc_entities.dedup();
         repo::add_doc_mentions(&mut tx, doc_id, &doc_entities).await?;
@@ -498,7 +636,10 @@ fn forms_only(inputs: &[(&str, &[ChunkLink])]) -> RawDoc {
     RawDoc {
         matches: Vec::new(),
         link_hits: Vec::new(),
-        forms: inputs.iter().map(|(t, _)| bb_core::text::match_form_with_offsets(t).text).collect(),
+        forms: inputs
+            .iter()
+            .map(|(t, _)| bb_core::text::match_form_with_offsets(t).text)
+            .collect(),
     }
 }
 
@@ -525,6 +666,11 @@ mod tests {
         assert!(passes_volume_filter(true, 0, false, u));
         assert!(passes_volume_filter(false, 1, false, u));
         assert!(passes_volume_filter(false, 0, true, u));
-        assert!(passes_volume_filter(false, 0, false, ReputationTier::Research));
+        assert!(passes_volume_filter(
+            false,
+            0,
+            false,
+            ReputationTier::Research
+        ));
     }
 }

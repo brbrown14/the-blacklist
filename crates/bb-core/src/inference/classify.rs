@@ -38,9 +38,12 @@ impl OnnxSeqClassifier {
     ) -> Result<Self> {
         let calibration = Calibration::from_json(&std::fs::read(dir.join(files::CALIBRATION))?)?;
         if calibration.heads.is_empty() {
-            return Err(Error::Invalid(format!("{version}: calibration.json lists no heads")));
+            return Err(Error::Invalid(format!(
+                "{version}: calibration.json lists no heads"
+            )));
         }
-        let session = OnnxSession::load(&dir.join(files::graph_for(provider)), provider, cpu_threads)?;
+        let session =
+            OnnxSession::load(&dir.join(files::graph_for(provider)), provider, cpu_threads)?;
         let truncation = Truncate::from_extra(&calibration.extra, Truncate::OnlySecond);
         let encoder = TextEncoder::load(
             &dir.join(files::TOKENIZER),
@@ -56,7 +59,12 @@ impl OnnxSeqClassifier {
             .and_then(|v| usize::try_from(v).ok())
             .or_else(|| calibration.label_index(0, "relevant"));
         Ok(Self {
-            info: ModelInfo { role, version: version.to_owned(), provider, calibration },
+            info: ModelInfo {
+                role,
+                version: version.to_owned(),
+                provider,
+                calibration,
+            },
             session,
             encoder,
             batch_size: batch_size.max(1),

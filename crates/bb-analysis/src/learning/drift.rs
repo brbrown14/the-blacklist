@@ -85,7 +85,7 @@ fn argmax_key<'a>(obj: &Value, keys: &[(&'a str, &'a str)]) -> Option<&'a str> {
     let mut best: Option<(&'a str, f64)> = None;
     for (key, label) in keys {
         let p = obj.get(*key).and_then(Value::as_f64)?;
-        if best.map_or(true, |(_, bp)| p > bp) {
+        if best.is_none_or(|(_, bp)| p > bp) {
             best = Some((*label, p));
         }
     }
@@ -97,51 +97,99 @@ fn argmax_key<'a>(obj: &Value, keys: &[(&'a str, &'a str)]) -> Option<&'a str> {
 /// Pure. `stage_outputs` has the shape the chain writes to
 /// `run_chunk.stage_outputs` (`spans[].{start,end,dropped,s3,s4,s5}`).
 #[must_use]
-pub fn student_agreement(located: &Value, p_relevant: Option<f32>, stage_outputs: Option<&Value>, theta1: f32) -> Vec<(&'static str, bool)> {
+pub fn student_agreement(
+    located: &Value,
+    p_relevant: Option<f32>,
+    stage_outputs: Option<&Value>,
+    theta1: f32,
+) -> Vec<(&'static str, bool)> {
     let mut out = Vec::new();
-    if let (Some(p), Some(true)) = (p_relevant, located.pointer("/s1/use").and_then(Value::as_bool)) {
-        let teacher_relevant = located.pointer("/s1/label").and_then(Value::as_str) == Some("relevant");
+    if let (Some(p), Some(true)) = (
+        p_relevant,
+        located.pointer("/s1/use").and_then(Value::as_bool),
+    ) {
+        let teacher_relevant =
+            located.pointer("/s1/label").and_then(Value::as_str) == Some("relevant");
         out.push(("s1", teacher_relevant == (p >= theta1)));
     }
-    let Some(outputs) = stage_outputs else { return out };
+    let Some(outputs) = stage_outputs else {
+        return out;
+    };
     let empty = Vec::new();
     let student: Vec<&Value> = outputs
         .get("spans")
         .and_then(Value::as_array)
         .unwrap_or(&empty)
         .iter()
-        .filter(|s| s.get("label").and_then(Value::as_str).map_or(true, |l| l == "EVIDENCE"))
+        .filter(|s| {
+            s.get("label")
+                .and_then(Value::as_str)
+                .is_none_or(|l| l == "EVIDENCE")
+        })
         .collect();
-    let claims = located.get("claims").and_then(Value::as_array).unwrap_or(&empty);
-    let complete = located.pointer("/s2/complete").and_then(Value::as_bool).unwrap_or(false);
-    let teacher_evidence = claims.iter().filter(|c| c.pointer("/use/s2").and_then(Value::as_bool) == Some(true)).count();
+    let claims = located
+        .get("claims")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty);
+    let complete = located
+        .pointer("/s2/complete")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let teacher_evidence = claims
+        .iter()
+        .filter(|c| c.pointer("/use/s2").and_then(Value::as_bool) == Some(true))
+        .count();
     if complete && teacher_evidence == 0 {
         // The teacher found no evidence in the chunk: the student agrees when
         // it tagged nothing either.
         out.push(("s2", student.is_empty()));
     }
     for c in claims {
-        let Some(q) = c.get("quote").and_then(span_of) else { continue };
-        let uses = |stage: &str| c.pointer(&format!("/use/{stage}")).and_then(Value::as_bool) == Some(true);
-        let hit = student.iter().find(|s| span_of(s).is_some_and(|x| x.0 < q.1 && q.0 < x.1));
+        let Some(q) = c.get("quote").and_then(span_of) else {
+            continue;
+        };
+        let uses = |stage: &str| {
+            c.pointer(&format!("/use/{stage}")).and_then(Value::as_bool) == Some(true)
+        };
+        let hit = student
+            .iter()
+            .find(|s| span_of(s).is_some_and(|x| x.0 < q.1 && q.0 < x.1));
         if uses("s2") {
             out.push(("s2", hit.is_some()));
         }
         let Some(hit) = hit else { continue };
         if uses("s3") {
             if let Some(t) = hit.pointer("/s3/type").and_then(Value::as_str) {
-                out.push(("s3", Some(t) == c.pointer("/s3/claim_type").and_then(Value::as_str)));
+                out.push((
+                    "s3",
+                    Some(t) == c.pointer("/s3/claim_type").and_then(Value::as_str),
+                ));
             }
         }
         if uses("s4") {
-            if let Some(l) = hit.get("s4").and_then(|v| argmax_key(v, &[("yes", "yes"), ("no", "no"), ("cannot_tell", "cannot_tell")])) {
-                out.push(("s4", Some(l) == c.pointer("/s4/label").and_then(Value::as_str)));
+            if let Some(l) = hit.get("s4").and_then(|v| {
+                argmax_key(
+                    v,
+                    &[("yes", "yes"), ("no", "no"), ("cannot_tell", "cannot_tell")],
+                )
+            }) {
+                out.push((
+                    "s4",
+                    Some(l) == c.pointer("/s4/label").and_then(Value::as_str),
+                ));
             }
         }
         if uses("s5") {
-            let keys = [("entail", "entailment"), ("neutral", "neutral"), ("contra", "contradiction")];
+            let keys = [
+                ("entail", "entailment"),
+                ("neutral", "neutral"),
+                ("contra", "contradiction"),
+            ];
             if let Some(l) = hit.get("s5").and_then(|v| argmax_key(v, &keys)) {
-                out.push(("s5", Some(l) == c.pointer("/s5/label").and_then(Value::as_str)));
+                out.push((
+                    "s5",
+                    Some(l) == c.pointer("/s5/label").and_then(Value::as_str),
+                ));
             }
         }
     }
@@ -157,7 +205,11 @@ pub fn median(values: &[f64]) -> Option<f64> {
     let mut v = values.to_vec();
     v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let mid = v.len() / 2;
-    Some(if v.len() % 2 == 1 { v[mid] } else { (v[mid - 1] + v[mid]) / 2.0 })
+    Some(if v.len() % 2 == 1 {
+        v[mid]
+    } else {
+        f64::midpoint(v[mid - 1], v[mid])
+    })
 }
 
 /// Teacher rows the last drift report found disagreeing with the student.
@@ -182,10 +234,18 @@ pub async fn drift_report(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> R
     let theta1 = crate::teacher::sample::theta1(env);
     let mut conn = bb_db::acquire(&env.pool).await?;
     let rows = repo::drift_rows(&mut conn, now - Duration::days(WINDOW_DAYS), MAX_ROWS).await?;
-    let mut report = DriftReport { date: now.date().to_string(), ..DriftReport::default() };
+    let mut report = DriftReport {
+        date: now.date().to_string(),
+        ..DriftReport::default()
+    };
     let mut disagreeing: Vec<String> = Vec::new();
     for row in &rows {
-        let verdicts = student_agreement(&row.located, row.p_relevant, row.stage_outputs.as_ref(), theta1);
+        let verdicts = student_agreement(
+            &row.located,
+            row.p_relevant,
+            row.stage_outputs.as_ref(),
+            theta1,
+        );
         if verdicts.iter().any(|(_, ok)| !ok) && disagreeing.len() < MAX_DISAGREEMENTS {
             disagreeing.push(row.id.to_string());
         }
@@ -193,7 +253,12 @@ pub async fn drift_report(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> R
             let t = report.stages.entry(stage.to_owned()).or_default();
             t.total += 1;
             t.agree += u64::from(ok);
-            let l = report.by_lang.entry(stage.to_owned()).or_default().entry(row.lang.clone()).or_default();
+            let l = report
+                .by_lang
+                .entry(stage.to_owned())
+                .or_default()
+                .entry(row.lang.clone())
+                .or_default();
             l.total += 1;
             l.agree += u64::from(ok);
         }
@@ -210,7 +275,10 @@ pub async fn drift_report(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> R
             .iter()
             .rev()
             .take(MEDIAN_DAYS)
-            .filter_map(|d| d.pointer(&format!("/rates/{stage}")).and_then(Value::as_f64))
+            .filter_map(|d| {
+                d.pointer(&format!("/rates/{stage}"))
+                    .and_then(Value::as_f64)
+            })
             .collect();
         let Some(rate) = tally.rate() else { continue };
         metrics::gauge!("bb_drift_agreement", "stage" => stage.clone()).set(rate);
@@ -230,17 +298,27 @@ pub async fn drift_report(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> R
             }
         }
     }
-    let rates: BTreeMap<&String, f64> = report.stages.iter().filter_map(|(s, t)| t.rate().map(|r| (s, r))).collect();
+    let rates: BTreeMap<&String, f64> = report
+        .stages
+        .iter()
+        .filter_map(|(s, t)| t.rate().map(|r| (s, r)))
+        .collect();
     history.push(json!({"date": report.date, "rates": rates}));
     if history.len() > HISTORY_DAYS {
         let cut = history.len() - HISTORY_DAYS;
         history.drain(..cut);
     }
     settings::set_state(&mut conn, KEY_HISTORY, &json!({"days": history})).await?;
-    settings::set_state(&mut conn, KEY_DISAGREEMENTS, &json!({"date": report.date, "ids": disagreeing})).await?;
+    settings::set_state(
+        &mut conn,
+        KEY_DISAGREEMENTS,
+        &json!({"date": report.date, "ids": disagreeing}),
+    )
+    .await?;
 
     // Side figures.
-    let (pos, total) = repo::s1_positive_rate(&mut conn, now - Duration::days(WINDOW_DAYS), theta1).await?;
+    let (pos, total) =
+        repo::s1_positive_rate(&mut conn, now - Duration::days(WINDOW_DAYS), theta1).await?;
     if total > 0 {
         #[allow(clippy::cast_precision_loss)]
         let rate = pos as f64 / total as f64;
@@ -261,7 +339,8 @@ pub async fn drift_report(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> R
                     #[allow(clippy::cast_precision_loss)]
                     let precision = agree as f64 / total as f64;
                     report.teacher_precision.insert(stage.clone(), precision);
-                    metrics::gauge!("bb_teacher_precision", "stage" => stage.clone()).set(precision);
+                    metrics::gauge!("bb_teacher_precision", "stage" => stage.clone())
+                        .set(precision);
                 }
             }
         }
@@ -271,10 +350,15 @@ pub async fn drift_report(env: &Env, ctx: &JobCtx, _payload: &MaintPayload) -> R
     for alert in &report.alerts {
         tracing::warn!(alert = %alert, "drift alert");
     }
-    metrics::gauge!("bb_drift_alerts").set(f64::from(u32::try_from(report.alerts.len()).unwrap_or(u32::MAX)));
+    metrics::gauge!("bb_drift_alerts").set(f64::from(
+        u32::try_from(report.alerts.len()).unwrap_or(u32::MAX),
+    ));
     let key = format!("eval/drift/{}.json", report.date);
     let body = serde_json::to_vec_pretty(&report)?;
-    env.buckets.exports.put(&key, bytes::Bytes::from(body)).await?;
+    env.buckets
+        .exports
+        .put(&key, bytes::Bytes::from(body))
+        .await?;
     Ok(report)
 }
 
@@ -305,18 +389,35 @@ mod tests {
             "s5": {"entail": 0.8, "neutral": 0.1, "contra": 0.1},
         }]});
         let got = student_agreement(&located(), Some(0.9), Some(&student), 0.5);
-        assert_eq!(got, vec![("s1", true), ("s2", true), ("s3", true), ("s4", false), ("s5", true)]);
+        assert_eq!(
+            got,
+            vec![
+                ("s1", true),
+                ("s2", true),
+                ("s3", true),
+                ("s4", false),
+                ("s5", true)
+            ]
+        );
         // The student missed the span.
         let got = student_agreement(&located(), Some(0.1), Some(&json!({"spans": []})), 0.5);
         assert_eq!(got, vec![("s1", false), ("s2", false)]);
         // Nothing stored for the chunk: only S1 compares.
-        assert_eq!(student_agreement(&located(), Some(0.9), None, 0.5), vec![("s1", true)]);
+        assert_eq!(
+            student_agreement(&located(), Some(0.9), None, 0.5),
+            vec![("s1", true)]
+        );
     }
 
     #[test]
     fn negative_rows_compare_s2() {
         let neg = json!({"s1": {"label": "not_relevant", "use": true}, "s2": {"complete": true}, "claims": []});
-        let got = student_agreement(&neg, None, Some(&json!({"spans": [{"start": 1, "end": 5}]})), 0.5);
+        let got = student_agreement(
+            &neg,
+            None,
+            Some(&json!({"spans": [{"start": 1, "end": 5}]})),
+            0.5,
+        );
         assert_eq!(got, vec![("s2", false)]);
     }
 

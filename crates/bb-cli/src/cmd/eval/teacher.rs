@@ -47,7 +47,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::reference::{self, ClaimItem, Snapshot};
-use super::{absolute, canonical_json, emit, eval_root, git_commit, millis, num, read_jsonl, wall_now, write_json};
+use super::{
+    absolute, canonical_json, emit, eval_root, git_commit, millis, num, read_jsonl, wall_now,
+    write_json,
+};
 use crate::cmd::Ctx;
 
 const SHARD_SUFFIX: &str = ".jsonl.zst";
@@ -124,20 +127,28 @@ fn read_store(dir: &Path) -> anyhow::Result<Store> {
     let mut shards: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = entry?.path();
-        if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(SHARD_SUFFIX)) {
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(SHARD_SUFFIX))
+        {
             shards.push(path);
         }
     }
     shards.sort();
     for shard in shards {
-        let packed = std::fs::read(&shard).with_context(|| format!("reading {}", shard.display()))?;
-        let bytes = zstd::stream::decode_all(packed.as_slice()).with_context(|| format!("{}: not zstd", shard.display()))?;
-        let text = String::from_utf8(bytes).with_context(|| format!("{}: not UTF-8", shard.display()))?;
+        let packed =
+            std::fs::read(&shard).with_context(|| format!("reading {}", shard.display()))?;
+        let bytes = zstd::stream::decode_all(packed.as_slice())
+            .with_context(|| format!("{}: not zstd", shard.display()))?;
+        let text =
+            String::from_utf8(bytes).with_context(|| format!("{}: not UTF-8", shard.display()))?;
         for (i, line) in text.lines().enumerate() {
             if line.trim().is_empty() {
                 continue;
             }
-            let row: Value = serde_json::from_str(line).with_context(|| format!("{}:{}: not valid JSON", shard.display(), i + 1))?;
+            let row: Value = serde_json::from_str(line)
+                .with_context(|| format!("{}:{}: not valid JSON", shard.display(), i + 1))?;
             let key = row
                 .get("key")
                 .and_then(Value::as_str)
@@ -153,25 +164,44 @@ fn write_store(dir: &Path, store: &Store) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let mut shards: BTreeMap<&str, String> = BTreeMap::new();
     for (key, entry) in &store.entries {
-        let prefix = key.get(..2).with_context(|| format!("cassette key {key:?} is too short"))?;
+        let prefix = key
+            .get(..2)
+            .with_context(|| format!("cassette key {key:?} is too short"))?;
         let text = shards.entry(prefix).or_default();
         text.push_str(&canonical_json(entry));
         text.push('\n');
     }
     for (prefix, text) in shards {
         let path = dir.join(format!("{prefix}{SHARD_SUFFIX}"));
-        let packed = zstd::stream::encode_all(text.as_bytes(), 19).with_context(|| format!("compressing {}", path.display()))?;
+        let packed = zstd::stream::encode_all(text.as_bytes(), 19)
+            .with_context(|| format!("compressing {}", path.display()))?;
         std::fs::write(&path, packed).with_context(|| format!("writing {}", path.display()))?;
     }
     Ok(())
 }
 
 impl Cassette {
-    fn open(mode: Mode, inner: Arc<dyn TeacherModel>, cfg: &bb_core::config::Config, teacher_version: &str) -> anyhow::Result<Self> {
+    fn open(
+        mode: Mode,
+        inner: Arc<dyn TeacherModel>,
+        cfg: &bb_core::config::Config,
+        teacher_version: &str,
+    ) -> anyhow::Result<Self> {
         let model = cfg.teacher.model.clone();
-        let safe_model: String =
-            model.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.@".contains(c) { c } else { '_' }).collect();
-        let root = eval_root().join("cassettes").join("teacher").join(safe_model);
+        let safe_model: String = model
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || "-_.@".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let root = eval_root()
+            .join("cassettes")
+            .join("teacher")
+            .join(safe_model);
         let extract_dir = format!("extract@{}", cfg.teacher.extract.prompt_version);
         let verify_dir = format!("verify@{}", cfg.teacher.verify.prompt_version);
         let mut state = State::default();
@@ -185,15 +215,32 @@ impl Cassette {
                 );
                 // A record run starts from an empty store: requests the
                 // current prompts no longer make must not stay behind.
-                let store = if mode == Mode::Recorded { read_store(&dir)? } else { Store::default() };
+                let store = if mode == Mode::Recorded {
+                    read_store(&dir)?
+                } else {
+                    Store::default()
+                };
                 state.stores.insert(family.clone(), store);
             }
         }
         // `<model>@<sha[:12]>`: the part of the teacher version before the
         // prompt families. The same in every mode, so that a replay stamps
         // its labels as the recording did.
-        let stamp = teacher_version.split('/').next().unwrap_or(teacher_version).to_owned();
-        Ok(Self { mode, inner, stamp, model, root, extract_dir, verify_dir, state: Mutex::new(state) })
+        let stamp = teacher_version
+            .split('/')
+            .next()
+            .unwrap_or(teacher_version)
+            .to_owned();
+        Ok(Self {
+            mode,
+            inner,
+            stamp,
+            model,
+            root,
+            extract_dir,
+            verify_dir,
+            state: Mutex::new(state),
+        })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -210,7 +257,10 @@ impl Cassette {
 
     /// The request as the cassette keys it (`blacklist_eval.cassette.KEY_FIELDS`).
     fn request(&self, messages: &[ChatMessage], schema: &Value, opts: &TeacherOptions) -> Value {
-        let messages: Vec<Value> = messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect();
+        let messages: Vec<Value> = messages
+            .iter()
+            .map(|m| json!({"role": m.role, "content": m.content}))
+            .collect();
         json!({
             "model": self.model,
             "messages": messages,
@@ -225,20 +275,34 @@ impl Cassette {
     }
 
     fn replay(&self, key: &str, family: &str, schema: &Value) -> bb_core::Result<Value> {
-        let entry = self.state().stores.get(family).and_then(|s| s.entries.get(key)).cloned();
+        let entry = self
+            .state()
+            .stores
+            .get(family)
+            .and_then(|s| s.entries.get(key))
+            .cloned();
         let short = key.get(..12).unwrap_or(key);
         let Some(entry) = entry else {
             self.state().misses.insert(key.to_owned());
-            return Err(Error::upstream_fatal(CASSETTE_SERVICE, format!("no recorded reply for request {short} ({family})")));
+            return Err(Error::upstream_fatal(
+                CASSETTE_SERVICE,
+                format!("no recorded reply for request {short} ({family})"),
+            ));
         };
         if let Some(message) = entry.get("error").and_then(Value::as_str) {
             self.state().schema_failures += 1;
             return Err(Error::upstream_fatal("teacher", message));
         }
-        let parsed = entry.get("response").and_then(Value::as_str).and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let parsed = entry
+            .get("response")
+            .and_then(Value::as_str)
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
         let Some(value) = parsed else {
             self.state().corrupt.insert(key.to_owned());
-            return Err(Error::upstream_fatal(CASSETTE_SERVICE, format!("the recorded reply for request {short} is not JSON")));
+            return Err(Error::upstream_fatal(
+                CASSETTE_SERVICE,
+                format!("the recorded reply for request {short} is not JSON"),
+            ));
         };
         if teacher::validate(schema, &value).is_err() {
             self.state().schema_failures += 1;
@@ -255,10 +319,17 @@ impl Cassette {
                 let dir = self.root.join(family);
                 // Shards of the previous recording go away with it.
                 if dir.is_dir() {
-                    for entry in std::fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
+                    for entry in std::fs::read_dir(&dir)
+                        .with_context(|| format!("reading {}", dir.display()))?
+                    {
                         let path = entry?.path();
-                        if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(SHARD_SUFFIX)) {
-                            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+                        if path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.ends_with(SHARD_SUFFIX))
+                        {
+                            std::fs::remove_file(&path)
+                                .with_context(|| format!("removing {}", path.display()))?;
                         }
                     }
                 }
@@ -276,7 +347,12 @@ impl TeacherModel for Cassette {
         &self.stamp
     }
 
-    async fn complete_json(&self, messages: &[ChatMessage], schema: &Value, opts: &TeacherOptions) -> bb_core::Result<Value> {
+    async fn complete_json(
+        &self,
+        messages: &[ChatMessage],
+        schema: &Value,
+        opts: &TeacherOptions,
+    ) -> bb_core::Result<Value> {
         let family = self.family(opts).to_owned();
         let request = self.request(messages, schema, opts);
         let key = sha256_hex(canonical_json(&request).as_bytes());
@@ -364,7 +440,11 @@ fn target_of(row: &Value) -> Option<(String, String)> {
 }
 
 fn spans_json(spans: impl Iterator<Item = (String, u64, u64)>) -> Value {
-    Value::Array(spans.map(|(tag, start, end)| json!({"tag": tag, "start": start, "end": end})).collect())
+    Value::Array(
+        spans
+            .map(|(tag, start, end)| json!({"tag": tag, "start": start, "end": end}))
+            .collect(),
+    )
 }
 
 fn span_of(v: &Value) -> Option<(u64, u64)> {
@@ -376,7 +456,10 @@ fn span_of(v: &Value) -> Option<(u64, u64)> {
 /// from the snapshot's claim items on the same chunk and band; a teacher
 /// claim and a click belong together when their quotes overlap.
 fn items_of(row: &SetRow, located: &Value, clicks: &[&ClaimItem]) -> Vec<Value> {
-    let holdout = located.get("split").and_then(Value::as_str).is_some_and(|s| s != "train");
+    let holdout = located
+        .get("split")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s != "train");
     let base = |item_id: String, stage: &str| {
         json!({
             "item_id": item_id,
@@ -402,23 +485,35 @@ fn items_of(row: &SetRow, located: &Value, clicks: &[&ClaimItem]) -> Vec<Value> 
 
     // S2: span lists.
     let mut s2 = base(format!("{}:s2", row.item_id), "s2");
-    let teacher_spans = located.pointer("/s2/spans").and_then(Value::as_array).map(|spans| {
-        spans_json(spans.iter().filter_map(|s| {
-            let (start, end) = span_of(s)?;
-            Some((s.get("label")?.as_str()?.to_owned(), start, end))
-        }))
-    });
+    let teacher_spans = located
+        .pointer("/s2/spans")
+        .and_then(Value::as_array)
+        .map(|spans| {
+            spans_json(spans.iter().filter_map(|s| {
+                let (start, end) = span_of(s)?;
+                Some((s.get("label")?.as_str()?.to_owned(), start, end))
+            }))
+        });
     s2["teacher_spans"] = teacher_spans.unwrap_or(Value::Null);
     s2["click_spans"] = if clicks.is_empty() {
         Value::Null
     } else {
-        spans_json(clicks.iter().map(|c| ("EVIDENCE".to_owned(), c.quote_start as u64, c.quote_end as u64)))
+        spans_json(clicks.iter().map(|c| {
+            (
+                "EVIDENCE".to_owned(),
+                c.quote_start as u64,
+                c.quote_end as u64,
+            )
+        }))
     };
     out.push(s2);
 
     // Claims.
     let empty = Vec::new();
-    let claims = located.get("claims").and_then(Value::as_array).unwrap_or(&empty);
+    let claims = located
+        .get("claims")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty);
     let mut used: BTreeSet<usize> = BTreeSet::new();
     for (i, claim) in claims.iter().enumerate() {
         if claim.get("status").and_then(Value::as_str) != Some("located") {
@@ -430,7 +525,12 @@ fn items_of(row: &SetRow, located: &Value, clicks: &[&ClaimItem]) -> Vec<Value> 
                 .iter()
                 .enumerate()
                 .filter(|(j, _)| !used.contains(j))
-                .map(|(j, c)| (j, (e.min(c.quote_end as u64)).saturating_sub(s.max(c.quote_start as u64))))
+                .map(|(j, c)| {
+                    (
+                        j,
+                        (e.min(c.quote_end as u64)).saturating_sub(s.max(c.quote_start as u64)),
+                    )
+                })
                 .filter(|(_, overlap)| *overlap > 0)
                 .max_by_key(|(j, overlap)| (*overlap, std::cmp::Reverse(*j)))
                 .map(|(j, _)| j)
@@ -443,8 +543,19 @@ fn items_of(row: &SetRow, located: &Value, clicks: &[&ClaimItem]) -> Vec<Value> 
             Some(c) => format!("{}:{stage}", c.ref_claim_id),
             None => format!("{}:t{i}:{stage}", row.item_id),
         };
-        let used_for = |stage: &str| claim.pointer(&format!("/use/{stage}")).and_then(Value::as_bool) == Some(true);
-        let text_at = |pointer: &str| claim.pointer(pointer).filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
+        let used_for = |stage: &str| {
+            claim
+                .pointer(&format!("/use/{stage}"))
+                .and_then(Value::as_bool)
+                == Some(true)
+        };
+        let text_at = |pointer: &str| {
+            claim
+                .pointer(pointer)
+                .filter(|v| v.is_string())
+                .cloned()
+                .unwrap_or(Value::Null)
+        };
         let opt = |v: Option<&String>| v.map_or(Value::Null, |s| json!(s));
 
         let mut s3 = base(id("s3"), "s3");
@@ -477,7 +588,12 @@ fn items_of(row: &SetRow, located: &Value, clicks: &[&ClaimItem]) -> Vec<Value> 
         if used.contains(&j) {
             continue;
         }
-        let pairs = [("s3", &c.claim_type), ("s3_polarity", &c.polarity), ("s4", &c.subject), ("s5", &c.verdict)];
+        let pairs = [
+            ("s3", &c.claim_type),
+            ("s3_polarity", &c.polarity),
+            ("s4", &c.subject),
+            ("s5", &c.verdict),
+        ];
         for (stage, click) in pairs {
             if let Some(click) = click {
                 let mut item = base(format!("{}:{stage}", c.ref_claim_id), stage);
@@ -498,7 +614,11 @@ fn items_of(row: &SetRow, located: &Value, clicks: &[&ClaimItem]) -> Vec<Value> 
 pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> anyhow::Result<()> {
     let mode = Mode::parse(mode)?;
     let set_path = eval_root().join(set).join("chunks.jsonl");
-    anyhow::ensure!(set_path.is_file(), "the chunk set {} does not exist", set_path.display());
+    anyhow::ensure!(
+        set_path.is_file(),
+        "the chunk set {} does not exist",
+        set_path.display()
+    );
     let raw_rows = read_jsonl(&set_path)?;
     anyhow::ensure!(!raw_rows.is_empty(), "{} is empty", set_path.display());
     let snapshot = reference.map(Snapshot::load).transpose()?;
@@ -516,7 +636,12 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
         env.cfg.teacher.base_url
     );
     let teacher_version = teacher::teacher_version(&env.cfg);
-    let cassette = Arc::new(Cassette::open(mode, Arc::clone(&env.teacher), &env.cfg, &teacher_version)?);
+    let cassette = Arc::new(Cassette::open(
+        mode,
+        Arc::clone(&env.teacher),
+        &env.cfg,
+        &teacher_version,
+    )?);
     let as_model: Arc<dyn TeacherModel> = cassette.clone();
     let env = env.with_teacher(as_model);
     let started_at = wall_now();
@@ -529,18 +654,26 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
         let mut seen_ids: BTreeSet<String> = BTreeSet::new();
         for (i, raw) in raw_rows.iter().enumerate() {
             let where_ = format!("{}:{}", set_path.display(), i + 1);
-            let chunk_key = raw.get("chunk_key").and_then(Value::as_str).with_context(|| format!("{where_}: missing chunk_key"))?.to_owned();
+            let chunk_key = raw
+                .get("chunk_key")
+                .and_then(Value::as_str)
+                .with_context(|| format!("{where_}: missing chunk_key"))?
+                .to_owned();
             let ref_id = raw.get("ref_id").and_then(Value::as_str).map(str::to_owned);
             let stream = stream_of(raw, &where_)?;
-            let (hash, seq) =
-                reference::split_chunk_key(&chunk_key).with_context(|| format!("{where_}: chunk_key is not <content_hash>:<seq>"))?;
+            let (hash, seq) = reference::split_chunk_key(&chunk_key)
+                .with_context(|| format!("{where_}: chunk_key is not <content_hash>:<seq>"))?;
             let chunk = eval_repo::chunk_by_key(&mut conn, hash, seq)
                 .await?
                 .with_context(|| format!("{where_}: chunk {chunk_key} is not in this database (restore the frozen corpus)"))?;
 
             // The target: through the snapshot's band when there is one (all
             // its external IDs), else through the row itself.
-            let band = ref_id.as_deref().and_then(|id| snapshot.as_ref().and_then(|s| s.bands.iter().find(|b| b.ref_id == id)));
+            let band = ref_id.as_deref().and_then(|id| {
+                snapshot
+                    .as_ref()
+                    .and_then(|s| s.bands.iter().find(|b| b.ref_id == id))
+            });
             let entity_id = match band {
                 Some(band) => reference::resolve_band(&mut conn, band).await?.first().copied(),
                 None => match target_of(raw) {
@@ -550,12 +683,18 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
             }
             .with_context(|| format!("{where_}: the target entity is not in this database"))?;
 
-            anyhow::ensure!(seen.insert((chunk.chunk_id.0, entity_id.0)), "{where_}: the chunk and target are listed twice");
-            let item_id = raw
-                .get("item_id")
-                .and_then(Value::as_str)
-                .map_or_else(|| format!("{chunk_key}|{}", ref_id.as_deref().unwrap_or("-")), str::to_owned);
-            anyhow::ensure!(seen_ids.insert(item_id.clone()), "{where_}: item_id {item_id} is used twice");
+            anyhow::ensure!(
+                seen.insert((chunk.chunk_id.0, entity_id.0)),
+                "{where_}: the chunk and target are listed twice"
+            );
+            let item_id = raw.get("item_id").and_then(Value::as_str).map_or_else(
+                || format!("{chunk_key}|{}", ref_id.as_deref().unwrap_or("-")),
+                str::to_owned,
+            );
+            anyhow::ensure!(
+                seen_ids.insert(item_id.clone()),
+                "{where_}: item_id {item_id} is used twice"
+            );
 
             let card = load_card(&mut conn, entity_id).await?;
             let now = OffsetDateTime::now_utc();
@@ -572,20 +711,43 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
             let label_id = if learning::insert_queued(&mut conn, &new).await? {
                 new.id
             } else {
-                eval_repo::requeue_train_label(&mut conn, chunk.chunk_id, &card.hash, &teacher_version, stream, now)
-                    .await?
-                    .with_context(|| format!("{where_}: the train_label row could neither be inserted nor found"))?
+                eval_repo::requeue_train_label(
+                    &mut conn,
+                    chunk.chunk_id,
+                    &card.hash,
+                    &teacher_version,
+                    stream,
+                    now,
+                )
+                .await?
+                .with_context(|| {
+                    format!("{where_}: the train_label row could neither be inserted nor found")
+                })?
             };
-            rows.push(SetRow { item_id, chunk_key, ref_id, stream, lang: chunk.lang, label_id });
+            rows.push(SetRow {
+                item_id,
+                chunk_key,
+                ref_id,
+                stream,
+                lang: chunk.lang,
+                label_id,
+            });
         }
     }
 
     // --- Label --------------------------------------------------------------------
     let job = JobCtx::detached("teacher.label", env.pool.clone(), Arc::clone(&env.clock));
-    let payload = TeacherLabel { v: 1, train_label_ids: rows.iter().map(|r| r.label_id).collect() };
+    let payload = TeacherLabel {
+        v: 1,
+        train_label_ids: rows.iter().map(|r| r.label_id).collect(),
+    };
     let labelled = label::run(&env, &job, &payload).await;
     // A record run keeps what it got even when the teacher went away midway.
-    let recorded_entries = if mode == Mode::Record { cassette.flush()? } else { 0 };
+    let recorded_entries = if mode == Mode::Record {
+        cassette.flush()?
+    } else {
+        0
+    };
     let report = labelled.context("teacher labelling")?;
 
     // --- Output -------------------------------------------------------------------
@@ -603,7 +765,12 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
             let (status, payload, located) = eval_repo::train_label_result(&mut conn, row.label_id)
                 .await?
                 .with_context(|| format!("train_label {} is gone", row.label_id))?;
-            anyhow::ensure!(status != "queued", "train_label {} ({}) was not labelled", row.label_id, row.item_id);
+            anyhow::ensure!(
+                status != "queued",
+                "train_label {} ({}) was not labelled",
+                row.label_id,
+                row.item_id
+            );
             *statuses.entry(status.clone()).or_default() += 1;
             // No row IDs and no times: the file is compared by hash.
             let line = json!({
@@ -620,7 +787,10 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
 
             if let Some(located) = located.as_ref().filter(|l| l.get("claims").is_some()) {
                 let clicks: Vec<&ClaimItem> = match (&snapshot, &row.ref_id) {
-                    (Some(s), Some(ref_id)) => s.claims_of(ref_id).filter(|c| c.chunk_key == row.chunk_key).collect(),
+                    (Some(s), Some(ref_id)) => s
+                        .claims_of(ref_id)
+                        .filter(|c| c.chunk_key == row.chunk_key)
+                        .collect(),
                     _ => Vec::new(),
                 };
                 items.extend(items_of(row, located, &clicks));
@@ -628,12 +798,18 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
         }
     }
     let labels_path = dir.join("teacher_labels.jsonl");
-    std::fs::write(&labels_path, &labels_text).with_context(|| format!("writing {}", labels_path.display()))?;
+    std::fs::write(&labels_path, &labels_text)
+        .with_context(|| format!("writing {}", labels_path.display()))?;
     super::write_jsonl(&dir.join("teacher_items.jsonl"), &items)?;
 
     let (calls, schema_failures, misses, corrupt) = {
         let state = cassette.state();
-        (state.calls, state.schema_failures, state.misses.len(), state.corrupt.len())
+        (
+            state.calls,
+            state.schema_failures,
+            state.misses.len(),
+            state.corrupt.len(),
+        )
     };
     let info = json!({
         "run_id": run_id,
@@ -662,6 +838,9 @@ pub async fn run(set: &str, mode: &str, reference: Option<&Path>, ctx: &Ctx) -> 
         "misses": misses,
         "schema_failures": schema_failures,
     }))?;
-    anyhow::ensure!(corrupt == 0, "{corrupt} cassette entr(ies) could not be read back; see teacher.json");
+    anyhow::ensure!(
+        corrupt == 0,
+        "{corrupt} cassette entr(ies) could not be read back; see teacher.json"
+    );
     Ok(())
 }

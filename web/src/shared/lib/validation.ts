@@ -220,7 +220,10 @@ const CROCKFORD = /^[0-9A-HJKMNP-TV-Z]{12}$/;
  * `D-XXXX-XXXX-XXXX`, or null when it cannot be a reference.
  */
 export function normaliseDisputeRef(input: string): string | null {
-  let compact = input.trim().toUpperCase().replace(/[\s\-_]/g, "");
+  let compact = input
+    .trim()
+    .toUpperCase()
+    .replace(/[\s\-_]/g, "");
   if (compact.length === 13 && compact.startsWith("D")) compact = compact.slice(1);
   compact = compact.replace(/O/g, "0").replace(/[IL]/g, "1");
   if (!CROCKFORD.test(compact)) return null;

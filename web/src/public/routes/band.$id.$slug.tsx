@@ -162,7 +162,11 @@ function PublishedBand({ band, search, setSearch }: PublishedBandProps): ReactEl
               temporal={assessment.temporal}
               types={search.types ?? []}
               onTypesChange={(types: ClaimType[]) =>
-                setSearch({ ...search, types: types.length > 0 ? types : undefined, claim: undefined })
+                setSearch({
+                  ...search,
+                  types: types.length > 0 ? types : undefined,
+                  claim: undefined,
+                })
               }
               citationNumbers={numbers}
               focusClaimId={search.claim ?? null}

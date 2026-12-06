@@ -52,7 +52,12 @@ pub struct ModelView {
 
 impl From<&ModelVersion> for ModelView {
     fn from(m: &ModelVersion) -> Self {
-        let gate = |field: &str| m.metrics.pointer(&format!("/gate/{field}")).and_then(Value::as_str).map(str::to_owned);
+        let gate = |field: &str| {
+            m.metrics
+                .pointer(&format!("/gate/{field}"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
         Self {
             id: m.id.to_string(),
             role: m.role.as_str().to_owned(),
@@ -144,7 +149,12 @@ async fn require(conn: &mut Conn, version: &str) -> Result<ModelVersion> {
 }
 
 /// `bb-cli model list`: registry rows, newest first.
-pub async fn list(env: &Env, role: Option<StageRole>, status: Option<ModelStatus>, limit: i64) -> Result<Vec<ModelView>> {
+pub async fn list(
+    env: &Env,
+    role: Option<StageRole>,
+    status: Option<ModelStatus>,
+    limit: i64,
+) -> Result<Vec<ModelView>> {
     let mut conn = bb_db::acquire(&env.pool).await?;
     let rows = models::list(&mut conn, role, status, limit.clamp(1, 1000)).await?;
     Ok(rows.iter().map(ModelView::from).collect())
@@ -154,27 +164,51 @@ pub async fn list(env: &Env, role: Option<StageRole>, status: Option<ModelStatus
 pub async fn show(env: &Env, version: &str) -> Result<ModelDetail> {
     let mut conn = bb_db::acquire(&env.pool).await?;
     let m = require(&mut conn, version).await?;
-    Ok(ModelDetail { model: ModelView::from(&m), metrics: m.metrics.clone(), data_manifest: m.data_manifest.clone(), sha256: m.sha256.clone() })
+    Ok(ModelDetail {
+        model: ModelView::from(&m),
+        metrics: m.metrics.clone(),
+        data_manifest: m.data_manifest.clone(),
+        sha256: m.sha256.clone(),
+    })
 }
 
-async fn activate_in_tx(env: &Env, version: &str, staff: Option<StaffId>, action: &str, reason: &str, only_from: Option<ModelStatus>) -> Result<Activation> {
+async fn activate_in_tx(
+    env: &Env,
+    version: &str,
+    staff: Option<StaffId>,
+    action: &str,
+    reason: &str,
+    only_from: Option<ModelStatus>,
+) -> Result<Activation> {
     let mut tx = bb_db::begin(&env.pool).await?;
-    let m = require(&mut *tx, version).await?;
+    let m = require(&mut tx, version).await?;
     if let Some(expected) = only_from {
         if m.status != expected {
-            return Err(Error::Conflict(format!("model {version} is {}, not {}", m.status, expected)));
+            return Err(Error::Conflict(format!(
+                "model {version} is {}, not {}",
+                m.status, expected
+            )));
         }
     }
-    let previous = models::activate(&mut *tx, version, staff).await?;
-    let entry = audit::AuditEntry::new(actor(staff), action).target("model_version", m.id).payload(json!({
-        "version": m.version,
-        "stage": m.role.as_str(),
-        "before": {"status": m.status.as_str(), "active": previous},
-        "after": {"status": "active"},
-        "reason": reason,
-    }));
-    audit::append(&mut *tx, &entry).await?;
-    queue::enqueue_singleton(&mut *tx, queues::MAINT, kind::MAINT_REEXTRACT_PLAN, json!({"v": 1}), priority::VERSION_CHANGE).await?;
+    let previous = models::activate(&mut tx, version, staff).await?;
+    let entry = audit::AuditEntry::new(actor(staff), action)
+        .target("model_version", m.id)
+        .payload(json!({
+            "version": m.version,
+            "stage": m.role.as_str(),
+            "before": {"status": m.status.as_str(), "active": previous},
+            "after": {"status": "active"},
+            "reason": reason,
+        }));
+    audit::append(&mut tx, &entry).await?;
+    queue::enqueue_singleton(
+        &mut tx,
+        queues::MAINT,
+        kind::MAINT_REEXTRACT_PLAN,
+        json!({"v": 1}),
+        priority::VERSION_CHANGE,
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(Activation {
         stage: m.role.as_str().to_owned(),
@@ -187,49 +221,88 @@ async fn activate_in_tx(env: &Env, version: &str, staff: Option<StaffId>, action
 /// `bb-cli model activate <version>`: makes a version active (also the way
 /// to roll back to a named retired version). Audit action `model.activate`.
 /// A rejected version cannot be activated.
-pub async fn activate(env: &Env, version: &str, staff: Option<StaffId>, reason: &str) -> Result<Activation> {
+pub async fn activate(
+    env: &Env,
+    version: &str,
+    staff: Option<StaffId>,
+    reason: &str,
+) -> Result<Activation> {
     activate_in_tx(env, version, staff, "model.activate", reason, None).await
 }
 
 /// `bb-cli model rollback <stage>`: re-activates the most recently retired
 /// version of a stage. Audit action `model.activate`.
-pub async fn rollback(env: &Env, stage: StageRole, staff: Option<StaffId>, reason: &str) -> Result<Activation> {
+pub async fn rollback(
+    env: &Env,
+    stage: StageRole,
+    staff: Option<StaffId>,
+    reason: &str,
+) -> Result<Activation> {
     let previous = {
         let mut conn = bb_db::acquire(&env.pool).await?;
-        let mut retired = models::list(&mut conn, Some(stage), Some(ModelStatus::Retired), 50).await?;
+        let mut retired =
+            models::list(&mut conn, Some(stage), Some(ModelStatus::Retired), 50).await?;
         retired.sort_by_key(|m| std::cmp::Reverse(m.retired_at));
         retired.into_iter().next()
     };
     let Some(target) = previous else {
-        return Err(Error::NotFound(format!("no retired {stage} model to roll back to")));
+        return Err(Error::NotFound(format!(
+            "no retired {stage} model to roll back to"
+        )));
     };
     activate_in_tx(env, &target.version, staff, "model.activate", reason, None).await
 }
 
 /// `bb-cli model approve <version>`: the owner's approval of a candidate the
 /// gate left `awaiting_approval`; activates it. Audit action `model.approve`.
-pub async fn approve(env: &Env, version: &str, approver: StaffId, reason: &str) -> Result<Activation> {
-    activate_in_tx(env, version, Some(approver), "model.approve", reason, Some(ModelStatus::AwaitingApproval)).await
+pub async fn approve(
+    env: &Env,
+    version: &str,
+    approver: StaffId,
+    reason: &str,
+) -> Result<Activation> {
+    activate_in_tx(
+        env,
+        version,
+        Some(approver),
+        "model.approve",
+        reason,
+        Some(ModelStatus::AwaitingApproval),
+    )
+    .await
 }
 
 /// `bb-cli model reject <version>`: rejects a candidate or a version that
 /// awaits approval. Audit action `model.reject`.
-pub async fn reject(env: &Env, version: &str, staff: Option<StaffId>, reason: &str) -> Result<ModelView> {
+pub async fn reject(
+    env: &Env,
+    version: &str,
+    staff: Option<StaffId>,
+    reason: &str,
+) -> Result<ModelView> {
     let mut tx = bb_db::begin(&env.pool).await?;
-    let m = require(&mut *tx, version).await?;
-    if !matches!(m.status, ModelStatus::Candidate | ModelStatus::AwaitingApproval) {
-        return Err(Error::Conflict(format!("model {version} is {} and cannot be rejected", m.status)));
+    let m = require(&mut tx, version).await?;
+    if !matches!(
+        m.status,
+        ModelStatus::Candidate | ModelStatus::AwaitingApproval
+    ) {
+        return Err(Error::Conflict(format!(
+            "model {version} is {} and cannot be rejected",
+            m.status
+        )));
     }
-    models::set_status(&mut *tx, version, ModelStatus::Rejected, None).await?;
-    let entry = audit::AuditEntry::new(actor(staff), "model.reject").target("model_version", m.id).payload(json!({
-        "version": m.version,
-        "stage": m.role.as_str(),
-        "before": {"status": m.status.as_str()},
-        "after": {"status": "rejected"},
-        "reason": reason,
-    }));
-    audit::append(&mut *tx, &entry).await?;
-    let after = require(&mut *tx, version).await?;
+    models::set_status(&mut tx, version, ModelStatus::Rejected, None).await?;
+    let entry = audit::AuditEntry::new(actor(staff), "model.reject")
+        .target("model_version", m.id)
+        .payload(json!({
+            "version": m.version,
+            "stage": m.role.as_str(),
+            "before": {"status": m.status.as_str()},
+            "after": {"status": "rejected"},
+            "reason": reason,
+        }));
+    audit::append(&mut tx, &entry).await?;
+    let after = require(&mut tx, version).await?;
     bb_db::commit(tx).await?;
     Ok(ModelView::from(&after))
 }
@@ -238,13 +311,31 @@ pub async fn reject(env: &Env, version: &str, staff: Option<StaffId>, reason: &s
 /// candidate (for example one trained by hand while `gpu.enabled = false`).
 pub async fn evaluate_now(env: &Env, version: &str) -> Result<Enqueued> {
     let mut tx = bb_db::begin(&env.pool).await?;
-    let m = require(&mut *tx, version).await?;
-    if !matches!(m.status, ModelStatus::Candidate | ModelStatus::AwaitingApproval) {
-        return Err(Error::Conflict(format!("model {version} is {}; only candidates are evaluated", m.status)));
+    let m = require(&mut tx, version).await?;
+    if !matches!(
+        m.status,
+        ModelStatus::Candidate | ModelStatus::AwaitingApproval
+    ) {
+        return Err(Error::Conflict(format!(
+            "model {version} is {}; only candidates are evaluated",
+            m.status
+        )));
     }
-    let id = queue::enqueue(&mut *tx, &ModelEvaluate { v: 1, model_version: m.version.clone() }, EnqueueOpts::priority(priority::STAFF)).await?;
+    let id = queue::enqueue(
+        &mut tx,
+        &ModelEvaluate {
+            v: 1,
+            model_version: m.version.clone(),
+        },
+        EnqueueOpts::priority(priority::STAFF),
+    )
+    .await?;
     bb_db::commit(tx).await?;
-    Ok(Enqueued { kind: kind::MODEL_EVALUATE.to_owned(), job_id: id.map(|j| j.to_string()), detail: format!("promotion gate for {}", m.version) })
+    Ok(Enqueued {
+        kind: kind::MODEL_EVALUATE.to_owned(),
+        job_id: id.map(|j| j.to_string()),
+        detail: format!("promotion gate for {}", m.version),
+    })
 }
 
 /// `bb-cli train plan [--stage <s>]`: runs the retrain plan now instead of
@@ -256,12 +347,22 @@ pub async fn plan_retrain(env: &Env, stage: Option<StageRole>) -> Result<Enqueue
         payload = payload.with("stage", s.as_str());
     }
     let mut tx = bb_db::begin(&env.pool).await?;
-    let id = queue::enqueue_singleton(&mut *tx, queues::MAINT, kind::MAINT_RETRAIN_PLAN, serde_json::to_value(&payload)?, priority::STAFF).await?;
+    let id = queue::enqueue_singleton(
+        &mut tx,
+        queues::MAINT,
+        kind::MAINT_RETRAIN_PLAN,
+        serde_json::to_value(&payload)?,
+        priority::STAFF,
+    )
+    .await?;
     bb_db::commit(tx).await?;
     Ok(Enqueued {
         kind: kind::MAINT_RETRAIN_PLAN.to_owned(),
         job_id: id.map(|j| j.to_string()),
-        detail: stage.map_or_else(|| "retrain plan for every stage".to_owned(), |s| format!("retrain plan forcing {s}")),
+        detail: stage.map_or_else(
+            || "retrain plan for every stage".to_owned(),
+            |s| format!("retrain plan forcing {s}"),
+        ),
     })
 }
 
@@ -272,9 +373,18 @@ pub async fn train_now(env: &Env, stage: StageRole) -> Result<Enqueued> {
         return Err(Error::Invalid(format!("{stage} is not trained here")));
     }
     let mut tx = bb_db::begin(&env.pool).await?;
-    let id = queue::enqueue(&mut *tx, &ModelTrain { v: 1, stage }, EnqueueOpts::priority(priority::STAFF)).await?;
+    let id = queue::enqueue(
+        &mut tx,
+        &ModelTrain { v: 1, stage },
+        EnqueueOpts::priority(priority::STAFF),
+    )
+    .await?;
     bb_db::commit(tx).await?;
-    Ok(Enqueued { kind: kind::MODEL_TRAIN.to_owned(), job_id: id.map(|j| j.to_string()), detail: format!("training run for {stage}") })
+    Ok(Enqueued {
+        kind: kind::MODEL_TRAIN.to_owned(),
+        job_id: id.map(|j| j.to_string()),
+        detail: format!("training run for {stage}"),
+    })
 }
 
 /// `bb-cli train runs`: recent trainer runs, newest first.

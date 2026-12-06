@@ -65,10 +65,19 @@ impl RobotsState {
     pub fn from_row(row: &RobotsRow, token: &str) -> Self {
         let rules = classify(row.status, row.body.as_deref());
         let (hash, crawl_delay_ms) = match &rules {
-            RobotsRules::Parsed(body) => (Some(hex::encode(Sha256::digest(body.as_bytes()))), crawl_delay_ms(body, token)),
+            RobotsRules::Parsed(body) => (
+                Some(hex::encode(Sha256::digest(body.as_bytes()))),
+                crawl_delay_ms(body, token),
+            ),
             _ => (None, None),
         };
-        Self { rules, hash, crawl_delay_ms, fetched_at: row.fetched_at, status: row.status }
+        Self {
+            rules,
+            hash,
+            crawl_delay_ms,
+            fetched_at: row.fetched_at,
+            status: row.status,
+        }
     }
 
     /// Whether the cached copy may still be used at `now`.
@@ -76,7 +85,11 @@ impl RobotsState {
     pub fn is_fresh(&self, now: OffsetDateTime, ttl_secs: u64) -> bool {
         let age = (now - self.fetched_at).whole_seconds();
         let ttl = i64::try_from(ttl_secs).unwrap_or(i64::MAX);
-        let limit = if self.rules == RobotsRules::DisallowAll { UNREACHABLE_RETRY_SECS.min(ttl) } else { ttl };
+        let limit = if self.rules == RobotsRules::DisallowAll {
+            UNREACHABLE_RETRY_SECS.min(ttl)
+        } else {
+            ttl
+        };
         age >= 0 && age < limit
     }
 
@@ -130,7 +143,11 @@ pub fn effective_delay_ms(domain_delay_ms: u64, crawl_delay_ms: Option<u64>) -> 
 /// The robots.txt product token: the User-Agent product without its version.
 #[must_use]
 pub fn product_token(user_agent_product: &str) -> String {
-    let token = user_agent_product.split('/').next().unwrap_or_default().trim();
+    let token = user_agent_product
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .trim();
     if token.is_empty() {
         "TheBlacklistBot".to_owned()
     } else {

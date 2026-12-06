@@ -70,8 +70,15 @@ class BbCli:
             env["BB_PROFILE"] = profile
         started = time.monotonic()
         try:
-            proc = subprocess.run(argv, cwd=self.cwd, env=env, capture_output=True, text=True,
-                                  timeout=self.timeout_s, check=False)
+            proc = subprocess.run(
+                argv,
+                cwd=self.cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_s,
+                check=False,
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise BbCliError(f"{' '.join(argv)}: {exc}") from exc
         duration = time.monotonic() - started
@@ -84,21 +91,42 @@ class BbCli:
         except json.JSONDecodeError:
             output = None
         if not isinstance(output, dict):
-            raise BbCliError(f"{' '.join(argv)}: expected one JSON object as the last line of "
-                             "stdout")
+            raise BbCliError(
+                f"{' '.join(argv)}: expected one JSON object as the last line of stdout"
+            )
         self.calls.append(CliCall(argv, profile, proc.returncode, duration, output))
         return output
 
-    def eval_run(self, *, ref: str, split: str, models: str = "active",
-                 provider: str = "cpu-int8", stages: str = "all", candidate: str | None = None,
-                 resume: str | None = None) -> Path:
+    def eval_run(
+        self,
+        *,
+        ref: str,
+        split: str,
+        models: str = "active",
+        provider: str = "cpu-int8",
+        stages: str = "all",
+        candidate: str | None = None,
+        resume: str | None = None,
+    ) -> Path:
         """Runs the pipeline with pinned model versions; returns the run directory."""
         if provider not in C.PROVIDERS:
             raise ValueError(f"provider must be one of {C.PROVIDERS}")
         if stages not in C.RUN_STAGES:
             raise ValueError(f"stages must be one of {C.RUN_STAGES}")
-        args = ["eval", "run", "--ref", ref, "--split", split, "--models", models,
-                "--provider", provider, "--stages", stages]
+        args = [
+            "eval",
+            "run",
+            "--ref",
+            ref,
+            "--split",
+            split,
+            "--models",
+            models,
+            "--provider",
+            provider,
+            "--stages",
+            stages,
+        ]
         if candidate:
             args += ["--candidate", candidate]
         if resume:
@@ -120,7 +148,9 @@ class BbCli:
         """Dry-run re-score on the live database, read-only (P5)."""
         return self._run(["eval", "churn", "--candidate", candidate], profile=None)
 
-    def eval_teacher(self, *, set_name: str = "teacher-ci", mode: str = "recorded") -> dict[str, Any]:
+    def eval_teacher(
+        self, *, set_name: str = "teacher-ci", mode: str = "recorded"
+    ) -> dict[str, Any]:
         """Runs the teacher on the fixed chunk set (Gate T, Gate A replay)."""
         if mode not in ("recorded", "record", "live"):
             raise ValueError("mode must be recorded, record or live")

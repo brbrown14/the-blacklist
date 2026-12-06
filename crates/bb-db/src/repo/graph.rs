@@ -32,7 +32,8 @@ use crate::{Conn, DbResultExt};
 
 /// Published, visible, effective tier 3 or 4: the only neighbours that
 /// propagate (A-07).
-const FLAGGED: &str = "a.status = 'published' AND NOT a.publish_hold AND COALESCE(a.override_tier, a.tier) IN (3, 4)";
+const FLAGGED: &str =
+    "a.status = 'published' AND NOT a.publish_hold AND COALESCE(a.override_tier, a.tier) IN (3, 4)";
 
 /// Hub limits used when a publish or withdrawal fans re-scores out to hop-2
 /// neighbours. They mirror `[graph.hubs]` of `config/rules.v1.toml`; the
@@ -135,7 +136,11 @@ impl LinkRow {
         if let Some(e2) = self.edge2_id {
             edge_ids.push(EdgeId(e2));
         }
-        let b = self.edge2_id.map(|_| LinkSpan { start: self.b_start, end: self.b_end, role: self.b_role.clone() });
+        let b = self.edge2_id.map(|_| LinkSpan {
+            start: self.b_start,
+            end: self.b_end,
+            role: self.b_role.clone(),
+        });
         Ok(Link {
             from_id: EntityId(self.from_id),
             to_id: EntityId(self.to_id),
@@ -143,13 +148,19 @@ impl LinkRow {
             edge_ids,
             via_id: self.via_id.map(EntityId),
             via_degree: self.via_degree,
-            a: LinkSpan { start: self.a_start, end: self.a_end, role: self.a_role },
+            a: LinkSpan {
+                start: self.a_start,
+                end: self.a_end,
+                role: self.a_role,
+            },
             b,
             to_name: self.to_name,
             to_kind: self.to_kind.parse()?,
             to_tier: self.to_tier,
             to_reviewed: self.to_reviewed.unwrap_or(false),
-            to_earliest_support_year: self.to_earliest_year.and_then(|y| y.trim().parse::<i32>().ok()),
+            to_earliest_support_year: self
+                .to_earliest_year
+                .and_then(|y| y.trim().parse::<i32>().ok()),
         })
     }
 }
@@ -279,18 +290,23 @@ pub async fn degrees(conn: &mut Conn, ids: &[EntityId]) -> Result<Vec<Degree>> {
         return Ok(Vec::new());
     }
     let raw: Vec<Uuid> = ids.iter().map(|i| i.0).collect();
-    sqlx::query_as("SELECT entity_id, kind::text AS kind, degree FROM entity_degree WHERE entity_id = ANY($1)")
-        .bind(&raw)
-        .fetch_all(conn)
-        .await
-        .db()
+    sqlx::query_as(
+        "SELECT entity_id, kind::text AS kind, degree FROM entity_degree WHERE entity_id = ANY($1)",
+    )
+    .bind(&raw)
+    .fetch_all(conn)
+    .await
+    .db()
 }
 
 /// Rebuilds `entity_degree` from `edge` (`maint.entity_degree`, nightly).
 /// Run inside a transaction: the table is emptied and refilled. Returns the
 /// number of rows written.
 pub async fn refresh_entity_degree(conn: &mut Conn) -> Result<u64> {
-    sqlx::query("DELETE FROM entity_degree").execute(&mut *conn).await.db()?;
+    sqlx::query("DELETE FROM entity_degree")
+        .execute(&mut *conn)
+        .await
+        .db()?;
     let n = sqlx::query(
         "INSERT INTO entity_degree (entity_id, kind, degree)
          SELECT x.entity_id, x.kind, max(x.degree)::integer
@@ -448,7 +464,12 @@ pub async fn hop1_dependents(conn: &mut Conn, id: EntityId, limit: i64) -> Resul
 /// Entities whose association features can depend on `id` at hop 2: bands
 /// sharing a label or festival below the hub limits with it, and the band
 /// relations of its own hop-1 neighbours (`hop1`).
-pub async fn hop2_dependents(conn: &mut Conn, id: EntityId, hop1: &[EntityId], limit: i64) -> Result<Vec<EntityId>> {
+pub async fn hop2_dependents(
+    conn: &mut Conn,
+    id: EntityId,
+    hop1: &[EntityId],
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let limit = limit.clamp(1, 50_000);
     let mut out: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT e2.src_id
@@ -510,15 +531,24 @@ pub async fn enqueue_dependent_rescores(
     let hop1 = hop1_dependents(conn, id, FANOUT_HOP1_LIMIT).await?;
     let mut n = 0u64;
     for e in &hop1 {
-        let payload = AssessmentScore { v: 1, entity_id: *e, run_id: None, reason: Some("association_change".to_owned()) };
+        let payload = AssessmentScore {
+            v: 1,
+            entity_id: *e,
+            run_id: None,
+            reason: Some("association_change".to_owned()),
+        };
         queue::enqueue(conn, &payload, EnqueueOpts::priority(hop1_priority)).await?;
         n += 1;
     }
     if let Some(p2) = hop2_priority {
         let hop2 = hop2_dependents(conn, id, &hop1, FANOUT_HOP2_LIMIT).await?;
         for e in &hop2 {
-            let payload =
-                AssessmentScore { v: 1, entity_id: *e, run_id: None, reason: Some("association_change".to_owned()) };
+            let payload = AssessmentScore {
+                v: 1,
+                entity_id: *e,
+                run_id: None,
+                reason: Some("association_change".to_owned()),
+            };
             queue::enqueue(conn, &payload, EnqueueOpts::priority(p2)).await?;
             n += 1;
         }

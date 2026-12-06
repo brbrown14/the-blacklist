@@ -1,7 +1,13 @@
 """Input building from the documents of CONTRACT.md section 4."""
 
 from blacklist_train.bio import decode_bio, tag_tokens
-from blacklist_train.examples import PairExample, TagExample, click_examples, s1_window_label, teacher_examples
+from blacklist_train.examples import (
+    PairExample,
+    TagExample,
+    click_examples,
+    s1_window_label,
+    teacher_examples,
+)
 from blacklist_train.labels import IGNORE, S2
 
 CARD = "Ashen Verdict (band, Norway, active 1994–)"
@@ -105,7 +111,11 @@ CLICK = {
     "text": TEXT,
     "labels": {
         "s1": {"label": "relevant", "use": True},
-        "s2": {"span": {"start": 18, "end": 82, "start_char": 18, "end_char": 82}, "label": "EVIDENCE", "use": True},
+        "s2": {
+            "span": {"start": 18, "end": 82, "start_char": 18, "end_char": 82},
+            "label": "EVIDENCE",
+            "use": True,
+        },
         "s3": {"claim_type": "statement", "polarity": "supports", "use": True},
         "s4": {"label": "no", "use": True},
         "s5": {"label": "entailment", "use": False},

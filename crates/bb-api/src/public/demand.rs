@@ -53,7 +53,9 @@ impl DemandCounter {
     }
 
     fn add(&self, entity: Uuid, client_hash: Option<[u8; 32]>, n: i32) {
-        let Ok(mut w) = self.window.lock() else { return };
+        let Ok(mut w) = self.window.lock() else {
+            return;
+        };
         if let Some(hash) = client_hash {
             if w.seen.len() >= MAX_ENTITIES * 4 || !w.seen.insert((hash, entity)) {
                 return;
@@ -84,7 +86,11 @@ mod tests {
     use super::*;
 
     fn client(n: u8, is_bot: bool) -> ClientInfo {
-        ClientInfo { key: format!("4:192.0.2.{n}"), hash: [n; 32], is_bot }
+        ClientInfo {
+            key: format!("4:192.0.2.{n}"),
+            hash: [n; 32],
+            is_bot,
+        }
     }
 
     #[test]

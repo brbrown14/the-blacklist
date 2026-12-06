@@ -4,7 +4,13 @@ import type { MergeSide, ReviewMode } from "../api/types";
 import { parseSummary } from "./citations";
 import { allowedTransitions, canTransition, hasLinkedAction, slaClock } from "./disputes";
 import { confidenceBand, formatPercent, formatProbability, publicConfidenceBand } from "./format";
-import { landsOnResults, LOGIN_RETRY_GUARD_MS, readLoginAttempt, shouldAutoRedirect, writeLoginAttempt } from "./landing";
+import {
+  landsOnResults,
+  LOGIN_RETRY_GUARD_MS,
+  readLoginAttempt,
+  shouldAutoRedirect,
+  writeLoginAttempt,
+} from "./landing";
 import { INITIAL_LOCK, lockAllowsEditing, lockReducer, type LockState } from "./lock";
 import { defaultSurvivor, isShared, matchScalar, sharedItems } from "./merges";
 import { highRejection, isSensitiveChange, rejectionRate, sortTierChanges } from "./models";
@@ -43,17 +49,31 @@ describe("validators", () => {
     expect(claimDecisionError({ ...base, reasonCode: null })).not.toBeNull();
     expect(claimDecisionError({ ...base, reasonCode: "wrong_subject" })).toBeNull();
     expect(claimDecisionError({ ...base, reasonCode: "other" })).not.toBeNull();
-    expect(claimDecisionError({ ...base, reasonCode: "stale", note: "band split in 1999" })).toBeNull();
     expect(
-      claimDecisionError({ decision: "approved", reasonCode: null, note: " ", changesEarlierDecision: true }),
+      claimDecisionError({ ...base, reasonCode: "stale", note: "band split in 1999" }),
+    ).toBeNull();
+    expect(
+      claimDecisionError({
+        decision: "approved",
+        reasonCode: null,
+        note: " ",
+        changesEarlierDecision: true,
+      }),
     ).not.toBeNull();
     expect(
-      claimDecisionError({ decision: "approved", reasonCode: null, note: "", changesEarlierDecision: false }),
+      claimDecisionError({
+        decision: "approved",
+        reasonCode: null,
+        note: "",
+        changesEarlierDecision: false,
+      }),
     ).toBeNull();
   });
 
   it("orders tiers by seriousness, with T1 above T2", () => {
-    expect([0, 2, 1, 3, 4].map((t) => tierSeverity(t as 0 | 1 | 2 | 3 | 4))).toEqual([0, 1, 2, 3, 4]);
+    expect([0, 2, 1, 3, 4].map((t) => tierSeverity(t as 0 | 1 | 2 | 3 | 4))).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
     expect(overrideDirection(2, 1)).toBe("up");
     expect(overrideDirection(3, 2)).toBe("down");
     expect(overrideDirection(4, 4)).toBe("same");
@@ -75,7 +95,9 @@ describe("validators", () => {
 
   it("checks upload files and domain names", () => {
     expect(uploadFileError({ size: 0, type: "text/html", name: "a.html" })).not.toBeNull();
-    expect(uploadFileError({ size: UPLOAD_MAX_BYTES + 1, type: "text/html", name: "a.html" })).not.toBeNull();
+    expect(
+      uploadFileError({ size: UPLOAD_MAX_BYTES + 1, type: "text/html", name: "a.html" }),
+    ).not.toBeNull();
     expect(uploadFileError({ size: 10, type: "image/png", name: "a.png" })).not.toBeNull();
     expect(uploadFileError({ size: 10, type: "", name: "saved.PDF" })).toBeNull();
     expect(uploadFileError({ size: UPLOAD_MAX_BYTES, type: "text/plain", name: "a" })).toBeNull();
@@ -96,7 +118,9 @@ describe("disputes", () => {
 
   it("recognises linked actions", () => {
     expect(hasLinkedAction([{ action: "claim.approve" }])).toBe(false);
-    expect(hasLinkedAction([{ action: "claim.approve" }, { action: "assessment.withdraw" }])).toBe(true);
+    expect(hasLinkedAction([{ action: "claim.approve" }, { action: "assessment.withdraw" }])).toBe(
+      true,
+    );
   });
 
   it("turns amber at 10 days and red at 14 or when due", () => {
@@ -132,7 +156,9 @@ describe("lock reducer", () => {
       lockedUntil: "t",
     });
     expect(lockAllowsEditing(blocked)).toBe(false);
-    expect(lockAllowsEditing(lockReducer(INITIAL_LOCK, { type: "failed", message: "x" }))).toBe(true);
+    expect(lockAllowsEditing(lockReducer(INITIAL_LOCK, { type: "failed", message: "x" }))).toBe(
+      true,
+    );
     expect(lockAllowsEditing(INITIAL_LOCK)).toBe(true);
   });
 });
@@ -154,7 +180,9 @@ describe("permissions", () => {
 
   it("prefers the server's permission list over the role", () => {
     expect(can({ role: "admin", permissions: ["view"] }, "manage_staff")).toBe(false);
-    expect(can({ role: "viewer", permissions: ["view", "review_claim"] }, "review_claim")).toBe(true);
+    expect(can({ role: "viewer", permissions: ["view", "review_claim"] }, "review_claim")).toBe(
+      true,
+    );
     expect(can({ role: "reviewer", permissions: ["view", "reanalyse"] }, "reanalyse")).toBe(true);
     expect(can({ role: "reviewer", permissions: [] }, "override")).toBe(true);
     expect(can({ role: "reviewer", permissions: ["view"] }, "override")).toBe(false);
@@ -174,7 +202,9 @@ describe("citations", () => {
       { kind: "cite", claimId: "aa-1", number: 1 },
       { kind: "text", text: "." },
     ]);
-    expect(parseSummary("<b>no markers</b>")).toEqual([{ kind: "text", text: "<b>no markers</b>" }]);
+    expect(parseSummary("<b>no markers</b>")).toEqual([
+      { kind: "text", text: "<b>no markers</b>" },
+    ]);
     expect(parseSummary("")).toEqual([]);
   });
 });
@@ -225,8 +255,12 @@ describe("merges", () => {
     }) as MergeSide;
 
   it("prefers the side with a MusicBrainz ID, then the older one", () => {
-    expect(defaultSurvivor(side("a", "2026-02-01", []), side("b", "2026-03-01", ["musicbrainz"]))).toBe("b");
-    expect(defaultSurvivor(side("a", "2026-02-01", ["mb"]), side("b", "2026-01-01", ["MB"]))).toBe("b");
+    expect(
+      defaultSurvivor(side("a", "2026-02-01", []), side("b", "2026-03-01", ["musicbrainz"])),
+    ).toBe("b");
+    expect(defaultSurvivor(side("a", "2026-02-01", ["mb"]), side("b", "2026-01-01", ["MB"]))).toBe(
+      "b",
+    );
     expect(defaultSurvivor(side("a", "2026-01-01", []), side("b", "2026-01-01", []))).toBe("a");
   });
 
@@ -242,7 +276,12 @@ describe("merges", () => {
 describe("format", () => {
   it("uses the console bands for shading and the public bands for the preview", () => {
     expect([0.39, 0.4, 0.69, 0.7].map(confidenceBand)).toEqual(["low", "medium", "medium", "high"]);
-    expect([0.49, 0.5, 0.74, 0.75].map(publicConfidenceBand)).toEqual(["low", "medium", "medium", "high"]);
+    expect([0.49, 0.5, 0.74, 0.75].map(publicConfidenceBand)).toEqual([
+      "low",
+      "medium",
+      "medium",
+      "high",
+    ]);
   });
 
   it("formats numbers defensively", () => {
@@ -255,7 +294,9 @@ describe("format", () => {
 
 describe("search parsing", () => {
   it("keeps only known text filters for the audit log", () => {
-    expect(parseAuditSearch({ actor: "staff:1", action: "claim.reject", bogus: "x", from: 5 })).toMatchObject({
+    expect(
+      parseAuditSearch({ actor: "staff:1", action: "claim.reject", bogus: "x", from: 5 }),
+    ).toMatchObject({
       actor: "staff:1",
       action: "claim.reject",
     });
@@ -316,7 +357,9 @@ describe("staff guards", () => {
     expect(staffChangeBlocker(admin, { active: false }, [admin, reviewer], "r")).toBe(
       "This is the last active admin.",
     );
-    expect(staffChangeBlocker(admin, { role: "viewer" }, [admin, { ...admin2, active: false }], "r")).not.toBeNull();
+    expect(
+      staffChangeBlocker(admin, { role: "viewer" }, [admin, { ...admin2, active: false }], "r"),
+    ).not.toBeNull();
     expect(staffChangeBlocker(admin, { active: false }, [admin, admin2], "b")).toBeNull();
     expect(staffChangeBlocker(reviewer, { active: false }, [admin, reviewer], "a")).toBeNull();
     expect(staffChangeBlocker(reviewer, { role: "admin" }, [admin, reviewer], "a")).toBeNull();

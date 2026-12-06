@@ -57,7 +57,7 @@ class Build:
     examples: list[Example] = field(default_factory=list)
     skipped: Counter[str] = field(default_factory=Counter)
 
-    def extend(self, other: "Build") -> None:
+    def extend(self, other: Build) -> None:
         self.examples.extend(other.examples)
         self.skipped.update(other.skipped)
 
@@ -81,7 +81,10 @@ def _span(doc: Any) -> tuple[int, int] | None:
 def _s3_labels(claim_type: Any, polarity: Any) -> dict[str, str | None] | None:
     if L.label_id(L.S3_TYPE, claim_type) is None:
         return None
-    return {"type": claim_type, "polarity": polarity if L.label_id(L.S3_POLARITY, polarity) is not None else None}
+    return {
+        "type": claim_type,
+        "polarity": polarity if L.label_id(L.S3_POLARITY, polarity) is not None else None,
+    }
 
 
 def teacher_examples(stage: str, row: Mapping[str, Any], weight: float = 1.0) -> Build:
@@ -154,7 +157,9 @@ def teacher_examples(stage: str, row: Mapping[str, Any], weight: float = 1.0) ->
                 if pair is None or L.label_id(L.S5, label) is None:
                     out.skipped["s5_extra_unusable"] += 1
                     continue
-                out.examples.append(PairExample(f"{uid}:x{k}", pair[0], pair[1], {"nli": label}, weight, "teacher", lang))
+                out.examples.append(
+                    PairExample(f"{uid}:x{k}", pair[0], pair[1], {"nli": label}, weight, "teacher", lang)
+                )
         if not use.get(stage):
             out.skipped[f"{stage}_not_used"] += 1
             continue
@@ -163,7 +168,11 @@ def teacher_examples(stage: str, row: Mapping[str, Any], weight: float = 1.0) ->
         if stage == "s3":
             lab = _s3_labels(target.get("claim_type"), target.get("polarity"))
         elif stage == "s4":
-            lab = {"subject": target.get("label")} if L.label_id(L.S4, target.get("label")) is not None else None
+            lab = (
+                {"subject": target.get("label")}
+                if L.label_id(L.S4, target.get("label")) is not None
+                else None
+            )
         elif stage == "s5":
             lab = {"nli": target.get("label")} if L.label_id(L.S5, target.get("label")) is not None else None
         else:
@@ -197,7 +206,11 @@ def click_examples(stage: str, row: Mapping[str, Any], weight: float, input_form
 
     if stage == "s1":
         card, text = inp.get("card"), row.get("text")
-        if L.label_id(L.S1, target.get("label")) is None or not isinstance(card, str) or not isinstance(text, str):
+        if (
+            L.label_id(L.S1, target.get("label")) is None
+            or not isinstance(card, str)
+            or not isinstance(text, str)
+        ):
             out.skipped["s1_unusable"] += 1
             return out
         s2 = lab.get("s2") if isinstance(lab.get("s2"), Mapping) else {}
@@ -218,9 +231,15 @@ def click_examples(stage: str, row: Mapping[str, Any], weight: float, input_form
         if stage == "s3":
             labels = _s3_labels(target.get("claim_type"), target.get("polarity"))
         elif stage == "s4":
-            labels = {"subject": target.get("label")} if L.label_id(L.S4, target.get("label")) is not None else None
+            labels = (
+                {"subject": target.get("label")}
+                if L.label_id(L.S4, target.get("label")) is not None
+                else None
+            )
         elif stage == "s5":
-            labels = {"nli": target.get("label")} if L.label_id(L.S5, target.get("label")) is not None else None
+            labels = (
+                {"nli": target.get("label")} if L.label_id(L.S5, target.get("label")) is not None else None
+            )
         else:
             raise ValueError(f"unknown stage {stage!r}")
         if pair is None or labels is None:

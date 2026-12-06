@@ -1,0 +1,10 @@
+# gitleaks configuration (CI: secrets-scan job). Default rules, plus one
+# allowlist: the development-only secrets under deploy/dev/ are committed in
+# the clear on purpose (deploy/README.md §1) and are refused by
+# Config::validate in the personal and prod profiles.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Committed development-only secrets"
+paths = ['''(^|/)deploy/dev/''']

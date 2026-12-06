@@ -20,8 +20,13 @@ from blacklist_eval.cassette import diff_stores, load_store, store_stats
 from blacklist_eval.compare import baseline_file_content
 from blacklist_eval.jsonio import DataError, dumps_pretty, read_json, write_json
 from blacklist_eval.metrics.base import Metric
-from blacklist_eval.reference import ReferenceError_, check_frozen, coverage, load_reference
-from blacklist_eval.reference import summary_counts
+from blacklist_eval.reference import (
+    ReferenceError_,
+    check_frozen,
+    coverage,
+    load_reference,
+    summary_counts,
+)
 from blacklist_eval.rundir import load_run
 
 GATES = ("ci", "box", "rules", "teacher", "promotion", "release", "a", "b", "c", "t", "r", "p")
@@ -32,19 +37,38 @@ def _default_reports() -> Path:
 
 
 def _add_common(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--ref", type=Path, default=None,
-                   help="reference snapshot directory (default: eval/reference/<run's snapshot>)")
-    p.add_argument("--baseline", type=Path, default=None,
-                   help="baseline run directory, or a baseline file such as eval/baselines/ci.json")
-    p.add_argument("--draws", type=int, default=C.DEFAULT_BOOTSTRAP_DRAWS,
-                   help="bootstrap draws for intervals")
-    p.add_argument("--reports-dir", type=Path, default=None,
-                   help="where reports are copied (default: eval/reports)")
+    p.add_argument(
+        "--ref",
+        type=Path,
+        default=None,
+        help="reference snapshot directory (default: eval/reference/<run's snapshot>)",
+    )
+    p.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="baseline run directory, or a baseline file such as eval/baselines/ci.json",
+    )
+    p.add_argument(
+        "--draws", type=int, default=C.DEFAULT_BOOTSTRAP_DRAWS, help="bootstrap draws for intervals"
+    )
+    p.add_argument(
+        "--reports-dir",
+        type=Path,
+        default=None,
+        help="where reports are copied (default: eval/reports)",
+    )
     p.add_argument("--no-copy", action="store_true", help="write into the run directory only")
-    p.add_argument("--open-test", action="store_true",
-                   help="open per-band details of the sealed test split (quarterly full report)")
-    p.add_argument("--aggregate-only", action="store_true",
-                   help="leave per-band and per-claim listings out of report.md (E-07)")
+    p.add_argument(
+        "--open-test",
+        action="store_true",
+        help="open per-band details of the sealed test split (quarterly full report)",
+    )
+    p.add_argument(
+        "--aggregate-only",
+        action="store_true",
+        help="leave per-band and per-claim listings out of report.md (E-07)",
+    )
 
 
 def _reports_dir(args: argparse.Namespace) -> Path | None:
@@ -63,8 +87,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
     errors = sum(1 for i in issues if i.level == "error")
     warnings = len(issues) - errors
     print(dumps_pretty(summary_counts(ref)), end="")
-    print(f"{ref.snapshot}: {errors} error(s), {warnings} warning(s); "
-          f"gate mode {ref.gate_mode()}")
+    print(f"{ref.snapshot}: {errors} error(s), {warnings} warning(s); gate mode {ref.gate_mode()}")
     if errors or (args.strict_warnings and warnings):
         return 1
     return 0
@@ -81,10 +104,16 @@ def cmd_coverage(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    analysis = orchestrate.analyse(args.run_dir, ref_dir=args.ref, baseline=args.baseline,
-                                   draws=args.draws, open_test=args.open_test)
-    files = orchestrate.write_outputs(analysis, reports_dir=_reports_dir(args),
-                                      aggregate_only=args.aggregate_only)
+    analysis = orchestrate.analyse(
+        args.run_dir,
+        ref_dir=args.ref,
+        baseline=args.baseline,
+        draws=args.draws,
+        open_test=args.open_test,
+    )
+    files = orchestrate.write_outputs(
+        analysis, reports_dir=_reports_dir(args), aggregate_only=args.aggregate_only
+    )
     for file in files:
         print(file)
     return 0
@@ -99,31 +128,50 @@ def _external(args: argparse.Namespace, mode: str) -> list[Metric]:
         raw = read_json(args.churn)
         extra.extend(orchestrate.churn_metrics(raw if isinstance(raw, dict) else {}, mode))
     if args.teacher is not None:
-        expected = args.teacher_expected or \
-            orchestrate.eval_root() / "teacher-ci" / "labels.sha256"
-        extra.extend(orchestrate.teacher_metrics(
-            args.teacher, mode, expected_sha=expected, previous=args.teacher_previous,
-            noise=args.teacher_noise))
+        expected = args.teacher_expected or orchestrate.eval_root() / "teacher-ci" / "labels.sha256"
+        extra.extend(
+            orchestrate.teacher_metrics(
+                args.teacher,
+                mode,
+                expected_sha=expected,
+                previous=args.teacher_previous,
+                noise=args.teacher_noise,
+            )
+        )
     return extra
 
 
 def cmd_gate(args: argparse.Namespace) -> int:
-    analysis = orchestrate.analyse(args.run_dir, ref_dir=args.ref, baseline=args.baseline,
-                                   draws=args.draws, open_test=args.open_test,
-                                   purpose=f"gate {args.gate}")
+    analysis = orchestrate.analyse(
+        args.run_dir,
+        ref_dir=args.ref,
+        baseline=args.baseline,
+        draws=args.draws,
+        open_test=args.open_test,
+        purpose=f"gate {args.gate}",
+    )
     test = test_base = None
     if args.test_run is not None and args.test_baseline is not None:
-        test = orchestrate.analyse(args.test_run, ref_dir=args.ref, draws=args.draws,
-                                   purpose="gate P6 (candidate)")
-        test_base = orchestrate.analyse(args.test_baseline, ref_dir=args.ref, draws=args.draws,
-                                        purpose="gate P6 (active)")
+        test = orchestrate.analyse(
+            args.test_run, ref_dir=args.ref, draws=args.draws, purpose="gate P6 (candidate)"
+        )
+        test_base = orchestrate.analyse(
+            args.test_baseline, ref_dir=args.ref, draws=args.draws, purpose="gate P6 (active)"
+        )
     result = orchestrate.run_gate(
-        analysis, args.gate, gates_file=args.gates_file,
-        extra=_external(args, analysis.doc.mode), test=test, test_base=test_base,
-        strict=args.strict, require_reviewed=args.require_reviewed,
-        waived=frozenset(args.waive or []))
-    orchestrate.write_outputs(analysis, reports_dir=_reports_dir(args),
-                              aggregate_only=args.aggregate_only)
+        analysis,
+        args.gate,
+        gates_file=args.gates_file,
+        extra=_external(args, analysis.doc.mode),
+        test=test,
+        test_base=test_base,
+        strict=args.strict,
+        require_reviewed=args.require_reviewed,
+        waived=frozenset(args.waive or []),
+    )
+    orchestrate.write_outputs(
+        analysis, reports_dir=_reports_dir(args), aggregate_only=args.aggregate_only
+    )
     for check in result.checks:
         print(f"{check.status:8} {check.id:12} {check.label} — {check.detail}")
     for note in result.notes:
@@ -140,9 +188,20 @@ def cmd_baseline(args: argparse.Namespace) -> int:
 
 def cmd_run(args: argparse.Namespace) -> int:
     analysis = orchestrate.run_and_gate(
-        BbCli(), ref=args.snapshot, split=args.split, models=args.models, provider=args.provider,
-        stages=args.stages, candidate=args.candidate, ref_dir=args.ref, baseline=args.baseline,
-        gate=args.gate, reports_dir=_reports_dir(args), draws=args.draws, strict=args.strict)
+        BbCli(),
+        ref=args.snapshot,
+        split=args.split,
+        models=args.models,
+        provider=args.provider,
+        stages=args.stages,
+        candidate=args.candidate,
+        ref_dir=args.ref,
+        baseline=args.baseline,
+        gate=args.gate,
+        reports_dir=_reports_dir(args),
+        draws=args.draws,
+        strict=args.strict,
+    )
     print(analysis.run.path)
     if analysis.gate is not None:
         print(f"{analysis.gate.title}: {analysis.gate.outcome}")
@@ -152,8 +211,14 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_promote(args: argparse.Namespace) -> int:
     analysis = orchestrate.promotion(
-        BbCli(), ref=args.snapshot, candidate=args.candidate, provider=args.provider,
-        ref_dir=args.ref, reports_dir=_reports_dir(args), draws=args.draws)
+        BbCli(),
+        ref=args.snapshot,
+        candidate=args.candidate,
+        provider=args.provider,
+        ref_dir=args.ref,
+        reports_dir=_reports_dir(args),
+        draws=args.draws,
+    )
     assert analysis.gate is not None
     print(analysis.run.path)
     print(f"{analysis.gate.title}: {analysis.gate.outcome}")
@@ -198,8 +263,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("validate", help="validate a reference snapshot")
     p.add_argument("snapshot", type=Path)
-    p.add_argument("--previous", type=Path, default=None,
-                   help="an earlier snapshot: check that no group moved")
+    p.add_argument(
+        "--previous", type=Path, default=None, help="an earlier snapshot: check that no group moved"
+    )
     p.add_argument("--strict-warnings", action="store_true")
     p.set_defaults(func=cmd_validate)
 
@@ -217,23 +283,41 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gate", required=True, choices=GATES)
     _add_common(p)
     p.add_argument("--gates-file", type=Path, default=None, help="default: eval/gates.toml")
-    p.add_argument("--parity", type=Path, action="append",
-                   help="JSON printed by `bb-cli --json eval parity` (repeatable)")
-    p.add_argument("--churn", type=Path, default=None,
-                   help="JSON printed by `bb-cli --json eval churn`")
-    p.add_argument("--teacher", type=Path, default=None,
-                   help="output directory of `bb-cli eval teacher`")
-    p.add_argument("--teacher-expected", type=Path, default=None,
-                   help="file with the SHA-256 of the committed teacher_labels.jsonl")
-    p.add_argument("--teacher-previous", type=Path, default=None,
-                   help="output directory of the previous cassette's teacher run (Gate T)")
-    p.add_argument("--teacher-noise", type=Path, default=None,
-                   help="eval/reports/noise/teacher-<model>.json")
+    p.add_argument(
+        "--parity",
+        type=Path,
+        action="append",
+        help="JSON printed by `bb-cli --json eval parity` (repeatable)",
+    )
+    p.add_argument(
+        "--churn", type=Path, default=None, help="JSON printed by `bb-cli --json eval churn`"
+    )
+    p.add_argument(
+        "--teacher", type=Path, default=None, help="output directory of `bb-cli eval teacher`"
+    )
+    p.add_argument(
+        "--teacher-expected",
+        type=Path,
+        default=None,
+        help="file with the SHA-256 of the committed teacher_labels.jsonl",
+    )
+    p.add_argument(
+        "--teacher-previous",
+        type=Path,
+        default=None,
+        help="output directory of the previous cassette's teacher run (Gate T)",
+    )
+    p.add_argument(
+        "--teacher-noise", type=Path, default=None, help="eval/reports/noise/teacher-<model>.json"
+    )
     p.add_argument("--test-run", type=Path, default=None, help="P6: candidate on the test split")
     p.add_argument("--test-baseline", type=Path, default=None, help="P6: active on the test split")
     p.add_argument("--strict", action="store_true", help="a skipped check is a failure")
-    p.add_argument("--require-reviewed", action="store_true",
-                   help="fail in provisional gate mode (Gate R for going public)")
+    p.add_argument(
+        "--require-reviewed",
+        action="store_true",
+        help="fail in provisional gate mode (Gate R for going public)",
+    )
     p.add_argument("--waive", action="append", help="ID of a waivable check (escalation path)")
     p.set_defaults(func=cmd_gate)
 

@@ -28,7 +28,9 @@ use bb_db::repo::entity::{EntityPatch, NewEntity};
 use bb_db::Conn;
 use serde::Serialize;
 
-use crate::connector::{AliasKind, EdgeEnd, EdgeRecord, EntityRecord, ExtRef, IdAssertion, ParsedRecords};
+use crate::connector::{
+    AliasKind, EdgeEnd, EdgeRecord, EntityRecord, ExtRef, IdAssertion, ParsedRecords,
+};
 
 /// Rank of an external-ID source for field ownership; lower wins.
 #[must_use]
@@ -61,8 +63,15 @@ pub struct WriteCtx {
 impl WriteCtx {
     /// Loads the `entity` and `alias` suppression lists.
     pub async fn load(conn: &mut Conn) -> Result<Self> {
-        let entities = repo::source::suppressed_values(conn, "entity").await?.into_iter().collect();
-        let aliases = repo::source::suppressed_values(conn, "alias").await?.into_iter().map(|a| match_form(&a)).collect();
+        let entities = repo::source::suppressed_values(conn, "entity")
+            .await?
+            .into_iter()
+            .collect();
+        let aliases = repo::source::suppressed_values(conn, "alias")
+            .await?
+            .into_iter()
+            .map(|a| match_form(&a))
+            .collect();
         Ok(Self { entities, aliases })
     }
 
@@ -181,48 +190,72 @@ pub async fn write_entity(
         return Ok(None);
     }
     repo::source::lock_external_id(conn, &rec.ext.source, &rec.ext.external_id).await?;
-    let existing = repo::entity::find_by_external_id(conn, &rec.ext.source, &rec.ext.external_id).await?;
-    let (entity_id, created) = match existing {
-        Some(found) => {
-            let id = repo::entity::resolve(conn, found).await?;
-            if ctx.entity_suppressed(id) || ctx.entity_suppressed(found) {
-                report.suppressed += 1;
-                return Ok(None);
-            }
-            let ids = repo::entity::external_ids(conn, id).await?;
-            let owner = owns_fields(&rec.ext.source, ids.iter().map(|x| x.source.as_str()));
-            let patch = EntityPatch {
-                canonical_name: owner.then(|| name.to_owned()),
-                disambiguation: rec.disambiguation.clone(),
-                country: rec.country.clone(),
-                begin_year: rec.begin_year,
-                end_year: rec.end_year,
-                in_scope: rec.in_scope_hint.then_some(true),
-            };
-            repo::entity::patch(conn, id, &patch, !owner).await?;
-            (id, false)
+    let existing =
+        repo::entity::find_by_external_id(conn, &rec.ext.source, &rec.ext.external_id).await?;
+    let (entity_id, created) = if let Some(found) = existing {
+        let id = repo::entity::resolve(conn, found).await?;
+        if ctx.entity_suppressed(id) || ctx.entity_suppressed(found) {
+            report.suppressed += 1;
+            return Ok(None);
         }
-        None => {
-            let id = EntityId::new();
-            let new = NewEntity {
-                id,
-                kind: rec.kind,
-                canonical_name: name.to_owned(),
-                disambiguation: rec.disambiguation.clone(),
-                country: rec.country.clone(),
-                begin_year: rec.begin_year,
-                end_year: rec.end_year,
-                in_scope: rec.in_scope_hint,
-            };
-            repo::entity::insert(conn, &new).await?;
-            repo::entity::add_external_id(conn, id, &rec.ext.source, &rec.ext.external_id, rec.url.as_deref(), connector).await?;
-            (id, true)
-        }
+        let ids = repo::entity::external_ids(conn, id).await?;
+        let owner = owns_fields(&rec.ext.source, ids.iter().map(|x| x.source.as_str()));
+        let patch = EntityPatch {
+            canonical_name: owner.then(|| name.to_owned()),
+            disambiguation: rec.disambiguation.clone(),
+            country: rec.country.clone(),
+            begin_year: rec.begin_year,
+            end_year: rec.end_year,
+            in_scope: rec.in_scope_hint.then_some(true),
+        };
+        repo::entity::patch(conn, id, &patch, !owner).await?;
+        (id, false)
+    } else {
+        let id = EntityId::new();
+        let new = NewEntity {
+            id,
+            kind: rec.kind,
+            canonical_name: name.to_owned(),
+            disambiguation: rec.disambiguation.clone(),
+            country: rec.country.clone(),
+            begin_year: rec.begin_year,
+            end_year: rec.end_year,
+            in_scope: rec.in_scope_hint,
+        };
+        repo::entity::insert(conn, &new).await?;
+        repo::entity::add_external_id(
+            conn,
+            id,
+            &rec.ext.source,
+            &rec.ext.external_id,
+            rec.url.as_deref(),
+            connector,
+        )
+        .await?;
+        (id, true)
     };
     let mut changed = created;
-    changed |= add_alias(conn, ctx, entity_id, name, AliasKind::Primary, None, connector).await?;
+    changed |= add_alias(
+        conn,
+        ctx,
+        entity_id,
+        name,
+        AliasKind::Primary,
+        None,
+        connector,
+    )
+    .await?;
     for alias in &rec.aliases {
-        changed |= add_alias(conn, ctx, entity_id, &alias.alias, alias.kind, alias.lang.as_deref(), connector).await?;
+        changed |= add_alias(
+            conn,
+            ctx,
+            entity_id,
+            &alias.alias,
+            alias.kind,
+            alias.lang.as_deref(),
+            connector,
+        )
+        .await?;
     }
     report.entities += 1;
     if created {
@@ -241,13 +274,25 @@ enum End {
     Unknown,
 }
 
-async fn resolve_end(conn: &mut Conn, ctx: &WriteCtx, connector: &str, end: &EdgeEnd, report: &mut WriteReport) -> Result<End> {
+async fn resolve_end(
+    conn: &mut Conn,
+    ctx: &WriteCtx,
+    connector: &str,
+    end: &EdgeEnd,
+    report: &mut WriteReport,
+) -> Result<End> {
     if ctx.ext_suppressed(&end.ext) {
         return Ok(End::Suppressed);
     }
-    if let Some(found) = repo::entity::find_by_external_id(conn, &end.ext.source, &end.ext.external_id).await? {
+    if let Some(found) =
+        repo::entity::find_by_external_id(conn, &end.ext.source, &end.ext.external_id).await?
+    {
         let id = repo::entity::resolve(conn, found).await?;
-        return Ok(if ctx.entity_suppressed(id) { End::Suppressed } else { End::Found(id) });
+        return Ok(if ctx.entity_suppressed(id) {
+            End::Suppressed
+        } else {
+            End::Found(id)
+        });
     }
     let Some(name) = end.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(End::Unknown);
@@ -256,7 +301,9 @@ async fn resolve_end(conn: &mut Conn, ctx: &WriteCtx, connector: &str, end: &Edg
         return Ok(End::Suppressed);
     }
     repo::source::lock_external_id(conn, &end.ext.source, &end.ext.external_id).await?;
-    if let Some(found) = repo::entity::find_by_external_id(conn, &end.ext.source, &end.ext.external_id).await? {
+    if let Some(found) =
+        repo::entity::find_by_external_id(conn, &end.ext.source, &end.ext.external_id).await?
+    {
         return Ok(End::Found(found));
     }
     let id = EntityId::new();
@@ -271,11 +318,23 @@ async fn resolve_end(conn: &mut Conn, ctx: &WriteCtx, connector: &str, end: &Edg
         in_scope: false,
     };
     repo::entity::insert(conn, &new).await?;
-    repo::entity::add_external_id(conn, id, &end.ext.source, &end.ext.external_id, None, connector).await?;
+    repo::entity::add_external_id(
+        conn,
+        id,
+        &end.ext.source,
+        &end.ext.external_id,
+        None,
+        connector,
+    )
+    .await?;
     add_alias(conn, ctx, id, name, AliasKind::Primary, None, connector).await?;
     report.created.push(id);
     report.mark_changed(id);
-    report.stubs.push(Stub { entity_id: id, ext: end.ext.clone(), kind: end.kind });
+    report.stubs.push(Stub {
+        entity_id: id,
+        ext: end.ext.clone(),
+        kind: end.kind,
+    });
     Ok(End::Found(id))
 }
 
@@ -348,12 +407,20 @@ pub async fn write_edge(
 }
 
 /// Applies an ID assertion.
-pub async fn write_assertion(conn: &mut Conn, ctx: &WriteCtx, connector: &str, a: &IdAssertion, report: &mut WriteReport) -> Result<()> {
+pub async fn write_assertion(
+    conn: &mut Conn,
+    ctx: &WriteCtx,
+    connector: &str,
+    a: &IdAssertion,
+    report: &mut WriteReport,
+) -> Result<()> {
     if ctx.ext_suppressed(&a.subject) || ctx.ext_suppressed(&a.other) {
         report.suppressed += 1;
         return Ok(());
     }
-    let Some(subject) = repo::entity::find_by_external_id(conn, &a.subject.source, &a.subject.external_id).await? else {
+    let Some(subject) =
+        repo::entity::find_by_external_id(conn, &a.subject.source, &a.subject.external_id).await?
+    else {
         return Ok(());
     };
     attach_id(conn, connector, subject, &a.other, a.url.as_deref(), report).await
@@ -369,11 +436,15 @@ pub async fn attach_id(
     url: Option<&str>,
     report: &mut WriteReport,
 ) -> Result<()> {
-    if !bb_core::enums::EXTERNAL_ID_SOURCES.contains(&ext.source.as_str()) || ext.external_id.trim().is_empty() {
+    if !bb_core::enums::EXTERNAL_ID_SOURCES.contains(&ext.source.as_str())
+        || ext.external_id.trim().is_empty()
+    {
         return Ok(());
     }
     repo::source::lock_external_id(conn, &ext.source, &ext.external_id).await?;
-    let owner = repo::entity::add_external_id(conn, entity, &ext.source, &ext.external_id, url, connector).await?;
+    let owner =
+        repo::entity::add_external_id(conn, entity, &ext.source, &ext.external_id, url, connector)
+            .await?;
     let owner = repo::entity::resolve(conn, owner).await?;
     let entity = repo::entity::resolve(conn, entity).await?;
     if owner == entity {
@@ -428,7 +499,9 @@ pub async fn write_records(
         if ctx.ext_suppressed(ext) {
             continue;
         }
-        if let Some(found) = repo::entity::find_by_external_id(conn, &ext.source, &ext.external_id).await? {
+        if let Some(found) =
+            repo::entity::find_by_external_id(conn, &ext.source, &ext.external_id).await?
+        {
             let id = repo::entity::resolve(conn, found).await?;
             if !ctx.entity_suppressed(id) && !about.contains(&id) {
                 about.push(id);
@@ -456,8 +529,16 @@ mod tests {
     #[test]
     fn report_absorb_dedups_changed() {
         let id = EntityId::new();
-        let mut a = WriteReport { changed: vec![id], entities: 1, ..WriteReport::default() };
-        a.absorb(WriteReport { changed: vec![id], entities: 2, ..WriteReport::default() });
+        let mut a = WriteReport {
+            changed: vec![id],
+            entities: 1,
+            ..WriteReport::default()
+        };
+        a.absorb(WriteReport {
+            changed: vec![id],
+            entities: 2,
+            ..WriteReport::default()
+        });
         assert_eq!(a.changed.len(), 1);
         assert_eq!(a.entities, 3);
     }

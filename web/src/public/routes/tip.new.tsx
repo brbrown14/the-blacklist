@@ -14,7 +14,13 @@ import {
   validateTipUrl,
 } from "@/shared/lib/validation";
 import { BUTTON_CLASS, ErrorNotice, Notice, Page, PageHeading } from "@/shared/ui/basics";
-import { ErrorSummary, Field, Honeypot, INPUT_CLASS, type ErrorSummaryItem } from "@/shared/ui/form";
+import {
+  ErrorSummary,
+  Field,
+  Honeypot,
+  INPUT_CLASS,
+  type ErrorSummaryItem,
+} from "@/shared/ui/form";
 
 import { ContactAlternative, PowStatus, rule } from "../features/forms/shared";
 import { useChallenge, withChallenge } from "../features/forms/useChallenge";
@@ -97,7 +103,11 @@ export function TipNewPage(): ReactElement {
       let mapped = false;
       if (cause instanceof ProblemError) {
         for (const fieldError of cause.fieldErrors) {
-          if (fieldError.field === "entity_name" || fieldError.field === "url" || fieldError.field === "note") {
+          if (
+            fieldError.field === "entity_name" ||
+            fieldError.field === "url" ||
+            fieldError.field === "note"
+          ) {
             setError(fieldError.field, { type: "server", message: fieldError.message });
             mapped = true;
           }
@@ -124,7 +134,10 @@ export function TipNewPage(): ReactElement {
         <p>{t("tip.intro2")}</p>
         <p>
           {t("tip.intro3", {
-            platforms: formatList(excluded.map((code) => sourceName(code)), "disjunction"),
+            platforms: formatList(
+              excluded.map((code) => sourceName(code)),
+              "disjunction",
+            ),
           })}
         </p>
       </div>

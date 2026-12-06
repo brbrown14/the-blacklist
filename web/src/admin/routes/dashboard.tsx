@@ -23,13 +23,7 @@ import { useDashboard } from "../lib/me";
 import { SUMMARY_ORDER } from "../lib/resultsMap";
 
 type QueuePath =
-  | "/queue"
-  | "/results"
-  | "/merges"
-  | "/disputes"
-  | "/tips"
-  | "/spot-checks"
-  | "/models";
+  "/queue" | "/results" | "/merges" | "/disputes" | "/tips" | "/spot-checks" | "/models";
 
 /** The queues of `GET /dashboard` that carry `{count, oldest_at}`. */
 type AgedQueue = {

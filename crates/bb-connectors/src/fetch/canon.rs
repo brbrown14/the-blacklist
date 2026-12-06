@@ -8,7 +8,9 @@ use bb_core::{Error, Result};
 use url::{Host, Url};
 
 /// Query parameters that only track the visitor.
-const TRACKING_PARAMS: &[&str] = &["fbclid", "gclid", "mc_cid", "mc_eid", "ref", "ref_src", "igshid"];
+const TRACKING_PARAMS: &[&str] = &[
+    "fbclid", "gclid", "mc_cid", "mc_eid", "ref", "ref_src", "igshid",
+];
 
 /// Registrable domains that are never fetched, whatever their robots.txt
 /// says (`sources/README.md`, "Excluded"). A tip URL on one of them cannot
@@ -34,12 +36,68 @@ const EXCLUDED_HOSTS: &[&str] = &["music.apple.com", "itunes.apple.com"];
 /// Deliberately short: it only has to keep the common country-code second
 /// levels from collapsing into one rate-limit bucket.
 const FALLBACK_SUFFIXES: &[&str] = &[
-    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "com.au", "net.au", "org.au", "co.nz", "org.nz", "co.jp", "ne.jp",
-    "or.jp", "com.br", "org.br", "com.ar", "com.mx", "com.pl", "org.pl", "net.pl", "edu.pl", "com.ua", "org.ua",
-    "in.ua", "kiev.ua", "com.ru", "org.ru", "spb.ru", "msk.ru", "co.za", "org.za", "com.tr", "org.tr", "com.gr",
-    "co.il", "org.il", "com.cn", "org.cn", "com.tw", "co.kr", "or.kr", "co.in", "org.in", "com.es", "org.es",
-    "com.pt", "co.at", "or.at", "com.hr", "co.rs", "org.rs", "co.hu", "com.co", "com.sg", "com.my", "co.id",
-    "github.io", "blogspot.com", "wordpress.com", "neocities.org", "noblogs.org", "substack.com",
+    "co.uk",
+    "org.uk",
+    "ac.uk",
+    "gov.uk",
+    "me.uk",
+    "com.au",
+    "net.au",
+    "org.au",
+    "co.nz",
+    "org.nz",
+    "co.jp",
+    "ne.jp",
+    "or.jp",
+    "com.br",
+    "org.br",
+    "com.ar",
+    "com.mx",
+    "com.pl",
+    "org.pl",
+    "net.pl",
+    "edu.pl",
+    "com.ua",
+    "org.ua",
+    "in.ua",
+    "kiev.ua",
+    "com.ru",
+    "org.ru",
+    "spb.ru",
+    "msk.ru",
+    "co.za",
+    "org.za",
+    "com.tr",
+    "org.tr",
+    "com.gr",
+    "co.il",
+    "org.il",
+    "com.cn",
+    "org.cn",
+    "com.tw",
+    "co.kr",
+    "or.kr",
+    "co.in",
+    "org.in",
+    "com.es",
+    "org.es",
+    "com.pt",
+    "co.at",
+    "or.at",
+    "com.hr",
+    "co.rs",
+    "org.rs",
+    "co.hu",
+    "com.co",
+    "com.sg",
+    "com.my",
+    "co.id",
+    "github.io",
+    "blogspot.com",
+    "wordpress.com",
+    "neocities.org",
+    "noblogs.org",
+    "substack.com",
 ];
 
 /// Whether a query parameter is a tracking parameter.
@@ -53,14 +111,19 @@ pub fn is_tracking_param(name: &str) -> bool {
 /// `http` and `https` is refused. `http` is always upgraded; a plain-`http`
 /// fetch is never made.
 pub fn canonicalize(raw: &str) -> Result<Url> {
-    let mut url = Url::parse(raw.trim()).map_err(|e| Error::Invalid(format!("not a URL ({e}): {raw}")))?;
+    let mut url =
+        Url::parse(raw.trim()).map_err(|e| Error::Invalid(format!("not a URL ({e}): {raw}")))?;
     match url.scheme() {
         "https" => {}
         "http" => {
             url.set_scheme("https")
                 .map_err(|()| Error::Invalid(format!("cannot upgrade to https: {raw}")))?;
         }
-        other => return Err(Error::Invalid(format!("scheme {other} is not fetched: {raw}"))),
+        other => {
+            return Err(Error::Invalid(format!(
+                "scheme {other} is not fetched: {raw}"
+            )))
+        }
     }
     if url.host_str().is_none_or(str::is_empty) {
         return Err(Error::Invalid(format!("URL has no host: {raw}")));
@@ -70,8 +133,14 @@ pub fn canonicalize(raw: &str) -> Result<Url> {
     let _ = url.set_username("");
     let _ = url.set_password(None);
     if url.query().is_some() {
-        let pairs: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
-        let kept: Vec<&(String, String)> = pairs.iter().filter(|(k, _)| !is_tracking_param(k)).collect();
+        let pairs: Vec<(String, String)> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        let kept: Vec<&(String, String)> = pairs
+            .iter()
+            .filter(|(k, _)| !is_tracking_param(k))
+            .collect();
         if kept.is_empty() {
             url.set_query(None);
         } else if kept.len() != pairs.len() {
@@ -94,7 +163,8 @@ pub fn origin(url: &Url) -> String {
 
 /// The robots.txt URL of a URL's origin.
 pub fn robots_url(url: &Url) -> Result<Url> {
-    Url::parse(&format!("{}/robots.txt", origin(url))).map_err(|e| Error::Invalid(format!("robots url: {e}")))
+    Url::parse(&format!("{}/robots.txt", origin(url)))
+        .map_err(|e| Error::Invalid(format!("robots url: {e}")))
 }
 
 static PUBLIC_SUFFIXES: OnceLock<Option<publicsuffix::List>> = OnceLock::new();
@@ -125,7 +195,9 @@ fn parse_public_suffix_list(text: &str) -> Option<publicsuffix::List> {
 fn psl_registrable(list: &publicsuffix::List, host: &str) -> Option<String> {
     use publicsuffix::Psl;
     let domain = list.domain(host.as_bytes())?;
-    std::str::from_utf8(domain.as_bytes()).ok().map(str::to_owned)
+    std::str::from_utf8(domain.as_bytes())
+        .ok()
+        .map(str::to_owned)
 }
 
 /// Registrable domain of a host name, using only the compiled-in suffixes.
@@ -180,7 +252,8 @@ pub fn is_excluded_domain(domain: &str) -> bool {
 /// Whether a URL is on the excluded list (by registrable domain or host).
 #[must_use]
 pub fn is_excluded(url: &Url) -> bool {
-    is_excluded_domain(&registrable_domain(url)) || url.host_str().is_some_and(|h| EXCLUDED_HOSTS.contains(&h))
+    is_excluded_domain(&registrable_domain(url))
+        || url.host_str().is_some_and(|h| EXCLUDED_HOSTS.contains(&h))
 }
 
 /// The rate-limit bucket of a registrable domain. Wikimedia enforces its
@@ -200,13 +273,28 @@ mod tests {
     #[test]
     fn canonical_forms() {
         let cases = [
-            ("HTTP://Example.COM:80/a?utm_source=x&b=1#frag", "https://example.com/a?b=1"),
+            (
+                "HTTP://Example.COM:80/a?utm_source=x&b=1#frag",
+                "https://example.com/a?b=1",
+            ),
             ("https://user:pw@example.com:443/a", "https://example.com/a"),
-            ("https://example.com/a?fbclid=1&gclid=2", "https://example.com/a"),
-            ("https://example.com/a?x=1&ref=home&y=2", "https://example.com/a?x=1&y=2"),
+            (
+                "https://example.com/a?fbclid=1&gclid=2",
+                "https://example.com/a",
+            ),
+            (
+                "https://example.com/a?x=1&ref=home&y=2",
+                "https://example.com/a?x=1&y=2",
+            ),
             ("https://example.com:8443/a", "https://example.com:8443/a"),
-            ("https://bücher.example/weg", "https://xn--bcher-kva.example/weg"),
-            ("https://example.com/w/api.php?titles=A|B&format=json", "https://example.com/w/api.php?titles=A|B&format=json"),
+            (
+                "https://bücher.example/weg",
+                "https://xn--bcher-kva.example/weg",
+            ),
+            (
+                "https://example.com/w/api.php?titles=A|B&format=json",
+                "https://example.com/w/api.php?titles=A|B&format=json",
+            ),
         ];
         for (input, want) in cases {
             assert_eq!(canonicalize(input).unwrap().as_str(), want, "{input}");
@@ -223,8 +311,14 @@ mod tests {
 
     #[test]
     fn registrable_domains() {
-        assert_eq!(fallback_registrable("www.metal-archives.com"), "metal-archives.com");
-        assert_eq!(fallback_registrable("someband.bandcamp.com"), "bandcamp.com");
+        assert_eq!(
+            fallback_registrable("www.metal-archives.com"),
+            "metal-archives.com"
+        );
+        assert_eq!(
+            fallback_registrable("someband.bandcamp.com"),
+            "bandcamp.com"
+        );
         assert_eq!(fallback_registrable("de.wikipedia.org"), "wikipedia.org");
         assert_eq!(fallback_registrable("news.bbc.co.uk"), "bbc.co.uk");
         assert_eq!(fallback_registrable("example.com"), "example.com");
@@ -235,10 +329,16 @@ mod tests {
 
     #[test]
     fn excluded_and_buckets() {
-        assert!(is_excluded(&Url::parse("https://mobile.twitter.com/x/status/1").unwrap()));
-        assert!(is_excluded(&Url::parse("https://music.apple.com/album/1").unwrap()));
+        assert!(is_excluded(
+            &Url::parse("https://mobile.twitter.com/x/status/1").unwrap()
+        ));
+        assert!(is_excluded(
+            &Url::parse("https://music.apple.com/album/1").unwrap()
+        ));
         assert!(!is_excluded(&Url::parse("https://www.apple.com/").unwrap()));
-        assert!(!is_excluded(&Url::parse("https://www.metal-archives.com/").unwrap()));
+        assert!(!is_excluded(
+            &Url::parse("https://www.metal-archives.com/").unwrap()
+        ));
         assert_eq!(rate_bucket("wikidata.org"), "wikimedia");
         assert_eq!(rate_bucket("discogs.com"), "discogs.com");
     }
@@ -247,6 +347,9 @@ mod tests {
     fn origins() {
         let u = Url::parse("https://a.bandcamp.com/album/x?y=1").unwrap();
         assert_eq!(origin(&u), "https://a.bandcamp.com");
-        assert_eq!(robots_url(&u).unwrap().as_str(), "https://a.bandcamp.com/robots.txt");
+        assert_eq!(
+            robots_url(&u).unwrap().as_str(),
+            "https://a.bandcamp.com/robots.txt"
+        );
     }
 }

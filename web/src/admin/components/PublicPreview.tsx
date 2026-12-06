@@ -22,10 +22,7 @@ export function PublicPreview({
     input.overrideReason !== null ? forbiddenPhrases(input.overrideReason, tier) : [];
 
   return (
-    <section
-      aria-label={heading}
-      className="rounded border border-slate-400 bg-slate-50 p-3"
-    >
+    <section aria-label={heading} className="rounded border border-slate-400 bg-slate-50 p-3">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{heading}</p>
       <div className="flex flex-wrap items-center gap-2">
         {tier !== null ? (
@@ -66,7 +63,10 @@ export function PublicPreview({
         </p>
       ) : null}
       {offending.length > 0 ? (
-        <p role="alert" className="mt-2 rounded border border-amber-700 bg-amber-50 p-2 text-amber-950">
+        <p
+          role="alert"
+          className="mt-2 rounded border border-amber-700 bg-amber-50 p-2 text-amber-950"
+        >
           <span aria-hidden="true">! </span>
           The reason is shown publicly and contains wording the contract forbids for this tier:{" "}
           {offending.map((p) => `“${p}”`).join(", ")}. Describe the evidence, not the band.

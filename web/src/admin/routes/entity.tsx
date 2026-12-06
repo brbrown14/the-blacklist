@@ -28,7 +28,14 @@ import {
   TextInput,
 } from "../components/ui";
 import { DISPUTE_STATUS_LABELS } from "../lib/disputes";
-import { changeCauseLabel, formatDate, formatDateTime, formatYears, shortId, yearOf } from "../lib/format";
+import {
+  changeCauseLabel,
+  formatDate,
+  formatDateTime,
+  formatYears,
+  shortId,
+  yearOf,
+} from "../lib/format";
 import { useCan } from "../lib/me";
 
 /** Tier history: each change labelled by its cause, as on the public page, plus unpublished rows. */
@@ -85,7 +92,10 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
   const canEdit = useCan("decide_merge");
   const canUndo = useCan("undo_merge");
   const canReanalyse = useCan("reanalyse");
-  const entityQuery = useQuery({ queryKey: keys.entity(entityId), queryFn: () => getEntity(entityId) });
+  const entityQuery = useQuery({
+    queryKey: keys.entity(entityId),
+    queryFn: () => getEntity(entityId),
+  });
   const history = useQuery({
     queryKey: keys.entityHistory(entityId),
     queryFn: () => getTierHistory(entityId),
@@ -152,7 +162,10 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
                   busy={act.isPending && dialog === null}
                   onClick={() => {
                     setDone(null);
-                    act.mutate({ run: () => rescoreEntity(entity.id), message: "Re-score queued." });
+                    act.mutate({
+                      run: () => rescoreEntity(entity.id),
+                      message: "Re-score queued.",
+                    });
                   }}
                 >
                   Re-score
@@ -178,7 +191,9 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
             {null}
           </Notice>
         ) : null}
-        {act.isError && dialog === null ? <ErrorNotice error={act.error} onReload={reload} /> : null}
+        {act.isError && dialog === null ? (
+          <ErrorNotice error={act.error} onReload={reload} />
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -190,7 +205,9 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
             </Fact>
             <Fact label="Aliases">
               {entity.aliases.length > 0
-                ? entity.aliases.map((a) => (a.ambiguous ? `${a.alias} (ambiguous)` : a.alias)).join(", ")
+                ? entity.aliases
+                    .map((a) => (a.ambiguous ? `${a.alias} (ambiguous)` : a.alias))
+                    .join(", ")
                 : "—"}
             </Fact>
             <Fact label="External IDs">
@@ -415,7 +432,11 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
             <ul>
               {entity.open_disputes.map((d) => (
                 <li key={d.id}>
-                  <Link to="/disputes/$id" params={{ id: d.id }} className="text-blue-800 underline">
+                  <Link
+                    to="/disputes/$id"
+                    params={{ id: d.id }}
+                    className="text-blue-800 underline"
+                  >
                     {d.public_ref}
                   </Link>{" "}
                   · {DISPUTE_STATUS_LABELS[d.status]}
@@ -432,8 +453,8 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
             <ul>
               {entity.tips.map((tip) => (
                 <li key={tip.id}>
-                  <span className="font-mono break-all">{tip.url ?? "no URL"}</span> · {tip.status} ·{" "}
-                  {formatDate(tip.created_at)}
+                  <span className="font-mono break-all">{tip.url ?? "no URL"}</span> · {tip.status}{" "}
+                  · {formatDate(tip.created_at)}
                 </li>
               ))}
             </ul>
@@ -479,7 +500,10 @@ export function EntityScreen({ entityId }: { entityId: string }): ReactElement {
           setDialog(null);
         }}
         onConfirm={(reason) => {
-          act.mutate({ run: () => reanalyseEntity(entity.id, reason), message: "Re-analysis queued." });
+          act.mutate({
+            run: () => reanalyseEntity(entity.id, reason),
+            message: "Re-analysis queued.",
+          });
         }}
       />
       <ReasonDialog

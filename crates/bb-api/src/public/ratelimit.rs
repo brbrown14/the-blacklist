@@ -104,6 +104,7 @@ impl Group {
 
 /// The route group of a public request, from its method and path.
 #[must_use]
+#[allow(clippy::case_sensitive_file_extension_comparisons)] // exact route names
 pub fn classify(method: &Method, path: &str) -> Option<Group> {
     let get = method == Method::GET || method == Method::HEAD;
     let post = method == Method::POST;
@@ -111,15 +112,15 @@ pub fn classify(method: &Method, path: &str) -> Option<Group> {
         let segs: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
         return match (segs.as_slice(), get, post) {
             (["bands"], true, _) => Some(Group::Search),
-            (["bands", _], true, _) | (["bands", _, "history"], true, _) => Some(Group::Band),
-            (["bands", _, "evidence"], true, _) | (["sources", _], true, _) => Some(Group::Evidence),
+            (["bands", _] | ["bands", _, "history"], true, _) => Some(Group::Band),
+            (["bands", _, "evidence"] | ["sources", _], true, _) => Some(Group::Evidence),
             (["bands", _, "graph"], true, _) => Some(Group::Graph),
             (["bands", _, "request-analysis"], _, true) => Some(Group::RequestAnalysis),
             (["disputes"], _, true) => Some(Group::Disputes),
             (["disputes", _], true, _) => Some(Group::DisputeStatus),
             (["tips"], _, true) => Some(Group::Tips),
             (["challenge"], true, _) => Some(Group::Challenge),
-            (["meta"], true, _) | (["openapi.json"], true, _) => Some(Group::Meta),
+            (["meta" | "openapi.json"], true, _) => Some(Group::Meta),
             _ => None,
         };
     }
@@ -150,19 +151,31 @@ impl Quota {
     /// `limit` per minute.
     #[must_use]
     pub const fn per_minute(limit: u32, burst: u32) -> Self {
-        Self { limit, period: Duration::from_secs(60), burst }
+        Self {
+            limit,
+            period: Duration::from_secs(60),
+            burst,
+        }
     }
 
     /// `limit` per hour.
     #[must_use]
     pub const fn per_hour(limit: u32, burst: u32) -> Self {
-        Self { limit, period: Duration::from_secs(3600), burst }
+        Self {
+            limit,
+            period: Duration::from_secs(3600),
+            burst,
+        }
     }
 
     /// `limit` per second.
     #[must_use]
     pub const fn per_second(limit: u32, burst: u32) -> Self {
-        Self { limit, period: Duration::from_secs(1), burst }
+        Self {
+            limit,
+            period: Duration::from_secs(1),
+            burst,
+        }
     }
 
     fn interval_ns(&self) -> u64 {
@@ -237,14 +250,23 @@ impl Gcra {
     /// A limiter for `quota`.
     #[must_use]
     pub fn new(quota: Quota) -> Self {
-        Self { quota, state: Mutex::new(HashMap::new()) }
+        Self {
+            quota,
+            state: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Checks and counts one request of `key` at `now`.
     pub fn check(&self, key: &str, now: u64) -> Decision {
         let Ok(mut map) = self.state.lock() else {
             // A poisoned lock must not take the site down: let the request through.
-            return Decision { allowed: true, limit: self.quota.burst, remaining: 0, reset_secs: 0, retry_after_secs: 0 };
+            return Decision {
+                allowed: true,
+                limit: self.quota.burst,
+                remaining: 0,
+                reset_secs: 0,
+                retry_after_secs: 0,
+            };
         };
         if map.len() > PRUNE_ABOVE {
             map.retain(|_, tat| *tat > now);
@@ -319,7 +341,9 @@ impl Limits {
         let read_burst = rate.read_burst.max(1);
         let post = rate.post_per_hour.max(1);
         let quota = |g: Group| match g {
-            Group::Search => Quota::per_minute(rate.search_per_min.max(1), rate.search_burst.max(1)),
+            Group::Search => {
+                Quota::per_minute(rate.search_per_min.max(1), rate.search_burst.max(1))
+            }
             Group::Band => Quota::per_minute(read, read_burst),
             Group::Evidence => Quota::per_minute((read / 2).max(1), (read_burst / 2).max(1)),
             Group::Graph | Group::Challenge | Group::Meta | Group::Seo => {
@@ -337,8 +361,14 @@ impl Limits {
             ceiling: Gcra::new(Quota::per_second(CEILING_RPS, CEILING_RPS)),
             global: Gcra::new(Quota::per_minute(GLOBAL_PER_MIN, GLOBAL_BURST)),
             groups,
-            graph_deep: Gcra::new(Quota::per_minute((read / 12).max(1), (read_burst / 8).max(1))),
-            status_misses: Gcra::new(Quota::per_hour(STATUS_MISSES_PER_HOUR, STATUS_MISSES_PER_HOUR)),
+            graph_deep: Gcra::new(Quota::per_minute(
+                (read / 12).max(1),
+                (read_burst / 8).max(1),
+            )),
+            status_misses: Gcra::new(Quota::per_hour(
+                STATUS_MISSES_PER_HOUR,
+                STATUS_MISSES_PER_HOUR,
+            )),
             blocked: Mutex::new(HashMap::new()),
             daily: DailyCaps {
                 requests_fair: fair,
@@ -361,7 +391,13 @@ impl Limits {
     pub fn check_group(&self, group: Group, key: &str, now: u64) -> Decision {
         match self.groups.get(group.index()) {
             Some(g) => g.check(key, now),
-            None => Decision { allowed: true, limit: 0, remaining: 0, reset_secs: 0, retry_after_secs: 0 },
+            None => Decision {
+                allowed: true,
+                limit: 0,
+                remaining: 0,
+                reset_secs: 0,
+                retry_after_secs: 0,
+            },
         }
     }
 
@@ -371,7 +407,8 @@ impl Limits {
         if d.allowed {
             Ok(())
         } else {
-            metrics::counter!("bb_ratelimit_rejected_total", "route" => "graph_depth2").increment(1);
+            metrics::counter!("bb_ratelimit_rejected_total", "route" => "graph_depth2")
+                .increment(1);
             Err(ApiError::rate_limited(d.retry_after_secs))
         }
     }
@@ -396,7 +433,8 @@ impl Limits {
         if let Ok(mut map) = self.blocked.lock() {
             map.insert(key.to_owned(), now.saturating_add(block));
         }
-        metrics::counter!("bb_ratelimit_rejected_total", "route" => "dispute_status_block").increment(1);
+        metrics::counter!("bb_ratelimit_rejected_total", "route" => "dispute_status_block")
+            .increment(1);
     }
 
     /// Drops idle keys from every limiter. Called periodically.
@@ -528,13 +566,28 @@ mod tests {
         let post = Method::POST;
         assert_eq!(classify(&get, "/api/v1/bands"), Some(Group::Search));
         assert_eq!(classify(&get, "/api/v1/bands/abc"), Some(Group::Band));
-        assert_eq!(classify(&get, "/api/v1/bands/abc/history"), Some(Group::Band));
-        assert_eq!(classify(&get, "/api/v1/bands/abc/evidence"), Some(Group::Evidence));
+        assert_eq!(
+            classify(&get, "/api/v1/bands/abc/history"),
+            Some(Group::Band)
+        );
+        assert_eq!(
+            classify(&get, "/api/v1/bands/abc/evidence"),
+            Some(Group::Evidence)
+        );
         assert_eq!(classify(&get, "/api/v1/sources/abc"), Some(Group::Evidence));
-        assert_eq!(classify(&get, "/api/v1/bands/abc/graph"), Some(Group::Graph));
-        assert_eq!(classify(&post, "/api/v1/bands/abc/request-analysis"), Some(Group::RequestAnalysis));
+        assert_eq!(
+            classify(&get, "/api/v1/bands/abc/graph"),
+            Some(Group::Graph)
+        );
+        assert_eq!(
+            classify(&post, "/api/v1/bands/abc/request-analysis"),
+            Some(Group::RequestAnalysis)
+        );
         assert_eq!(classify(&post, "/api/v1/disputes"), Some(Group::Disputes));
-        assert_eq!(classify(&get, "/api/v1/disputes/D-1"), Some(Group::DisputeStatus));
+        assert_eq!(
+            classify(&get, "/api/v1/disputes/D-1"),
+            Some(Group::DisputeStatus)
+        );
         assert_eq!(classify(&post, "/api/v1/tips"), Some(Group::Tips));
         assert_eq!(classify(&get, "/api/v1/challenge"), Some(Group::Challenge));
         assert_eq!(classify(&get, "/api/v1/meta"), Some(Group::Meta));

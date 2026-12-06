@@ -10,8 +10,8 @@
 //! expects, so a handler that runs twice does nothing the second time.
 
 use bb_core::enums::{
-    AssessmentStatus, ChangeCause, ClaimPolarity, ClaimRole, ClaimType, DatePrecision, EffectiveSource, ReputationTier,
-    ReviewStatus,
+    AssessmentStatus, ChangeCause, ClaimPolarity, ClaimRole, ClaimType, DatePrecision,
+    EffectiveSource, ReputationTier, ReviewStatus,
 };
 use bb_core::ids::{AssessmentId, ClaimId, DocId, EntityId, RunId, StaffId};
 use bb_core::time::PartialDate;
@@ -134,7 +134,11 @@ fn partial(date: Option<Date>, precision: &str) -> Result<Option<PartialDate>> {
         date,
         // A stored date with precision `unknown` is still a date; treat it
         // as known to the year, the coarsest real precision.
-        precision: if precision == DatePrecision::Unknown { DatePrecision::Year } else { precision },
+        precision: if precision == DatePrecision::Unknown {
+            DatePrecision::Year
+        } else {
+            precision
+        },
     }))
 }
 
@@ -149,7 +153,8 @@ impl TryFrom<ClaimRow> for ScoringClaim {
             .and_then(|v| v.get("p_entail"))
             .and_then(Value::as_f64)
             .map(|p| p as f32);
-        let human_authored = r.model_versions.get("author").and_then(Value::as_str) == Some("human");
+        let human_authored =
+            r.model_versions.get("author").and_then(Value::as_str) == Some("human");
         Ok(Self {
             id: ClaimId(r.id),
             claim_type: r.claim_type.parse()?,
@@ -287,7 +292,11 @@ pub struct ScoringContext {
 
 /// Loads the coverage and verification context of an entity. `recent_since`
 /// is the start of the "recent activity" window (24 months before now).
-pub async fn scoring_context(conn: &mut Conn, entity_id: EntityId, recent_since: OffsetDateTime) -> Result<ScoringContext> {
+pub async fn scoring_context(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    recent_since: OffsetDateTime,
+) -> Result<ScoringContext> {
     let sources: Vec<SourceCoverage> = sqlx::query_as(
         "SELECT s.connector AS source, count(*) AS documents,
                 COALESCE(array_agg(DISTINCT s.language) FILTER (WHERE s.language IS NOT NULL AND s.language <> 'und'),
@@ -333,12 +342,13 @@ pub async fn scoring_context(conn: &mut Conn, entity_id: EntityId, recent_since:
     .await
     .db()?;
 
-    let lastfm_tag_weight: Option<f64> =
-        sqlx::query_scalar("SELECT max(value)::float8 FROM weak_label WHERE entity_id = $1 AND source = 'lastfm'")
-            .bind(entity_id.0)
-            .fetch_one(&mut *conn)
-            .await
-            .db()?;
+    let lastfm_tag_weight: Option<f64> = sqlx::query_scalar(
+        "SELECT max(value)::float8 FROM weak_label WHERE entity_id = $1 AND source = 'lastfm'",
+    )
+    .bind(entity_id.0)
+    .fetch_one(&mut *conn)
+    .await
+    .db()?;
 
     let run: Option<(Uuid, String, Value, Value, Option<OffsetDateTime>, i64, bool)> = sqlx::query_as(
         "SELECT r.id, r.trigger, r.model_versions, r.stats, r.finished_at,
@@ -353,14 +363,24 @@ pub async fn scoring_context(conn: &mut Conn, entity_id: EntityId, recent_since:
     .fetch_optional(&mut *conn)
     .await
     .db()?;
-    let latest_run = run.map(|(id, trigger, model_versions, stats, finished_at, wrong_subject, injection_suspect)| {
-        let short_circuit = stats
-            .get("short_circuit")
-            .or_else(|| stats.get("retrieval").and_then(|r| r.get("short_circuit")))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        LatestRun { id: RunId(id), trigger, model_versions, short_circuit, finished_at, wrong_subject, injection_suspect }
-    });
+    let latest_run = run.map(
+        |(id, trigger, model_versions, stats, finished_at, wrong_subject, injection_suspect)| {
+            let short_circuit = stats
+                .get("short_circuit")
+                .or_else(|| stats.get("retrieval").and_then(|r| r.get("short_circuit")))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            LatestRun {
+                id: RunId(id),
+                trigger,
+                model_versions,
+                short_circuit,
+                finished_at,
+                wrong_subject,
+                injection_suspect,
+            }
+        },
+    );
 
     Ok(ScoringContext {
         sources,
@@ -498,7 +518,11 @@ impl Assessment {
         self.rule_trace
             .get("review_reasons")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
@@ -554,32 +578,37 @@ pub async fn lock_entity(conn: &mut Conn, entity_id: EntityId) -> Result<()> {
 
 /// One assessment by ID.
 pub async fn get(conn: &mut Conn, id: AssessmentId) -> Result<Option<Assessment>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM assessment WHERE id = $1")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM assessment WHERE id = $1"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Assessment::try_from).transpose()
 }
 
 /// One assessment by ID, locked `FOR UPDATE`.
 pub async fn get_for_update(conn: &mut Conn, id: AssessmentId) -> Result<Option<Assessment>> {
-    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM assessment WHERE id = $1 FOR UPDATE")))
-        .bind(id.0)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM assessment WHERE id = $1 FOR UPDATE"
+    )))
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Assessment::try_from).transpose()
 }
 
 /// The entity's currently published assessment (held or not).
 pub async fn published_for(conn: &mut Conn, entity_id: EntityId) -> Result<Option<Assessment>> {
-    let row: Option<Row> =
-        sqlx::query_as(crate::dynsql(&format!("SELECT {COLS} FROM assessment WHERE entity_id = $1 AND status = 'published'")))
-            .bind(entity_id.0)
-            .fetch_optional(conn)
-            .await
-            .db()?;
+    let row: Option<Row> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {COLS} FROM assessment WHERE entity_id = $1 AND status = 'published'"
+    )))
+    .bind(entity_id.0)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(Assessment::try_from).transpose()
 }
 
@@ -659,11 +688,13 @@ pub async fn held(conn: &mut Conn, entity_id: EntityId) -> Result<bool> {
 /// Whether a dispute about the entity is under investigation
 /// (`public_assessment.under_dispute`).
 pub async fn under_dispute(conn: &mut Conn, entity_id: EntityId) -> Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM dispute WHERE entity_id = $1 AND status = 'investigating')")
-        .bind(entity_id.0)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM dispute WHERE entity_id = $1 AND status = 'investigating')",
+    )
+    .bind(entity_id.0)
+    .fetch_one(conn)
+    .await
+    .db()
 }
 
 /// A claim cited by an assessment.
@@ -711,7 +742,7 @@ pub async fn cited_claims(conn: &mut Conn, id: AssessmentId) -> Result<Vec<Cited
 /// A draft to insert.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewAssessment {
-    /// ID chosen by the caller (UUIDv7).
+    /// ID chosen by the caller (`UUIDv7`).
     pub id: AssessmentId,
     /// Assessed entity.
     pub entity_id: EntityId,
@@ -789,7 +820,8 @@ pub async fn insert_draft(conn: &mut Conn, a: &NewAssessment) -> Result<()> {
         .await
         .db()?;
     }
-    metrics::counter!("bb_assessment_transitions_total", "from" => "none", "to" => "draft").increment(1);
+    metrics::counter!("bb_assessment_transitions_total", "from" => "none", "to" => "draft")
+        .increment(1);
     Ok(())
 }
 
@@ -829,7 +861,11 @@ pub async fn supersede_open(
 }
 
 /// `draft → superseded`. Returns `false` when the row was not a draft.
-pub async fn supersede_draft(conn: &mut Conn, id: AssessmentId, now: OffsetDateTime) -> Result<bool> {
+pub async fn supersede_draft(
+    conn: &mut Conn,
+    id: AssessmentId,
+    now: OffsetDateTime,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE assessment SET status = 'superseded', superseded_at = $2, updated_at = $2
          WHERE id = $1 AND status = 'draft'",
@@ -849,8 +885,17 @@ pub async fn supersede_draft(conn: &mut Conn, id: AssessmentId, now: OffsetDateT
 /// `draft → in_review`, merging `trace_patch` (a JSON object: queue-entry
 /// time, extra review reasons) into `rule_trace`. Returns `false` when the
 /// row was not a draft.
-pub async fn move_to_review(conn: &mut Conn, id: AssessmentId, trace_patch: &Value, now: OffsetDateTime) -> Result<bool> {
-    let patch = if trace_patch.is_object() { trace_patch.clone() } else { json!({}) };
+pub async fn move_to_review(
+    conn: &mut Conn,
+    id: AssessmentId,
+    trace_patch: &Value,
+    now: OffsetDateTime,
+) -> Result<bool> {
+    let patch = if trace_patch.is_object() {
+        trace_patch.clone()
+    } else {
+        json!({})
+    };
     let n = sqlx::query(
         "UPDATE assessment SET status = 'in_review', rule_trace = rule_trace || $2, updated_at = $3
          WHERE id = $1 AND status = 'draft'",
@@ -883,7 +928,12 @@ pub async fn delete_draft(conn: &mut Conn, id: AssessmentId) -> Result<bool> {
 
 /// Replaces an assessment's `coverage` (a refresh that found the same
 /// evidence again).
-pub async fn refresh_coverage(conn: &mut Conn, id: AssessmentId, coverage: &Value, now: OffsetDateTime) -> Result<()> {
+pub async fn refresh_coverage(
+    conn: &mut Conn,
+    id: AssessmentId,
+    coverage: &Value,
+    now: OffsetDateTime,
+) -> Result<()> {
     sqlx::query("UPDATE assessment SET coverage = $2, updated_at = $3 WHERE id = $1")
         .bind(id.0)
         .bind(coverage)
@@ -901,13 +951,11 @@ pub async fn refresh_coverage(conn: &mut Conn, id: AssessmentId, coverage: &Valu
 /// 0 for a tier that does not propagate, else the tier (3 or 4). Two rows
 /// with different classes mean the T3/T4 boundary was crossed.
 fn propagation_class(tier: Option<i16>) -> i16 {
-    match tier {
-        Some(t @ (3 | 4)) => t,
-        _ => 0,
-    }
+    tier.unwrap_or_default()
 }
 
 #[derive(Debug, sqlx::FromRow)]
+#[allow(dead_code)] // entity_id is selected for the row mapping only
 struct PublishTarget {
     entity_id: Uuid,
     status: String,
@@ -947,10 +995,15 @@ async fn do_publish(
     .db()?
     .ok_or_else(|| Error::NotFound(format!("assessment {id}")))?;
     if target.status != "draft" && target.status != "in_review" {
-        return Err(Error::Conflict(format!("assessment {id} is {} and cannot be published", target.status)));
+        return Err(Error::Conflict(format!(
+            "assessment {id} is {} and cannot be published",
+            target.status
+        )));
     }
     if target.publish_hold {
-        return Err(Error::Conflict(format!("assessment {id} is on publish hold")));
+        return Err(Error::Conflict(format!(
+            "assessment {id} is on publish hold"
+        )));
     }
     let new_tier = target.override_tier.unwrap_or(target.tier);
 
@@ -964,7 +1017,11 @@ async fn do_publish(
     .await
     .db()?;
     let cause = if has_history {
-        cause.or(if reviewed_by.is_some() && !carried_forward { Some(ChangeCause::ReviewDecision) } else { None })
+        cause.or(if reviewed_by.is_some() && !carried_forward {
+            Some(ChangeCause::ReviewDecision)
+        } else {
+            None
+        })
     } else {
         None
     };
@@ -1014,7 +1071,9 @@ async fn do_publish(
     .db()?
     .rows_affected();
     if n != 1 {
-        return Err(Error::Conflict(format!("assessment {id} changed while publishing")));
+        return Err(Error::Conflict(format!(
+            "assessment {id} changed while publishing"
+        )));
     }
 
     // Cited documents are kept for as long as the citation stands.
@@ -1030,18 +1089,24 @@ async fn do_publish(
 
     let previous_tier = previous.as_ref().map(|(_, t, o, _)| o.unwrap_or(*t));
     let previous_reviewed = previous.as_ref().is_some_and(|(_, _, _, r)| r.is_some());
-    let action = if reviewed_by.is_some() { "assessment.publish" } else { "assessment.publish_auto" };
+    let action = if reviewed_by.is_some() {
+        "assessment.publish"
+    } else {
+        "assessment.publish_auto"
+    };
     audit::append(
         conn,
-        &AuditEntry::new(actor, action).target("assessment", id).payload(json!({
-            "entity_id": entity_id.to_string(),
-            "tier": new_tier,
-            "previous_assessment_id": previous.as_ref().map(|(p, _, _, _)| p.to_string()),
-            "previous_tier": previous_tier,
-            "change_cause": cause.map(|c| c.as_str()),
-            "carried_forward": carried_forward,
-            "from_status": target.status,
-        })),
+        &AuditEntry::new(actor, action)
+            .target("assessment", id)
+            .payload(json!({
+                "entity_id": entity_id.to_string(),
+                "tier": new_tier,
+                "previous_assessment_id": previous.as_ref().map(|(p, _, _, _)| p.to_string()),
+                "previous_tier": previous_tier,
+                "change_cause": cause.map(|c| c.as_str()),
+                "carried_forward": carried_forward,
+                "from_status": target.status,
+            })),
     )
     .await?;
 
@@ -1051,10 +1116,16 @@ async fn do_publish(
     let old_class = propagation_class(previous_tier);
     let new_class = propagation_class(Some(new_tier));
     if old_class != new_class {
-        graph::enqueue_dependent_rescores(conn, entity_id, graph::FANOUT_HOP1_PRIORITY, Some(graph::FANOUT_HOP2_PRIORITY))
-            .await?;
+        graph::enqueue_dependent_rescores(
+            conn,
+            entity_id,
+            graph::FANOUT_HOP1_PRIORITY,
+            Some(graph::FANOUT_HOP2_PRIORITY),
+        )
+        .await?;
     } else if new_class != 0 && previous_reviewed != reviewed_by.is_some() {
-        graph::enqueue_dependent_rescores(conn, entity_id, graph::FANOUT_HOP2_PRIORITY, None).await?;
+        graph::enqueue_dependent_rescores(conn, entity_id, graph::FANOUT_HOP2_PRIORITY, None)
+            .await?;
     }
 
     crate::notify(conn, channels::PUBLIC_INVALIDATE, &entity_id.to_string()).await?;
@@ -1092,7 +1163,18 @@ pub async fn publish(
     note: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<()> {
-    do_publish(conn, id, actor, reviewed_by, second_reviewed_by, cause, note, now, false).await?;
+    do_publish(
+        conn,
+        id,
+        actor,
+        reviewed_by,
+        second_reviewed_by,
+        cause,
+        note,
+        now,
+        false,
+    )
+    .await?;
     Ok(())
 }
 
@@ -1113,7 +1195,18 @@ pub async fn publish_carried_forward(
     note: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<()> {
-    do_publish(conn, id, actor, Some(reviewed_by), second_reviewed_by, cause, note, now, true).await?;
+    do_publish(
+        conn,
+        id,
+        actor,
+        Some(reviewed_by),
+        second_reviewed_by,
+        cause,
+        note,
+        now,
+        true,
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO review_action (id, actor_id, action, target_type, target_id, reason, before, after, at)
          VALUES ($1, $2, 'carried_forward', 'assessment', $3, $4, $5, $6, $7)",
@@ -1137,7 +1230,13 @@ pub async fn publish_carried_forward(
 /// issues `NOTIFY bb_public_invalidate`. An `in_review` row can be withdrawn
 /// the same way (a reviewer rejecting it). Fails with [`Error::Conflict`] for
 /// any other status.
-pub async fn withdraw(conn: &mut Conn, id: AssessmentId, actor: &str, reason: &str, now: OffsetDateTime) -> Result<()> {
+pub async fn withdraw(
+    conn: &mut Conn,
+    id: AssessmentId,
+    actor: &str,
+    reason: &str,
+    now: OffsetDateTime,
+) -> Result<()> {
     let entity: Option<Uuid> = sqlx::query_scalar("SELECT entity_id FROM assessment WHERE id = $1")
         .bind(id.0)
         .fetch_optional(&mut *conn)
@@ -1146,15 +1245,19 @@ pub async fn withdraw(conn: &mut Conn, id: AssessmentId, actor: &str, reason: &s
     let entity_id = EntityId(entity.ok_or_else(|| Error::NotFound(format!("assessment {id}")))?);
     lock_entity(conn, entity_id).await?;
 
-    let row: Option<(String, i16, Option<i16>)> =
-        sqlx::query_as("SELECT status::text, tier, override_tier FROM assessment WHERE id = $1 FOR UPDATE")
-            .bind(id.0)
-            .fetch_optional(&mut *conn)
-            .await
-            .db()?;
-    let (status, tier, override_tier) = row.ok_or_else(|| Error::NotFound(format!("assessment {id}")))?;
+    let row: Option<(String, i16, Option<i16>)> = sqlx::query_as(
+        "SELECT status::text, tier, override_tier FROM assessment WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id.0)
+    .fetch_optional(&mut *conn)
+    .await
+    .db()?;
+    let (status, tier, override_tier) =
+        row.ok_or_else(|| Error::NotFound(format!("assessment {id}")))?;
     if status != "published" && status != "in_review" {
-        return Err(Error::Conflict(format!("assessment {id} is {status} and cannot be withdrawn")));
+        return Err(Error::Conflict(format!(
+            "assessment {id} is {status} and cannot be withdrawn"
+        )));
     }
     let effective = override_tier.unwrap_or(tier);
 
@@ -1171,12 +1274,14 @@ pub async fn withdraw(conn: &mut Conn, id: AssessmentId, actor: &str, reason: &s
 
     audit::append(
         conn,
-        &AuditEntry::new(actor, "assessment.withdraw").target("assessment", id).payload(json!({
-            "entity_id": entity_id.to_string(),
-            "tier": effective,
-            "from_status": status,
-            "reason": reason,
-        })),
+        &AuditEntry::new(actor, "assessment.withdraw")
+            .target("assessment", id)
+            .payload(json!({
+                "entity_id": entity_id.to_string(),
+                "tier": effective,
+                "from_status": status,
+                "reason": reason,
+            })),
     )
     .await?;
 
@@ -1192,7 +1297,8 @@ pub async fn withdraw(conn: &mut Conn, id: AssessmentId, actor: &str, reason: &s
         }
         crate::notify(conn, channels::PUBLIC_INVALIDATE, &entity_id.to_string()).await?;
     }
-    metrics::counter!("bb_assessment_transitions_total", "from" => status, "to" => "withdrawn").increment(1);
+    metrics::counter!("bb_assessment_transitions_total", "from" => status, "to" => "withdrawn")
+        .increment(1);
     Ok(())
 }
 
@@ -1200,7 +1306,13 @@ pub async fn withdraw(conn: &mut Conn, id: AssessmentId, actor: &str, reason: &s
 /// hidden from the public views; a hold on the entity's most recently
 /// published row also stops automatic publication ([`held`]). Appends the
 /// audit entry `assessment.publish_hold` and invalidates the public cache.
-pub async fn set_publish_hold(conn: &mut Conn, id: AssessmentId, actor: &str, hold: bool, now: OffsetDateTime) -> Result<()> {
+pub async fn set_publish_hold(
+    conn: &mut Conn,
+    id: AssessmentId,
+    actor: &str,
+    hold: bool,
+    now: OffsetDateTime,
+) -> Result<()> {
     let entity: Option<Uuid> = sqlx::query_scalar(
         "UPDATE assessment SET publish_hold = $2, updated_at = $3 WHERE id = $1 RETURNING entity_id",
     )
@@ -1316,7 +1428,10 @@ pub async fn refresh_due(
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|(id, tier)| (EntityId(id), tier)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(id, tier)| (EntityId(id), tier))
+        .collect())
 }
 
 /// In-scope entities that have documents but were never analysed, by
@@ -1335,5 +1450,8 @@ pub async fn backfill_candidates(conn: &mut Conn, limit: i64) -> Result<Vec<(Ent
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|(id, demand)| (EntityId(id), demand)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(id, demand)| (EntityId(id), demand))
+        .collect())
 }

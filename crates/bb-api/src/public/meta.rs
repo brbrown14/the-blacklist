@@ -32,12 +32,18 @@ pub async fn challenge(
     let purpose = match params.one("for")? {
         None => None,
         Some(p) => Some(Purpose::parse(p).ok_or_else(|| {
-            field_error("for", "unknown_value", "for must be request-analysis, tips or disputes.")
+            field_error(
+                "for",
+                "unknown_value",
+                "for must be request-analysis, tips or disputes.",
+            )
         })?),
     };
     let entity_id = match params.one("entity_id")? {
         None => None,
-        Some(id) => Some(parse_id(id).map_err(|_| field_error("entity_id", "invalid", "Must be a band ID."))?),
+        Some(id) => Some(
+            parse_id(id).map_err(|_| field_error("entity_id", "invalid", "Must be a band ID."))?,
+        ),
     };
     let now = s.app.clock.now();
     // A flooded entity's forms need a harder proof; the challenge must be
@@ -46,8 +52,14 @@ pub async fn challenge(
         (Some(Purpose::Tips | Purpose::Disputes), Some(id)) if s.challenge.enforced() => {
             let mut conn = bb_db::acquire(&s.app.public_pool).await?;
             let day = now.replace_time(time::Time::MIDNIGHT);
-            let counts =
-                repo::submission_counts(&mut conn, &client.hash, Some(id), day, now - time::Duration::hours(24)).await?;
+            let counts = repo::submission_counts(
+                &mut conn,
+                &client.hash,
+                Some(id),
+                day,
+                now - time::Duration::hours(24),
+            )
+            .await?;
             is_flooded(&counts)
         }
         _ => false,
@@ -70,7 +82,7 @@ pub async fn challenge(
 #[must_use]
 pub fn tiers_json(wording: &Wording) -> Vec<Value> {
     let mut tiers: Vec<&bb_core::taxonomy::TierWording> = wording.tier.iter().collect();
-    tiers.sort_by(|a, b| b.tier.cmp(&a.tier));
+    tiers.sort_by_key(|t| std::cmp::Reverse(t.tier));
     tiers
         .into_iter()
         .map(|t| {
@@ -91,18 +103,29 @@ pub fn change_causes_json(wording: &Wording) -> Vec<Value> {
     ChangeCause::ALL
         .iter()
         .map(|c| {
-            let label = wording.change_causes.get(c.as_str()).map_or(c.label(), String::as_str);
+            let label = wording
+                .change_causes
+                .get(c.as_str())
+                .map_or(c.label(), String::as_str);
             json!({"cause": c.as_str(), "label": label})
         })
         .collect()
 }
 
 fn string_map(map: &std::collections::BTreeMap<String, String>) -> Value {
-    Value::Object(map.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect::<Map<String, Value>>())
+    Value::Object(
+        map.iter()
+            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+            .collect::<Map<String, Value>>(),
+    )
 }
 
 /// `GET /api/v1/meta`
-pub async fn meta(State(s): State<PublicState>, RawQuery(raw): RawQuery, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn meta(
+    State(s): State<PublicState>,
+    RawQuery(raw): RawQuery,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     QueryParams::parse(raw.as_deref(), &[])?;
     let key = s.cache.entity_key("meta", Uuid::nil(), "");
     if let Some(hit) = s.cache.get(&key).await {
@@ -129,8 +152,10 @@ pub async fn meta(State(s): State<PublicState>, RawQuery(raw): RawQuery, headers
         // Before the first `maint.site_stats` run.
         None => Value::Null,
     };
-    let claim_types: Vec<Value> =
-        ClaimType::ALL.iter().map(|c| json!({"type": c.as_str(), "label": c.label()})).collect();
+    let claim_types: Vec<Value> = ClaimType::ALL
+        .iter()
+        .map(|c| json!({"type": c.as_str(), "label": c.label()}))
+        .collect();
     let cached = Cached::json(&json!({
         "tiers": tiers_json(wording),
         "states": {
@@ -159,7 +184,11 @@ pub async fn meta(State(s): State<PublicState>, RawQuery(raw): RawQuery, headers
 }
 
 /// `GET /api/v1/openapi.json`
-pub async fn openapi(State(s): State<PublicState>, RawQuery(raw): RawQuery, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn openapi(
+    State(s): State<PublicState>,
+    RawQuery(raw): RawQuery,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     QueryParams::parse(raw.as_deref(), &[])?;
     let cached = Cached::json(&crate::openapi::document(&s.origin()));
     Ok(respond(&headers, &cached, META_CACHE_CONTROL))
@@ -174,7 +203,9 @@ mod tests {
         let wording = Wording::from_toml(include_str!("../../../../config/wording.toml")).unwrap();
         let causes = change_causes_json(&wording);
         assert_eq!(causes.len(), ChangeCause::ALL.len());
-        assert!(causes.iter().all(|c| c["label"].as_str().is_some_and(|l| !l.is_empty())));
+        assert!(causes
+            .iter()
+            .all(|c| c["label"].as_str().is_some_and(|l| !l.is_empty())));
         let tiers = tiers_json(&wording);
         assert_eq!(tiers.len(), 5);
         assert_eq!(tiers[0]["tier"], 4);

@@ -189,13 +189,29 @@ export function ProbabilityBar({
     <div>
       <p className="text-xs text-slate-600">{title}</p>
       <div className="flex items-center gap-2">
-        <svg width={width} height={10} role="img" aria-label={`${title}: ${parts.map((p) => `${p.label} ${formatProbability(p.value)}`).join(", ")}`}>
+        <svg
+          width={width}
+          height={10}
+          role="img"
+          aria-label={`${title}: ${parts.map((p) => `${p.label} ${formatProbability(p.value)}`).join(", ")}`}
+        >
           <rect x={0} y={0} width={width} height={10} fill="#e2e8f0" />
           {parts.map((part) => {
             const w = total > 0 ? (Math.max(0, part.value) / total) * width : 0;
             const x = offset;
             offset += w;
-            return <rect key={part.label} x={x} y={0} width={w} height={10} fill={part.fill} stroke="#ffffff" strokeWidth={1} />;
+            return (
+              <rect
+                key={part.label}
+                x={x}
+                y={0}
+                width={w}
+                height={10}
+                fill={part.fill}
+                stroke="#ffffff"
+                strokeWidth={1}
+              />
+            );
           })}
         </svg>
         <span className="text-xs tabular-nums">
@@ -214,7 +230,9 @@ export function ProbabilityBar({
 export function VerifyScoresView({ scores }: { scores: VerifyScores }): ReactElement {
   // The scores are stored JSON passed through by the API: every part may be absent.
   const hasVerification =
-    scores.p_entail !== undefined || scores.p_neutral !== undefined || scores.p_contra !== undefined;
+    scores.p_entail !== undefined ||
+    scores.p_neutral !== undefined ||
+    scores.p_contra !== undefined;
   return (
     <div className="rounded border border-slate-300 bg-slate-50 p-2">
       {scores.hypothesis !== undefined ? (

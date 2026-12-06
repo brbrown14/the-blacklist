@@ -60,9 +60,16 @@ def read_shard(path: Path) -> list[Entry]:
             if not isinstance(key, str) or not isinstance(response, str):
                 raise DataError(f"{path}:{lineno}: key and response are required")
             request = raw.get("request")
-            entries.append(Entry(key, response, request if isinstance(request, dict) else None,
-                                 raw.get("prompt_tokens"), raw.get("completion_tokens"),
-                                 raw.get("latency_ms")))
+            entries.append(
+                Entry(
+                    key,
+                    response,
+                    request if isinstance(request, dict) else None,
+                    raw.get("prompt_tokens"),
+                    raw.get("completion_tokens"),
+                    raw.get("latency_ms"),
+                )
+            )
     return entries
 
 
@@ -71,8 +78,13 @@ def write_shard(path: Path, entries: list[Entry]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with zstandard.open(path, "wt", encoding="utf-8") as fh:
         for e in sorted(entries, key=lambda e: e.key):
-            row = {"key": e.key, "response": e.response, "prompt_tokens": e.prompt_tokens,
-                   "completion_tokens": e.completion_tokens, "latency_ms": e.latency_ms}
+            row = {
+                "key": e.key,
+                "response": e.response,
+                "prompt_tokens": e.prompt_tokens,
+                "completion_tokens": e.completion_tokens,
+                "latency_ms": e.latency_ms,
+            }
             if e.request is not None:
                 row["request"] = e.request
             fh.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")

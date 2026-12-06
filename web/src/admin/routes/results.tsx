@@ -117,7 +117,10 @@ function Dot({
     >
       <title>{`${row.name}: T${row.tier}, confidence ${row.confidence.toFixed(2)}, ${describeDot(row)}`}</title>
       {glyph.shape === "diamond" ? (
-        <path d={`M${x} ${y - r - 1} L${x + r + 1} ${y} L${x} ${y + r + 1} L${x - r - 1} ${y} Z`} {...common} />
+        <path
+          d={`M${x} ${y - r - 1} L${x + r + 1} ${y} L${x} ${y + r + 1} L${x - r - 1} ${y} Z`}
+          {...common}
+        />
       ) : (
         <circle cx={x} cy={y} r={r} {...common} />
       )}
@@ -162,9 +165,27 @@ function Lane({
   return (
     <g>
       {/* confidence bands: low < 0.40, medium < 0.70, high */}
-      <rect x={xOf(0)} y={top + 2} width={xOf(0.4) - xOf(0)} height={LANE_HEIGHT - 4} fill="#f1f5f9" />
-      <rect x={xOf(0.4)} y={top + 2} width={xOf(0.7) - xOf(0.4)} height={LANE_HEIGHT - 4} fill="#e2e8f0" />
-      <rect x={xOf(0.7)} y={top + 2} width={xOf(1) - xOf(0.7)} height={LANE_HEIGHT - 4} fill="#cbd5e1" />
+      <rect
+        x={xOf(0)}
+        y={top + 2}
+        width={xOf(0.4) - xOf(0)}
+        height={LANE_HEIGHT - 4}
+        fill="#f1f5f9"
+      />
+      <rect
+        x={xOf(0.4)}
+        y={top + 2}
+        width={xOf(0.7) - xOf(0.4)}
+        height={LANE_HEIGHT - 4}
+        fill="#e2e8f0"
+      />
+      <rect
+        x={xOf(0.7)}
+        y={top + 2}
+        width={xOf(1) - xOf(0.7)}
+        height={LANE_HEIGHT - 4}
+        fill="#cbd5e1"
+      />
       <line x1={0} x2={MAP_WIDTH} y1={top} y2={top} stroke="#64748b" />
       <text x={4} y={top + 20} fontSize="13" fontWeight="600" fill="#0f172a">
         T{tier}
@@ -186,7 +207,13 @@ function Lane({
                   fill="#475569"
                 />
                 {count > 0 ? (
-                  <text x={x + plotWidth / 40} y={top + LANE_HEIGHT - 7 - h} fontSize="8" textAnchor="middle" fill="#0f172a">
+                  <text
+                    x={x + plotWidth / 40}
+                    y={top + LANE_HEIGHT - 7 - h}
+                    fontSize="8"
+                    textAnchor="middle"
+                    fill="#0f172a"
+                  >
                     {count}
                   </text>
                 ) : null}
@@ -275,12 +302,15 @@ function SidePanel({
     <Panel title={row.name} className="w-96 shrink-0 self-start">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <TierBadge tier={row.tier} />
-        <Badge tone={row.reviewed ? "ok" : "neutral"}>{row.reviewed ? "reviewed" : "unreviewed"}</Badge>
+        <Badge tone={row.reviewed ? "ok" : "neutral"}>
+          {row.reviewed ? "reviewed" : "unreviewed"}
+        </Badge>
         {row.overridden ? <Badge tone="info">override</Badge> : null}
       </div>
       <p className="text-sm">
         {row.kind} · confidence {formatProbability(row.confidence)} · p {formatProbability(row.p)} ·{" "}
-        {TRAJECTORY_LABELS[row.trajectory ?? "none"].toLowerCase()} · scored {formatDateTime(row.scored_at)}
+        {TRAJECTORY_LABELS[row.trajectory ?? "none"].toLowerCase()} · scored{" "}
+        {formatDateTime(row.scored_at)}
       </p>
       <p className="mt-1 text-sm">Last change: {changeCauseLabel(row.last_change_cause)}</p>
       {row.review_reasons.length > 0 ? (
@@ -303,7 +333,8 @@ function SidePanel({
           <>
             <Disambiguation entity={bundle.data.entity} />
             <p className="mt-2 text-sm">
-              Fired rules: <span className="font-mono">{fired.length > 0 ? fired.join(", ") : "none"}</span>
+              Fired rules:{" "}
+              <span className="font-mono">{fired.length > 0 ? fired.join(", ") : "none"}</span>
             </p>
             {quotes.length > 0 ? (
               <>
@@ -321,7 +352,9 @@ function SidePanel({
                         {claim.quote}
                       </blockquote>
                       {claim.translation ? (
-                        <p className="pl-3 text-xs text-slate-700">Machine translation: {claim.translation}</p>
+                        <p className="pl-3 text-xs text-slate-700">
+                          Machine translation: {claim.translation}
+                        </p>
                       ) : null}
                     </li>
                   ))}
@@ -410,7 +443,9 @@ export function ResultsScreen({
   const [notice, setNotice] = useState<string | null>(null);
 
   const serverQuery = useMemo(() => toResultsQuery(search), [search]);
-  const list = usePaged(keys.results(serverQuery), (cursor) => listResults({ ...serverQuery, cursor }));
+  const list = usePaged(keys.results(serverQuery), (cursor) =>
+    listResults({ ...serverQuery, cursor }),
+  );
   const { hasMore, loadingMore, loadMore } = list;
 
   // The map shows all current results, but the API serves 100 rows per call:
@@ -525,7 +560,11 @@ export function ResultsScreen({
             <li key={tier} className="rounded border border-slate-300 bg-white px-3 py-2">
               <TierBadge tier={tier} compact />
               <div className="mt-1">
-                <Progress value={row?.reviewed ?? 0} max={row?.total ?? 0} label={`Tier ${tier} reviewed`} />
+                <Progress
+                  value={row?.reviewed ?? 0}
+                  max={row?.total ?? 0}
+                  label={`Tier ${tier} reviewed`}
+                />
               </div>
             </li>
           );
@@ -685,7 +724,8 @@ export function ResultsScreen({
       {list.isPending ? <Loading label="Loading results" /> : null}
       <p role="status" className="mb-2 text-sm text-slate-700">
         {rows.length} results shown
-        {loadingMore || (hasMore && autoLoad) ? " (loading more…)" : hasMore ? " (more exist)" : ""}.
+        {loadingMore || (hasMore && autoLoad) ? " (loading more…)" : hasMore ? " (more exist)" : ""}
+        .
         {hasMore && !autoLoad && !loadingMore ? (
           <>
             {" "}

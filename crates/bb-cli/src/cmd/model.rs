@@ -96,19 +96,29 @@ pub struct TrainArgs {
 pub async fn run(cmd: Cmd, ctx: &Ctx) -> anyhow::Result<()> {
     let env = ctx.env().await?;
     match cmd {
-        Cmd::List { stage, status, limit } => {
+        Cmd::List {
+            stage,
+            status,
+            limit,
+        } => {
             let stage = stage.map(|s| s.parse::<StageRole>()).transpose()?;
             let status = status.map(|s| s.parse::<ModelStatus>()).transpose()?;
             print_json(&registry::list(&env, stage, status, limit).await?)
         }
         Cmd::Show { version } => print_json(&registry::show(&env, &version).await?),
-        Cmd::Activate { version, reason, staff } => {
-            print_json(&registry::activate(&env, &version, staff.map(StaffId), &reason).await?)
+        Cmd::Activate {
+            version,
+            reason,
+            staff,
+        } => print_json(&registry::activate(&env, &version, staff.map(StaffId), &reason).await?),
+        Cmd::Approve {
+            version,
+            staff,
+            reason,
+        } => print_json(&registry::approve(&env, &version, StaffId(staff), &reason).await?),
+        Cmd::Reject { version, reason } => {
+            print_json(&registry::reject(&env, &version, None, &reason).await?)
         }
-        Cmd::Approve { version, staff, reason } => {
-            print_json(&registry::approve(&env, &version, StaffId(staff), &reason).await?)
-        }
-        Cmd::Reject { version, reason } => print_json(&registry::reject(&env, &version, None, &reason).await?),
         Cmd::Rollback { stage, reason } => {
             print_json(&registry::rollback(&env, stage.parse::<StageRole>()?, None, &reason).await?)
         }
@@ -133,16 +143,29 @@ async fn verify(env: &bb_db::Env) -> anyhow::Result<()> {
         // Downloads what is missing locally and checks the combined hash.
         match fetch_artefact(env.buckets.models.as_ref(), art, &cache).await {
             Ok(dir) if art.sha256.is_empty() => {
-                println!("{:<7} {:<28} files present, NO HASH in the registry  ({})", art.role, art.version, dir.display());
+                println!(
+                    "{:<7} {:<28} files present, NO HASH in the registry  ({})",
+                    art.role,
+                    art.version,
+                    dir.display()
+                );
             }
-            Ok(dir) => println!("{:<7} {:<28} ok  ({})", art.role, art.version, dir.display()),
+            Ok(dir) => println!(
+                "{:<7} {:<28} ok  ({})",
+                art.role,
+                art.version,
+                dir.display()
+            ),
             Err(e) => {
                 failed += 1;
                 println!("{:<7} {:<28} FAILED: {e}", art.role, art.version);
             }
         }
     }
-    anyhow::ensure!(failed == 0, "{failed} active model version(s) failed verification");
+    anyhow::ensure!(
+        failed == 0,
+        "{failed} active model version(s) failed verification"
+    );
     Ok(())
 }
 

@@ -154,10 +154,19 @@ fn pick(refs: &[DatedRef], latest: bool) -> Option<DatedRef> {
 #[must_use]
 pub fn compute(input: &TemporalInput<'_>) -> TemporalBlock {
     let scope: Vec<&ScoringClaim> = input.claims.iter().filter(|c| c.domain_enabled).collect();
-    let supporting: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_supporting(c)).collect();
+    let supporting: Vec<&ScoringClaim> =
+        scope.iter().copied().filter(|c| is_supporting(c)).collect();
     let refuting: Vec<&ScoringClaim> = scope.iter().copied().filter(|c| is_counter(c)).collect();
     let refs = |claims: &[&ScoringClaim]| -> Vec<DatedRef> {
-        claims.iter().filter_map(|c| dated(c).map(|date| DatedRef { date, claim_id: c.id })).collect()
+        claims
+            .iter()
+            .filter_map(|c| {
+                dated(c).map(|date| DatedRef {
+                    date,
+                    claim_id: c.id,
+                })
+            })
+            .collect()
     };
     let support_refs = refs(&supporting);
     let refute_refs = refs(&refuting);
@@ -178,11 +187,22 @@ pub fn compute(input: &TemporalInput<'_>) -> TemporalBlock {
     let mut unmatched = false;
     for c in scope.iter().filter(|c| {
         input.decisive.contains(&c.id)
-            && matches!(c.claim_type, ClaimType::MemberOrgMembership | ClaimType::Conviction | ClaimType::Statement)
+            && matches!(
+                c.claim_type,
+                ClaimType::MemberOrgMembership | ClaimType::Conviction | ClaimType::Statement
+            )
     }) {
-        let person = c.attributed_to.as_deref().map(match_form).filter(|n| !n.is_empty()).and_then(|needle| {
-            input.members.iter().find(|m| match_form(&m.name) == needle || m.alias_norms.iter().any(|a| match_form(a) == needle))
-        });
+        let person = c
+            .attributed_to
+            .as_deref()
+            .map(match_form)
+            .filter(|n| !n.is_empty())
+            .and_then(|needle| {
+                input.members.iter().find(|m| {
+                    match_form(&m.name) == needle
+                        || m.alias_norms.iter().any(|a| match_form(a) == needle)
+                })
+            });
         match person {
             Some(m) => {
                 if let Some(existing) = implicated.iter_mut().find(|i| i.person_id == m.person_id) {
@@ -190,7 +210,11 @@ pub fn compute(input: &TemporalInput<'_>) -> TemporalBlock {
                 } else {
                     implicated.push(ImplicatedMember {
                         person_id: m.person_id,
-                        left_year: if m.has_open_tenure { None } else { m.last_end.map(|d| d.year()) },
+                        left_year: if m.has_open_tenure {
+                            None
+                        } else {
+                            m.last_end.map(time::Date::year)
+                        },
                         claim_ids: vec![c.id],
                     });
                 }
@@ -198,10 +222,12 @@ pub fn compute(input: &TemporalInput<'_>) -> TemporalBlock {
             None => unmatched = true,
         }
     }
-    let members_departed = !implicated.is_empty() && !unmatched && implicated.iter().all(|m| m.left_year.is_some());
+    let members_departed =
+        !implicated.is_empty() && !unmatched && implicated.iter().all(|m| m.left_year.is_some());
 
     // Dormancy.
-    let window_start = input.as_of.year() - i32::try_from(input.dormancy_years).unwrap_or(i32::MAX / 2);
+    let window_start =
+        input.as_of.year() - i32::try_from(input.dormancy_years).unwrap_or(i32::MAX / 2);
     let recent_undated = supporting.iter().any(|c| {
         (c.effective_source == EffectiveSource::FirstSeen || dated(c).is_none())
             && c.doc_first_seen_at.date().year() > window_start
@@ -219,7 +245,9 @@ pub fn compute(input: &TemporalInput<'_>) -> TemporalBlock {
         "disavowed"
     } else if dormant {
         "dormant"
-    } else if input.tier.value() >= 2 && input.direct_evidence && earliest_support.is_some_and(|d| d.date.date >= new_cutoff)
+    } else if input.tier.value() >= 2
+        && input.direct_evidence
+        && earliest_support.is_some_and(|d| d.date.date >= new_cutoff)
     {
         "new"
     } else if input.tier.value() >= 2 && input.direct_evidence {
@@ -247,7 +275,11 @@ pub fn compute(input: &TemporalInput<'_>) -> TemporalBlock {
 // ---------------------------------------------------------------------------
 
 fn evidence_ids(cited: &[CitedClaim]) -> BTreeSet<ClaimId> {
-    cited.iter().filter(|c| matches!(c.role, ClaimRole::Decisive | ClaimRole::Supporting)).map(|c| c.claim_id).collect()
+    cited
+        .iter()
+        .filter(|c| matches!(c.role, ClaimRole::Decisive | ClaimRole::Supporting))
+        .map(|c| c.claim_id)
+        .collect()
 }
 
 fn association_keys(trace: &Value) -> BTreeSet<(String, String)> {
@@ -257,7 +289,10 @@ fn association_keys(trace: &Value) -> BTreeSet<(String, String)> {
         .map(|list| {
             list.iter()
                 .filter_map(|e| {
-                    Some((e.get("neighbour")?.as_str()?.to_owned(), e.get("relation")?.as_str()?.to_owned()))
+                    Some((
+                        e.get("neighbour")?.as_str()?.to_owned(),
+                        e.get("relation")?.as_str()?.to_owned(),
+                    ))
                 })
                 .collect()
         })
@@ -273,7 +308,11 @@ fn trace_str<'a>(a: &'a Assessment, path: &[&str]) -> Option<&'a str> {
 }
 
 fn trace_dormant(a: &Assessment) -> bool {
-    a.rule_trace.get("temporal").and_then(|t| t.get("dormant")).and_then(Value::as_bool).unwrap_or(false)
+    a.rule_trace
+        .get("temporal")
+        .and_then(|t| t.get("dormant"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 fn method_note(old: &Assessment, new: &Assessment) -> Option<String> {
@@ -294,7 +333,10 @@ fn method_note(old: &Assessment, new: &Assessment) -> Option<String> {
         let changed = new
             .model_versions
             .as_object()
-            .and_then(|m| m.iter().find(|(k, v)| old.model_versions.get(k.as_str()) != Some(*v)))
+            .and_then(|m| {
+                m.iter()
+                    .find(|(k, v)| old.model_versions.get(k.as_str()) != Some(*v))
+            })
             .map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or("updated")));
         return Some(match changed {
             Some(c) => format!("Analysis models updated ({c}); {suffix}"),
@@ -320,7 +362,9 @@ pub fn change_cause(
     new_cited: &[CitedClaim],
 ) -> (Option<ChangeCause>, Option<String>) {
     let trigger = trace_str(new, &["trigger_reason"]).unwrap_or("");
-    if matches!(trigger, "claim_review" | "override" | "dispute") || (new.override_tier.is_some() && old.override_tier != new.override_tier) {
+    if matches!(trigger, "claim_review" | "override" | "dispute")
+        || (new.override_tier.is_some() && old.override_tier != new.override_tier)
+    {
         return (Some(ChangeCause::ReviewDecision), None);
     }
     let old_traj = trace_str(old, &["temporal", "trajectory"]).unwrap_or("");
@@ -334,9 +378,11 @@ pub fn change_cause(
     let method = method_note(old, new);
     let old_ids = evidence_ids(old_cited);
     let new_ids = evidence_ids(new_cited);
-    let gained = new_cited
-        .iter()
-        .any(|c| new_ids.contains(&c.claim_id) && !old_ids.contains(&c.claim_id) && c.created_at > old.created_at);
+    let gained = new_cited.iter().any(|c| {
+        new_ids.contains(&c.claim_id)
+            && !old_ids.contains(&c.claim_id)
+            && c.created_at > old.created_at
+    });
     let gained_any = new_ids.difference(&old_ids).next().is_some();
     let lost = old_ids.difference(&new_ids).next().is_some();
     let version_run = trace_str(new, &["run_trigger"]) == Some("version_change");
@@ -371,7 +417,11 @@ mod tests {
     use super::*;
     use crate::features::testkit::{claim, in_year};
 
-    fn input<'a>(claims: &'a [ScoringClaim], decisive: &'a [ClaimId], members: &'a [Member]) -> TemporalInput<'a> {
+    fn input<'a>(
+        claims: &'a [ScoringClaim],
+        decisive: &'a [ClaimId],
+        members: &'a [Member],
+    ) -> TemporalInput<'a> {
         TemporalInput {
             claims,
             decisive,
@@ -388,7 +438,10 @@ mod tests {
 
     #[test]
     fn dormant_needs_old_evidence_and_recent_activity() {
-        let claims = [in_year(claim(1, T::Conviction, "a.example", R::Journalism), 2004)];
+        let claims = [in_year(
+            claim(1, T::Conviction, "a.example", R::Journalism),
+            2004,
+        )];
         let t = compute(&input(&claims, &[], &[]));
         assert!(t.dormant);
         assert_eq!(t.trajectory, "dormant");
@@ -398,7 +451,10 @@ mod tests {
         quiet.docs_last_24m = 1;
         assert!(!compute(&quiet).dormant);
 
-        let recent = [in_year(claim(1, T::Conviction, "a.example", R::Journalism), 2022)];
+        let recent = [in_year(
+            claim(1, T::Conviction, "a.example", R::Journalism),
+            2022,
+        )];
         let t = compute(&input(&recent, &[], &[]));
         assert!(!t.dormant);
         assert_eq!(t.trajectory, "active");
@@ -412,13 +468,19 @@ mod tests {
     fn undated_recent_claim_blocks_dormancy() {
         let mut undated = claim(2, T::Festival, "b.example", R::Journalism);
         undated.effective_source = EffectiveSource::FirstSeen;
-        let claims = [in_year(claim(1, T::Conviction, "a.example", R::Journalism), 2004), undated];
+        let claims = [
+            in_year(claim(1, T::Conviction, "a.example", R::Journalism), 2004),
+            undated,
+        ];
         assert!(!compute(&input(&claims, &[], &[])).dormant);
     }
 
     #[test]
     fn trajectory_order() {
-        let claims = [in_year(claim(1, T::Conviction, "a.example", R::Journalism), 2004)];
+        let claims = [in_year(
+            claim(1, T::Conviction, "a.example", R::Journalism),
+            2004,
+        )];
         let mut i = input(&claims, &[], &[]);
         i.disavowal = Disavowal::Contradicted;
         assert_eq!(compute(&i).trajectory, "contradicted_disavowal");
@@ -428,7 +490,10 @@ mod tests {
         assert_eq!(t.trajectory, "disavowed");
         assert!(!t.dormant);
 
-        let fresh = [in_year(claim(1, T::Conviction, "a.example", R::Journalism), 2026)];
+        let fresh = [in_year(
+            claim(1, T::Conviction, "a.example", R::Journalism),
+            2026,
+        )];
         assert_eq!(compute(&input(&fresh, &[], &[])).trajectory, "new");
         let mut none = input(&[], &[], &[]);
         none.tier = Tier::T0;
@@ -453,7 +518,13 @@ mod tests {
         assert!(t.members_departed);
         assert_eq!(t.implicated_members[0].left_year, Some(2012));
         assert!(t.public_json().get("implicated_members").is_none());
-        assert_eq!(t.internal_json()["implicated_members"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            t.internal_json()["implicated_members"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
 
         m.has_open_tenure = true;
         let members = [m];
@@ -511,14 +582,27 @@ mod tests {
         let late = datetime!(2026-09-01 00:00 UTC);
 
         let new = assessment(2, Tier::T3, json!({}));
-        let (c, _) = change_cause(&old, &[cited(1, early)], &new, &[cited(1, early), cited(2, late)]);
+        let (c, _) = change_cause(
+            &old,
+            &[cited(1, early)],
+            &new,
+            &[cited(1, early), cited(2, late)],
+        );
         assert_eq!(c, Some(ChangeCause::NewEvidence));
 
-        let (c, _) = change_cause(&old, &[cited(1, early), cited(2, early)], &new, &[cited(1, early)]);
+        let (c, _) = change_cause(
+            &old,
+            &[cited(1, early), cited(2, early)],
+            &new,
+            &[cited(1, early)],
+        );
         assert_eq!(c, Some(ChangeCause::EvidenceRemoved));
 
         let t1 = assessment(2, Tier::T1, json!({}));
-        assert_eq!(change_cause(&old, &[], &t1, &[]).0, Some(ChangeCause::Disavowal));
+        assert_eq!(
+            change_cause(&old, &[], &t1, &[]).0,
+            Some(ChangeCause::Disavowal)
+        );
 
         let mut method = assessment(2, Tier::T2, json!({}));
         method.model_versions = json!({"s3": "s3@bbb"});
@@ -526,14 +610,34 @@ mod tests {
         assert_eq!(c, Some(ChangeCause::MethodChange));
         assert!(note.unwrap().contains("s3@bbb"));
 
-        let dormant = assessment(2, Tier::T2, json!({"temporal": {"dormant": true, "trajectory": "dormant"}}));
-        assert_eq!(change_cause(&old, &[], &dormant, &[]).0, Some(ChangeCause::DormancyNoted));
+        let dormant = assessment(
+            2,
+            Tier::T2,
+            json!({"temporal": {"dormant": true, "trajectory": "dormant"}}),
+        );
+        assert_eq!(
+            change_cause(&old, &[], &dormant, &[]).0,
+            Some(ChangeCause::DormancyNoted)
+        );
 
-        let assoc = assessment(2, Tier::T2, json!({"association": [{"neighbour": "n", "relation": "split_with_flagged"}]}));
-        assert_eq!(change_cause(&old, &[], &assoc, &[]).0, Some(ChangeCause::AssociationChange));
+        let assoc = assessment(
+            2,
+            Tier::T2,
+            json!({"association": [{"neighbour": "n", "relation": "split_with_flagged"}]}),
+        );
+        assert_eq!(
+            change_cause(&old, &[], &assoc, &[]).0,
+            Some(ChangeCause::AssociationChange)
+        );
 
         let review = assessment(2, Tier::T2, json!({"trigger_reason": "claim_review"}));
-        assert_eq!(change_cause(&old, &[], &review, &[]).0, Some(ChangeCause::ReviewDecision));
-        assert_eq!(change_cause(&old, &[], &assessment(2, Tier::T2, json!({})), &[]).0, None);
+        assert_eq!(
+            change_cause(&old, &[], &review, &[]).0,
+            Some(ChangeCause::ReviewDecision)
+        );
+        assert_eq!(
+            change_cause(&old, &[], &assessment(2, Tier::T2, json!({})), &[]).0,
+            None
+        );
     }
 }

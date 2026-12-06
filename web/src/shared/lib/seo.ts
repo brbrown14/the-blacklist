@@ -19,9 +19,7 @@ export const ROBOTS_NOINDEX_FOLLOW = "noindex, follow";
 export const ROBOTS_NONE = "noindex, nofollow";
 
 export type RobotsDirective =
-  | typeof ROBOTS_INDEX
-  | typeof ROBOTS_NOINDEX_FOLLOW
-  | typeof ROBOTS_NONE;
+  typeof ROBOTS_INDEX | typeof ROBOTS_NOINDEX_FOLLOW | typeof ROBOTS_NONE;
 
 export interface RobotsInput {
   state: AnalysisState;

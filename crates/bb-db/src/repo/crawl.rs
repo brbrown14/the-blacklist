@@ -33,7 +33,11 @@ pub struct CrawlState {
 }
 
 /// One `(entity, connector)` state row.
-pub async fn get_state(conn: &mut Conn, entity_id: EntityId, connector: &str) -> Result<Option<CrawlState>> {
+pub async fn get_state(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    connector: &str,
+) -> Result<Option<CrawlState>> {
     sqlx::query_as(
         "SELECT entity_id, connector, last_fetched_at, next_due_at, last_status, consecutive_failures, gone
          FROM crawl_state WHERE entity_id = $1 AND connector = $2",
@@ -98,7 +102,12 @@ pub async fn upsert_state(conn: &mut Conn, s: &CrawlState) -> Result<()> {
 /// Marks a pair as queued: creates the row when missing, and pushes
 /// `next_due_at` to `hold_until` so the next ticks do not pick it again while
 /// its job waits.
-pub async fn mark_queued(conn: &mut Conn, entity_id: EntityId, connector: &str, hold_until: OffsetDateTime) -> Result<()> {
+pub async fn mark_queued(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    connector: &str,
+    hold_until: OffsetDateTime,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO crawl_state (entity_id, connector, next_due_at, last_status) VALUES ($1, $2, $3, 'queued')
          ON CONFLICT (entity_id, connector) DO UPDATE SET next_due_at = EXCLUDED.next_due_at",
@@ -113,7 +122,12 @@ pub async fn mark_queued(conn: &mut Conn, entity_id: EntityId, connector: &str, 
 }
 
 /// Moves `next_due_at` earlier (never later).
-pub async fn pull_due_forward(conn: &mut Conn, entity_id: Uuid, connector: &str, due: OffsetDateTime) -> Result<bool> {
+pub async fn pull_due_forward(
+    conn: &mut Conn,
+    entity_id: Uuid,
+    connector: &str,
+    due: OffsetDateTime,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE crawl_state SET next_due_at = $3
          WHERE entity_id = $1 AND connector = $2 AND NOT gone AND next_due_at IS NOT NULL AND next_due_at > $3",
@@ -163,7 +177,12 @@ pub async fn due_states(conn: &mut Conn, now: OffsetDateTime, limit: i64) -> Res
 
 /// Postpones due re-crawls of entities with no published assessment whose
 /// score is below `min_score` ("180 days, and only when score ≥ 0.15").
-pub async fn postpone_low_priority(conn: &mut Conn, now: OffsetDateTime, min_score: f32, days: i32) -> Result<u64> {
+pub async fn postpone_low_priority(
+    conn: &mut Conn,
+    now: OffsetDateTime,
+    min_score: f32,
+    days: i32,
+) -> Result<u64> {
     let n = sqlx::query(
         "UPDATE crawl_state cs SET next_due_at = $1 + make_interval(days => $3)
          FROM entity e
@@ -272,7 +291,8 @@ pub struct CrawlFeed {
     pub enabled: bool,
 }
 
-const FEED_COLS: &str = "id, connector, seed, extract(epoch FROM \"interval\")::float8 AS interval_secs, next_due_at, \
+const FEED_COLS: &str =
+    "id, connector, seed, extract(epoch FROM \"interval\")::float8 AS interval_secs, next_due_at, \
                          last_run_at, last_status, enabled";
 
 /// Enabled feeds that are due (a feed that never ran is due).
@@ -314,7 +334,12 @@ pub async fn feed_enqueued(conn: &mut Conn, id: Uuid, now: OffsetDateTime) -> Re
 }
 
 /// Records the outcome of a feed's discovery job, found by connector + seed.
-pub async fn feed_result(conn: &mut Conn, connector: &str, seed: &Value, status: &str) -> Result<()> {
+pub async fn feed_result(
+    conn: &mut Conn,
+    connector: &str,
+    seed: &Value,
+    status: &str,
+) -> Result<()> {
     sqlx::query("UPDATE crawl_feed SET last_status = $3 WHERE connector = $1 AND seed = $2")
         .bind(connector)
         .bind(seed)
@@ -328,7 +353,13 @@ pub async fn feed_result(conn: &mut Conn, connector: &str, seed: &Value, status:
 /// Inserts a feed or updates the interval of the existing one with the same
 /// connector and seed. `enabled` is applied only on insert. Returns `true`
 /// when the row was created.
-pub async fn upsert_feed(conn: &mut Conn, connector: &str, seed: &Value, interval_secs: f64, enabled: bool) -> Result<bool> {
+pub async fn upsert_feed(
+    conn: &mut Conn,
+    connector: &str,
+    seed: &Value,
+    interval_secs: f64,
+    enabled: bool,
+) -> Result<bool> {
     let updated = sqlx::query(
         "UPDATE crawl_feed SET \"interval\" = make_interval(secs => $3) WHERE connector = $1 AND seed = $2",
     )
@@ -364,7 +395,12 @@ pub async fn upsert_feed(conn: &mut Conn, connector: &str, seed: &Value, interva
 
 /// Counts one request against a daily budget. Returns `false` (and counts
 /// nothing) when `cap` is already used up. `cap = None` only counts.
-pub async fn budget_try_consume(conn: &mut Conn, scope: &str, day: Date, cap: Option<i32>) -> Result<bool> {
+pub async fn budget_try_consume(
+    conn: &mut Conn,
+    scope: &str,
+    day: Date,
+    cap: Option<i32>,
+) -> Result<bool> {
     if cap.is_some_and(|c| c <= 0) {
         return Ok(false);
     }
@@ -437,7 +473,11 @@ pub async fn flagged_entities(conn: &mut Conn, min_tier: i16) -> Result<Vec<(Uui
 
 /// Names of flagged entities for the recurring news queries:
 /// `(id, kind, canonical_name, tier)`.
-pub async fn flagged_names(conn: &mut Conn, min_tier: i16, kinds: &[String]) -> Result<Vec<(Uuid, String, String, i16)>> {
+pub async fn flagged_names(
+    conn: &mut Conn,
+    min_tier: i16,
+    kinds: &[String],
+) -> Result<Vec<(Uuid, String, String, i16)>> {
     sqlx::query_as(
         "SELECT e.id, e.kind::text, e.canonical_name, COALESCE(a.override_tier, a.tier)::smallint
          FROM assessment a JOIN entity e ON e.id = a.entity_id
@@ -456,7 +496,12 @@ pub async fn flagged_names(conn: &mut Conn, min_tier: i16, kinds: &[String]) -> 
 /// `member_of`, `split_with`, `released_on` and `played_at` neighbours,
 /// bands sharing a member, label-mates (labels with at most `label_cap`
 /// bands) and festival-mates (at most `festival_cap` acts).
-pub async fn one_hop(conn: &mut Conn, ids: &[Uuid], label_cap: i64, festival_cap: i64) -> Result<Vec<Uuid>> {
+pub async fn one_hop(
+    conn: &mut Conn,
+    ids: &[Uuid],
+    label_cap: i64,
+    festival_cap: i64,
+) -> Result<Vec<Uuid>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -555,11 +600,14 @@ pub async fn priority_inputs_page(
 
 /// Score inputs of one entity.
 pub async fn priority_input(conn: &mut Conn, entity_id: EntityId) -> Result<Option<PriorityInput>> {
-    sqlx::query_as(crate::dynsql(&format!("{} WHERE e.id = $1", priority_select())))
-        .bind(entity_id.0)
-        .fetch_optional(conn)
-        .await
-        .db()
+    sqlx::query_as(crate::dynsql(&format!(
+        "{} WHERE e.id = $1",
+        priority_select()
+    )))
+    .bind(entity_id.0)
+    .fetch_optional(conn)
+    .await
+    .db()
 }
 
 /// Writes scores; `ids[i]` gets `scores[i]`. Rows whose score would move by
@@ -584,12 +632,14 @@ pub async fn set_priorities(conn: &mut Conn, ids: &[Uuid], scores: &[f32]) -> Re
 
 /// Multiplies every positive `search_demand` by `factor` (rounding down).
 pub async fn decay_demand(conn: &mut Conn, factor: f64) -> Result<u64> {
-    let n = sqlx::query("UPDATE entity SET search_demand = floor(search_demand * $1)::int WHERE search_demand > 0")
-        .bind(factor.clamp(0.0, 1.0))
-        .execute(conn)
-        .await
-        .db()?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE entity SET search_demand = floor(search_demand * $1)::int WHERE search_demand > 0",
+    )
+    .bind(factor.clamp(0.0, 1.0))
+    .execute(conn)
+    .await
+    .db()?
+    .rows_affected();
     Ok(n)
 }
 
@@ -614,7 +664,12 @@ pub async fn set_job_payload(conn: &mut Conn, job_id: JobId, payload: &Value) ->
 /// or an open circuit breaker: waiting is not a failure. Returns `false` when
 /// the job is no longer held by `worker`. The handler must then return
 /// `JobOutcome::Done`; the queue's `finish` only touches rows it still holds.
-pub async fn defer_job(conn: &mut Conn, job_id: JobId, worker: &str, run_at: OffsetDateTime) -> Result<bool> {
+pub async fn defer_job(
+    conn: &mut Conn,
+    job_id: JobId,
+    worker: &str,
+    run_at: OffsetDateTime,
+) -> Result<bool> {
     let done = sqlx::query(
         "UPDATE job
             SET status = 'ready', attempts = GREATEST(attempts - 1, 0), run_at = $3,
@@ -645,7 +700,9 @@ pub struct AdvisoryLock {
 
 impl std::fmt::Debug for AdvisoryLock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AdvisoryLock").field("name", &self.name).finish()
+        f.debug_struct("AdvisoryLock")
+            .field("name", &self.name)
+            .finish()
     }
 }
 
@@ -659,12 +716,18 @@ impl AdvisoryLock {
             .fetch_one(&mut *conn)
             .await
             .db()?;
-        Ok(got.then(|| Self { conn, name: name.to_owned() }))
+        Ok(got.then(|| Self {
+            conn,
+            name: name.to_owned(),
+        }))
     }
 
     /// Whether the connection (and so the lock) is still alive.
     pub async fn is_alive(&mut self) -> bool {
-        sqlx::query("SELECT 1").execute(&mut *self.conn).await.is_ok()
+        sqlx::query("SELECT 1")
+            .execute(&mut *self.conn)
+            .await
+            .is_ok()
     }
 
     /// Releases the lock and returns the connection to the pool.

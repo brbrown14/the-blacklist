@@ -34,7 +34,11 @@ type CandidateRow = (Uuid, Uuid, String);
 
 fn candidates(rows: Vec<CandidateRow>) -> Vec<Candidate> {
     rows.into_iter()
-        .map(|(c, e, lang)| Candidate { chunk_id: ChunkId(c), entity_id: EntityId(e), lang })
+        .map(|(c, e, lang)| Candidate {
+            chunk_id: ChunkId(c),
+            entity_id: EntityId(e),
+            lang,
+        })
         .collect()
 }
 
@@ -59,7 +63,12 @@ pub async fn count_queued(conn: &mut Conn) -> Result<i64> {
 
 /// Uncertainty stream, part 1: chunks of recent runs ordered by the smallest
 /// decision margin the chain recorded (`run_chunk.stage_outputs ->> 'min_margin'`).
-pub async fn stream_uncertainty_margin(conn: &mut Conn, teacher_version: &str, since: OffsetDateTime, limit: i64) -> Result<Vec<Candidate>> {
+pub async fn stream_uncertainty_margin(
+    conn: &mut Conn,
+    teacher_version: &str,
+    since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<Candidate>> {
     let sql = format!(
         "SELECT x.chunk_id, x.entity_id, c.lang
          FROM (SELECT DISTINCT ON (rc.chunk_id, r.entity_id) rc.chunk_id, r.entity_id,
@@ -120,7 +129,12 @@ pub async fn stream_uncertainty_s1(
 /// system disagree (strong positive prior but no tier above 0; hard-negative
 /// candidate at T3/T4) or where a spot-check answer disagreed since
 /// `spot_since`.
-pub async fn stream_disagreement(conn: &mut Conn, teacher_version: &str, spot_since: OffsetDateTime, limit: i64) -> Result<Vec<Candidate>> {
+pub async fn stream_disagreement(
+    conn: &mut Conn,
+    teacher_version: &str,
+    spot_since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<Candidate>> {
     let sql = format!(
         "WITH ents AS (
            SELECT w.entity_id FROM weak_label w
@@ -161,7 +175,12 @@ pub async fn stream_disagreement(conn: &mut Conn, teacher_version: &str, spot_si
 
 /// Coverage stream, part 1: chunks of hard-negative candidates
 /// (`weak_label.signal LIKE 'hn_%'`), in a seeded pseudo-random order.
-pub async fn stream_coverage_hard_negative(conn: &mut Conn, teacher_version: &str, seed: &str, limit: i64) -> Result<Vec<Candidate>> {
+pub async fn stream_coverage_hard_negative(
+    conn: &mut Conn,
+    teacher_version: &str,
+    seed: &str,
+    limit: i64,
+) -> Result<Vec<Candidate>> {
     let sql = format!(
         "SELECT m.chunk_id, m.entity_id, c.lang
          FROM (SELECT DISTINCT w.entity_id FROM weak_label w
@@ -185,7 +204,12 @@ pub async fn stream_coverage_hard_negative(conn: &mut Conn, teacher_version: &st
 }
 
 /// Coverage stream, part 2: chunks in one under-represented language.
-pub async fn stream_coverage_lang(conn: &mut Conn, teacher_version: &str, lang: &str, limit: i64) -> Result<Vec<Candidate>> {
+pub async fn stream_coverage_lang(
+    conn: &mut Conn,
+    teacher_version: &str,
+    lang: &str,
+    limit: i64,
+) -> Result<Vec<Candidate>> {
     let sql = format!(
         "SELECT m.chunk_id, m.entity_id, c.lang
          FROM chunk c
@@ -213,7 +237,10 @@ pub async fn label_counts_by_lang(conn: &mut Conn) -> Result<Vec<(String, i64)>>
 }
 
 /// Languages present among chunks created since `since`, most frequent first.
-pub async fn recent_chunk_langs(conn: &mut Conn, since: OffsetDateTime) -> Result<Vec<(String, i64)>> {
+pub async fn recent_chunk_langs(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+) -> Result<Vec<(String, i64)>> {
     sqlx::query_as("SELECT lang, count(*) AS n FROM chunk WHERE created_at >= $1 GROUP BY lang ORDER BY n DESC, lang LIMIT 40")
         .bind(since)
         .fetch_all(conn)
@@ -222,7 +249,12 @@ pub async fn recent_chunk_langs(conn: &mut Conn, since: OffsetDateTime) -> Resul
 }
 
 /// Fresh stream: chunks created since `since`, newest first.
-pub async fn stream_fresh(conn: &mut Conn, teacher_version: &str, since: OffsetDateTime, limit: i64) -> Result<Vec<Candidate>> {
+pub async fn stream_fresh(
+    conn: &mut Conn,
+    teacher_version: &str,
+    since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<Candidate>> {
     let sql = format!(
         "SELECT m.chunk_id, m.entity_id, c.lang
          FROM chunk c
@@ -245,16 +277,24 @@ pub async fn stream_fresh(conn: &mut Conn, teacher_version: &str, since: OffsetD
 /// Planner estimate of the number of `chunk_mention` rows (for the random
 /// stream's sampling percentage). 0 when the table was never analysed.
 pub async fn mention_estimate(conn: &mut Conn) -> Result<f64> {
-    let n: Option<f32> = sqlx::query_scalar("SELECT reltuples FROM pg_class WHERE relname = 'chunk_mention' AND relkind = 'r'")
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let n: Option<f32> = sqlx::query_scalar(
+        "SELECT reltuples FROM pg_class WHERE relname = 'chunk_mention' AND relkind = 'r'",
+    )
+    .fetch_optional(conn)
+    .await
+    .db()?;
     Ok(f64::from(n.unwrap_or(0.0)).max(0.0))
 }
 
 /// Random stream: a Bernoulli sample of band mentions, in a seeded order.
 /// `percent` is the sampling percentage (0 < percent ≤ 100).
-pub async fn stream_random(conn: &mut Conn, teacher_version: &str, percent: f32, seed: &str, limit: i64) -> Result<Vec<Candidate>> {
+pub async fn stream_random(
+    conn: &mut Conn,
+    teacher_version: &str,
+    percent: f32,
+    seed: &str,
+    limit: i64,
+) -> Result<Vec<Candidate>> {
     // UNVERIFIED: PostgreSQL accepts a bind parameter as the TABLESAMPLE
     // argument (the grammar takes an expression list); not run here.
     let sql = format!(
@@ -445,7 +485,11 @@ pub async fn finish_label(
 }
 
 /// Finished teacher rows for one `(chunk, entity)`: `(id, located)`.
-pub async fn teacher_rows_for(conn: &mut Conn, chunk_id: ChunkId, entity_id: EntityId) -> Result<Vec<(TrainLabelId, Value)>> {
+pub async fn teacher_rows_for(
+    conn: &mut Conn,
+    chunk_id: ChunkId,
+    entity_id: EntityId,
+) -> Result<Vec<(TrainLabelId, Value)>> {
     let rows: Vec<(Uuid, Option<Value>)> = sqlx::query_as(
         "SELECT id, located FROM train_label
          WHERE chunk_id = $1 AND entity_id = $2 AND status IN ('kept', 'negative')",
@@ -463,7 +507,11 @@ pub async fn teacher_rows_for(conn: &mut Conn, chunk_id: ChunkId, entity_id: Ent
 
 /// Marks a teacher row as superseded by a review click. `action` is the
 /// `review_action` that carries the click, when one exists.
-pub async fn supersede(conn: &mut Conn, id: TrainLabelId, action: Option<ReviewActionId>) -> Result<bool> {
+pub async fn supersede(
+    conn: &mut Conn,
+    id: TrainLabelId,
+    action: Option<ReviewActionId>,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE train_label SET status = 'superseded_by_review', superseded_by = $2
          WHERE id = $1 AND status IN ('kept', 'negative')",
@@ -478,7 +526,11 @@ pub async fn supersede(conn: &mut Conn, id: TrainLabelId, action: Option<ReviewA
 }
 
 /// Teacher labels finished after `since` with one of `statuses`.
-pub async fn count_labels_since(conn: &mut Conn, since: Option<OffsetDateTime>, statuses: &[&str]) -> Result<i64> {
+pub async fn count_labels_since(
+    conn: &mut Conn,
+    since: Option<OffsetDateTime>,
+    statuses: &[&str],
+) -> Result<i64> {
     let statuses: Vec<String> = statuses.iter().map(|s| (*s).to_owned()).collect();
     sqlx::query_scalar(
         "SELECT count(*) FROM train_label
@@ -492,7 +544,10 @@ pub async fn count_labels_since(conn: &mut Conn, since: Option<OffsetDateTime>, 
 }
 
 /// Label counts by status since `since` (for the nightly log line).
-pub async fn label_status_counts(conn: &mut Conn, since: OffsetDateTime) -> Result<Vec<(String, i64)>> {
+pub async fn label_status_counts(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+) -> Result<Vec<(String, i64)>> {
     sqlx::query_as(
         "SELECT status::text, count(*) FROM train_label
          WHERE COALESCE(labelled_at, sampled_at) >= $1 GROUP BY status ORDER BY status",
@@ -570,7 +625,12 @@ pub struct ReviewedClaim {
 
 /// Claims with a reviewer decision newer than the keyset position
 /// `(after_time, after_id)`, oldest first.
-pub async fn reviewed_claims_after(conn: &mut Conn, after_time: OffsetDateTime, after_id: Uuid, limit: i64) -> Result<Vec<ReviewedClaim>> {
+pub async fn reviewed_claims_after(
+    conn: &mut Conn,
+    after_time: OffsetDateTime,
+    after_id: Uuid,
+    limit: i64,
+) -> Result<Vec<ReviewedClaim>> {
     let rows: Vec<ReviewedClaimRow> = sqlx::query_as(
         "SELECT x.id, x.entity_id, x.chunk_id, x.claim_type, x.polarity, x.quote_start, x.quote_end, x.review_status,
                 x.manual, x.as_of, c.text, c.lang, p.text AS prev_text,
@@ -686,9 +746,26 @@ pub struct RefExampleItem {
 }
 
 /// Reference examples of the given splits, newest first.
-pub async fn ref_examples(conn: &mut Conn, splits: &[&str], limit: i64) -> Result<Vec<RefExampleItem>> {
+pub async fn ref_examples(
+    conn: &mut Conn,
+    splits: &[&str],
+    limit: i64,
+) -> Result<Vec<RefExampleItem>> {
     let splits: Vec<String> = splits.iter().map(|s| (*s).to_owned()).collect();
-    type Row = (Uuid, Uuid, Uuid, String, String, Option<String>, Value, Value, Option<Uuid>, OffsetDateTime, String, String);
+    type Row = (
+        Uuid,
+        Uuid,
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Value,
+        Value,
+        Option<Uuid>,
+        OffsetDateTime,
+        String,
+        String,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT e.claim_id, e.entity_id, e.chunk_id, e.lang, e.decision, e.reason_code, e.labels, e.inputs,
                 e.review_action_id, e.as_of, e.split, c.text
@@ -726,8 +803,23 @@ pub async fn ref_examples(conn: &mut Conn, splits: &[&str], limit: i64) -> Resul
 
 /// Reference examples for one `(chunk, entity)` changed after `since`
 /// (supersession of teacher rows).
-pub async fn ref_examples_changed_since(conn: &mut Conn, since: OffsetDateTime, limit: i64) -> Result<Vec<RefExample>> {
-    type Row = (Uuid, Uuid, Uuid, String, String, Option<String>, Value, Value, Option<Uuid>, OffsetDateTime);
+pub async fn ref_examples_changed_since(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<RefExample>> {
+    type Row = (
+        Uuid,
+        Uuid,
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Value,
+        Value,
+        Option<Uuid>,
+        OffsetDateTime,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT claim_id, entity_id, chunk_id, lang, decision, reason_code, labels, inputs, review_action_id, as_of
          FROM ref_example WHERE updated_at > $1 ORDER BY updated_at, claim_id LIMIT $2",
@@ -791,7 +883,11 @@ fn ref_band(r: RefBandRow, origin: &str) -> RefBand {
 }
 
 /// Published assessments a reviewer signed off, changed after `since`.
-pub async fn reviewed_bands_since(conn: &mut Conn, since: OffsetDateTime, limit: i64) -> Result<Vec<RefBand>> {
+pub async fn reviewed_bands_since(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<RefBand>> {
     let rows: Vec<RefBandRow> = sqlx::query_as(
         "SELECT a.entity_id, COALESCE(a.override_tier, a.tier) AS tier, a.model_tier,
                 EXISTS (SELECT 1 FROM weak_label w WHERE w.entity_id = a.entity_id AND w.signal LIKE 'hn\\_%') AS hn,
@@ -811,7 +907,11 @@ pub async fn reviewed_bands_since(conn: &mut Conn, since: OffsetDateTime, limit:
 
 /// Bands whose published tier a spot-check answer confirmed (`agree`) after
 /// `since`.
-pub async fn spot_check_bands_since(conn: &mut Conn, since: OffsetDateTime, limit: i64) -> Result<Vec<RefBand>> {
+pub async fn spot_check_bands_since(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<RefBand>> {
     let rows: Vec<RefBandRow> = sqlx::query_as(
         "SELECT a.entity_id, COALESCE(a.override_tier, a.tier) AS tier, a.model_tier,
                 EXISTS (SELECT 1 FROM weak_label w WHERE w.entity_id = a.entity_id AND w.signal LIKE 'hn\\_%') AS hn,
@@ -829,7 +929,10 @@ pub async fn spot_check_bands_since(conn: &mut Conn, since: OffsetDateTime, limi
     .fetch_all(conn)
     .await
     .db()?;
-    Ok(rows.into_iter().map(|r| ref_band(r, "spot_check")).collect())
+    Ok(rows
+        .into_iter()
+        .map(|r| ref_band(r, "spot_check"))
+        .collect())
 }
 
 /// Inserts or replaces a band label (the later decision wins).
@@ -860,7 +963,17 @@ pub async fn upsert_ref_band(conn: &mut Conn, b: &RefBand) -> Result<()> {
 /// Band labels of the given splits: `(band, split)`.
 pub async fn ref_bands(conn: &mut Conn, splits: &[&str]) -> Result<Vec<(RefBand, String)>> {
     let splits: Vec<String> = splits.iter().map(|s| (*s).to_owned()).collect();
-    type Row = (Uuid, i16, Option<i16>, String, bool, Option<Uuid>, Value, OffsetDateTime, String);
+    type Row = (
+        Uuid,
+        i16,
+        Option<i16>,
+        String,
+        bool,
+        Option<Uuid>,
+        Value,
+        OffsetDateTime,
+        String,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT entity_id, tier, system_tier, origin, hard_negative, assessment_id, features, as_of, split
          FROM ref_band_split WHERE split = ANY($1) ORDER BY entity_id",
@@ -899,7 +1012,10 @@ pub async fn ref_band_split_counts(conn: &mut Conn) -> Result<Vec<(String, bool,
 }
 
 /// Reference examples changed after `since`.
-pub async fn count_ref_examples_since(conn: &mut Conn, since: Option<OffsetDateTime>) -> Result<i64> {
+pub async fn count_ref_examples_since(
+    conn: &mut Conn,
+    since: Option<OffsetDateTime>,
+) -> Result<i64> {
     sqlx::query_scalar("SELECT count(*) FROM ref_example WHERE updated_at > COALESCE($1, '-infinity'::timestamptz)")
         .bind(since)
         .fetch_one(conn)
@@ -909,11 +1025,13 @@ pub async fn count_ref_examples_since(conn: &mut Conn, since: Option<OffsetDateT
 
 /// Band labels changed after `since`.
 pub async fn count_ref_bands_since(conn: &mut Conn, since: Option<OffsetDateTime>) -> Result<i64> {
-    sqlx::query_scalar("SELECT count(*) FROM ref_band WHERE updated_at > COALESCE($1, '-infinity'::timestamptz)")
-        .bind(since)
-        .fetch_one(conn)
-        .await
-        .db()
+    sqlx::query_scalar(
+        "SELECT count(*) FROM ref_band WHERE updated_at > COALESCE($1, '-infinity'::timestamptz)",
+    )
+    .bind(since)
+    .fetch_one(conn)
+    .await
+    .db()
 }
 
 // ---------------------------------------------------------------------------
@@ -921,7 +1039,10 @@ pub async fn count_ref_bands_since(conn: &mut Conn, since: Option<OffsetDateTime
 // ---------------------------------------------------------------------------
 
 /// The group and split of an entity, when it has one.
-pub async fn ref_group_of(conn: &mut Conn, entity_id: EntityId) -> Result<Option<(String, String)>> {
+pub async fn ref_group_of(
+    conn: &mut Conn,
+    entity_id: EntityId,
+) -> Result<Option<(String, String)>> {
     sqlx::query_as(
         "SELECT g.id, g.split FROM ref_group_member m JOIN ref_group g ON g.id = m.group_id WHERE m.entity_id = $1",
     )
@@ -934,7 +1055,11 @@ pub async fn ref_group_of(conn: &mut Conn, entity_id: EntityId) -> Result<Option
 /// Groups of entities linked to `entity_id`: split or collaboration partners,
 /// bands sharing a member, entities with the same matching name, and bands on
 /// the same small label roster (≤ `max_roster` bands). Ordered by group ID.
-pub async fn linked_ref_groups(conn: &mut Conn, entity_id: EntityId, max_roster: i64) -> Result<Vec<(String, String)>> {
+pub async fn linked_ref_groups(
+    conn: &mut Conn,
+    entity_id: EntityId,
+    max_roster: i64,
+) -> Result<Vec<(String, String)>> {
     sqlx::query_as(
         "WITH linked AS (
            SELECT CASE WHEN e.src_id = $1 THEN e.dst_id ELSE e.src_id END AS other
@@ -967,7 +1092,13 @@ pub async fn linked_ref_groups(conn: &mut Conn, entity_id: EntityId, max_roster:
 
 /// Creates a group with its (frozen) split. A group that already exists is
 /// left as it is.
-pub async fn insert_ref_group(conn: &mut Conn, id: &str, split: &str, seed: i64, assigned_at: OffsetDateTime) -> Result<()> {
+pub async fn insert_ref_group(
+    conn: &mut Conn,
+    id: &str,
+    split: &str,
+    seed: i64,
+    assigned_at: OffsetDateTime,
+) -> Result<()> {
     sqlx::query("INSERT INTO ref_group (id, split, assigned_at, seed) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING")
         .bind(id)
         .bind(split)
@@ -980,7 +1111,11 @@ pub async fn insert_ref_group(conn: &mut Conn, id: &str, split: &str, seed: i64,
 }
 
 /// Adds an entity to a group. An entity that already has a group keeps it.
-pub async fn add_ref_group_member(conn: &mut Conn, group_id: &str, entity_id: EntityId) -> Result<bool> {
+pub async fn add_ref_group_member(
+    conn: &mut Conn,
+    group_id: &str,
+    entity_id: EntityId,
+) -> Result<bool> {
     let n = sqlx::query("INSERT INTO ref_group_member (group_id, entity_id) VALUES ($1, $2) ON CONFLICT (entity_id) DO NOTHING")
         .bind(group_id)
         .bind(entity_id.0)
@@ -1060,7 +1195,13 @@ fn train_run(r: TrainRunRow) -> Result<TrainRun> {
 
 /// Opens a run for `stage`, or returns the one that is already open
 /// (`requested` or `running`); at most one is open per stage.
-pub async fn open_train_run(conn: &mut Conn, id: Uuid, stage: StageRole, params: &Value, now: OffsetDateTime) -> Result<TrainRun> {
+pub async fn open_train_run(
+    conn: &mut Conn,
+    id: Uuid,
+    stage: StageRole,
+    params: &Value,
+    now: OffsetDateTime,
+) -> Result<TrainRun> {
     sqlx::query(
         "INSERT INTO train_run (id, stage, status, params, requested_at) VALUES ($1, $2, 'requested', $3, $4)
          ON CONFLICT DO NOTHING",
@@ -1091,16 +1232,22 @@ pub async fn open_train_run(conn: &mut Conn, id: Uuid, stage: StageRole, params:
 
 /// One run by ID.
 pub async fn get_train_run(conn: &mut Conn, id: Uuid) -> Result<Option<TrainRun>> {
-    let row: Option<TrainRunRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {TRAIN_RUN_COLS} FROM train_run WHERE id = $1")))
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let row: Option<TrainRunRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {TRAIN_RUN_COLS} FROM train_run WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .db()?;
     row.map(train_run).transpose()
 }
 
 /// The newest run of a stage with the given status.
-pub async fn last_train_run(conn: &mut Conn, stage: StageRole, status: &str) -> Result<Option<TrainRun>> {
+pub async fn last_train_run(
+    conn: &mut Conn,
+    stage: StageRole,
+    status: &str,
+) -> Result<Option<TrainRun>> {
     let row: Option<TrainRunRow> = sqlx::query_as(crate::dynsql(&format!(
         "SELECT {TRAIN_RUN_COLS} FROM train_run WHERE stage = $1 AND status = $2 ORDER BY requested_at DESC LIMIT 1"
     )))
@@ -1114,17 +1261,25 @@ pub async fn last_train_run(conn: &mut Conn, stage: StageRole, status: &str) -> 
 
 /// Recent runs, newest first.
 pub async fn list_train_runs(conn: &mut Conn, limit: i64) -> Result<Vec<TrainRun>> {
-    let rows: Vec<TrainRunRow> = sqlx::query_as(crate::dynsql(&format!("SELECT {TRAIN_RUN_COLS} FROM train_run ORDER BY requested_at DESC LIMIT $1")))
-        .bind(limit)
-        .fetch_all(conn)
-        .await
-        .db()?;
+    let rows: Vec<TrainRunRow> = sqlx::query_as(crate::dynsql(&format!(
+        "SELECT {TRAIN_RUN_COLS} FROM train_run ORDER BY requested_at DESC LIMIT $1"
+    )))
+    .bind(limit)
+    .fetch_all(conn)
+    .await
+    .db()?;
     rows.into_iter().map(train_run).collect()
 }
 
 /// Closes an open run from the worker side (timeout, missing candidate).
 /// Returns `false` when the run was already closed.
-pub async fn close_train_run(conn: &mut Conn, id: Uuid, status: &str, error: Option<&str>, now: OffsetDateTime) -> Result<bool> {
+pub async fn close_train_run(
+    conn: &mut Conn,
+    id: Uuid,
+    status: &str,
+    error: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<bool> {
     let n = sqlx::query(
         "UPDATE train_run SET status = $2, error = COALESCE($3, error), finished_at = $4
          WHERE id = $1 AND status IN ('requested', 'running')",
@@ -1145,12 +1300,14 @@ pub async fn close_train_run(conn: &mut Conn, id: Uuid, status: &str, error: Opt
 /// trainer for the stage named in a note of the form `train:<stage>`.
 /// Returns `false` (and writes nothing) when the mode is not `training`.
 pub async fn set_training_note(conn: &mut Conn, note: &str) -> Result<bool> {
-    let n = sqlx::query("UPDATE gpu_mode SET note = $1 WHERE desired = 'training' AND actual = 'training'")
-        .bind(note)
-        .execute(&mut *conn)
-        .await
-        .db()?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE gpu_mode SET note = $1 WHERE desired = 'training' AND actual = 'training'",
+    )
+    .bind(note)
+    .execute(&mut *conn)
+    .await
+    .db()?
+    .rows_affected();
     if n == 1 {
         crate::notify(conn, channels::GPU_MODE, "train").await?;
     }
@@ -1179,7 +1336,11 @@ pub struct TeacherEvalRow {
 }
 
 /// Finished teacher rows whose `located.split` equals `split`, newest first.
-pub async fn teacher_eval_rows(conn: &mut Conn, split: &str, limit: i64) -> Result<Vec<TeacherEvalRow>> {
+pub async fn teacher_eval_rows(
+    conn: &mut Conn,
+    split: &str,
+    limit: i64,
+) -> Result<Vec<TeacherEvalRow>> {
     let rows: Vec<(Uuid, Uuid, Uuid, String, String, Value)> = sqlx::query_as(
         "SELECT t.id, t.chunk_id, t.entity_id, t.lang, c.text, t.located
          FROM train_label t
@@ -1240,7 +1401,12 @@ pub async fn churn_sample(conn: &mut Conn, random_n: i64, seed: &str) -> Result<
     .db()?;
     Ok(rows
         .into_iter()
-        .map(|r| ChurnBand { entity_id: EntityId(r.0), tier: r.1, features: r.2, reviewed: r.3 })
+        .map(|r| ChurnBand {
+            entity_id: EntityId(r.0),
+            tier: r.1,
+            features: r.2,
+            reviewed: r.3,
+        })
         .collect())
 }
 
@@ -1273,7 +1439,17 @@ pub async fn usable_claims(conn: &mut Conn, entity_ids: &[EntityId]) -> Result<V
         return Ok(Vec::new());
     }
     let raw: Vec<Uuid> = entity_ids.iter().map(|e| e.0).collect();
-    type Row = (Uuid, Uuid, Uuid, String, String, i32, i32, String, Option<String>);
+    type Row = (
+        Uuid,
+        Uuid,
+        Uuid,
+        String,
+        String,
+        i32,
+        i32,
+        String,
+        Option<String>,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT cl.id, cl.subject_entity_id, cl.chunk_id, cl.claim_type::text, cl.polarity::text,
                 cl.quote_start, cl.quote_end, c.text, p.text
@@ -1309,7 +1485,12 @@ pub async fn usable_claims(conn: &mut Conn, entity_ids: &[EntityId]) -> Result<V
 
 /// Active entities with at least one S1-positive chunk (`p_relevant ≥ theta1`)
 /// or at least one claim, after the keyset position `after`, in ID order.
-pub async fn entities_for_reextract(conn: &mut Conn, after: Option<EntityId>, theta1: f32, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn entities_for_reextract(
+    conn: &mut Conn,
+    after: Option<EntityId>,
+    theta1: f32,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "SELECT e.id FROM entity e
          WHERE e.status = 'active' AND ($1::uuid IS NULL OR e.id > $1)
@@ -1329,7 +1510,11 @@ pub async fn entities_for_reextract(conn: &mut Conn, after: Option<EntityId>, th
 
 /// Active entities with a live assessment, after `after`, in ID order (a new
 /// scorer re-scores these).
-pub async fn entities_for_rescore(conn: &mut Conn, after: Option<EntityId>, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn entities_for_rescore(
+    conn: &mut Conn,
+    after: Option<EntityId>,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "SELECT e.id FROM entity e
          WHERE e.status = 'active' AND ($1::uuid IS NULL OR e.id > $1)
@@ -1368,7 +1553,11 @@ pub struct DriftRow {
 
 /// Random-stream teacher rows labelled since `since`, with the student's
 /// stored outputs.
-pub async fn drift_rows(conn: &mut Conn, since: OffsetDateTime, limit: i64) -> Result<Vec<DriftRow>> {
+pub async fn drift_rows(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<DriftRow>> {
     let rows: Vec<(Uuid, String, Value, Option<f32>, Option<Value>)> = sqlx::query_as(
         "SELECT t.id, t.lang, t.located, s1.p_relevant, so.stage_outputs
          FROM train_label t
@@ -1390,12 +1579,22 @@ pub async fn drift_rows(conn: &mut Conn, since: OffsetDateTime, limit: i64) -> R
     .db()?;
     Ok(rows
         .into_iter()
-        .map(|r| DriftRow { id: TrainLabelId(r.0), lang: r.1, located: r.2, p_relevant: r.3, stage_outputs: r.4 })
+        .map(|r| DriftRow {
+            id: TrainLabelId(r.0),
+            lang: r.1,
+            located: r.2,
+            p_relevant: r.3,
+            stage_outputs: r.4,
+        })
         .collect())
 }
 
 /// `(positive, total)` S1 decisions cached since `since` at threshold `theta1`.
-pub async fn s1_positive_rate(conn: &mut Conn, since: OffsetDateTime, theta1: f32) -> Result<(i64, i64)> {
+pub async fn s1_positive_rate(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+    theta1: f32,
+) -> Result<(i64, i64)> {
     sqlx::query_as("SELECT count(*) FILTER (WHERE p_relevant >= $2), count(*) FROM chunk_relevance WHERE scored_at >= $1")
         .bind(since)
         .bind(theta1)
@@ -1406,10 +1605,11 @@ pub async fn s1_positive_rate(conn: &mut Conn, since: OffsetDateTime, theta1: f3
 
 /// Time of the most recent promotion of any stage.
 pub async fn last_promotion(conn: &mut Conn) -> Result<Option<OffsetDateTime>> {
-    let t: Option<Option<OffsetDateTime>> = sqlx::query_scalar("SELECT max(promoted_at) FROM model_version")
-        .fetch_optional(conn)
-        .await
-        .db()?;
+    let t: Option<Option<OffsetDateTime>> =
+        sqlx::query_scalar("SELECT max(promoted_at) FROM model_version")
+            .fetch_optional(conn)
+            .await
+            .db()?;
     Ok(t.flatten())
 }
 
@@ -1418,7 +1618,10 @@ pub async fn last_promotion(conn: &mut Conn) -> Result<Option<OffsetDateTime>> {
 // ---------------------------------------------------------------------------
 
 /// Expires unanswered spot checks issued before `before`; returns their IDs.
-pub async fn expire_spot_checks(conn: &mut Conn, before: OffsetDateTime) -> Result<Vec<SpotCheckId>> {
+pub async fn expire_spot_checks(
+    conn: &mut Conn,
+    before: OffsetDateTime,
+) -> Result<Vec<SpotCheckId>> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE spot_check SET expired = true
          WHERE answered_at IS NULL AND NOT expired AND issued_at < $1
@@ -1432,7 +1635,10 @@ pub async fn expire_spot_checks(conn: &mut Conn, before: OffsetDateTime) -> Resu
 }
 
 /// Spot checks issued since `since`, per stream.
-pub async fn spot_checks_issued_since(conn: &mut Conn, since: OffsetDateTime) -> Result<Vec<(String, i64)>> {
+pub async fn spot_checks_issued_since(
+    conn: &mut Conn,
+    since: OffsetDateTime,
+) -> Result<Vec<(String, i64)>> {
     sqlx::query_as("SELECT stream, count(*) FROM spot_check WHERE issued_at >= $1 GROUP BY stream ORDER BY stream")
         .bind(since)
         .fetch_all(conn)
@@ -1442,7 +1648,13 @@ pub async fn spot_checks_issued_since(conn: &mut Conn, since: OffsetDateTime) ->
 
 /// Unreviewed published bands at `tier` with at least one linked document
 /// and no spot check since `not_since`, in a seeded order.
-pub async fn pick_spot_check_tier(conn: &mut Conn, tier: i16, seed: &str, not_since: OffsetDateTime, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn pick_spot_check_tier(
+    conn: &mut Conn,
+    tier: i16,
+    seed: &str,
+    not_since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "SELECT a.entity_id FROM assessment a
          WHERE a.status = 'published' AND COALESCE(a.override_tier, a.tier) = $1 AND a.reviewed_by IS NULL
@@ -1463,7 +1675,12 @@ pub async fn pick_spot_check_tier(conn: &mut Conn, tier: i16, seed: &str, not_si
 
 /// Hard-negative candidates (`hn_*` weak label) with an unreviewed published
 /// assessment and no spot check since `not_since`, in a seeded order.
-pub async fn pick_spot_check_hard_negative(conn: &mut Conn, seed: &str, not_since: OffsetDateTime, limit: i64) -> Result<Vec<EntityId>> {
+pub async fn pick_spot_check_hard_negative(
+    conn: &mut Conn,
+    seed: &str,
+    not_since: OffsetDateTime,
+    limit: i64,
+) -> Result<Vec<EntityId>> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "SELECT a.entity_id FROM assessment a
          WHERE a.status = 'published' AND a.reviewed_by IS NULL
@@ -1482,7 +1699,11 @@ pub async fn pick_spot_check_hard_negative(conn: &mut Conn, seed: &str, not_sinc
 }
 
 /// Of `ids`, the finished teacher rows that never had a spot check.
-pub async fn teacher_rows_without_spot_check(conn: &mut Conn, ids: &[TrainLabelId], limit: i64) -> Result<Vec<TrainLabelId>> {
+pub async fn teacher_rows_without_spot_check(
+    conn: &mut Conn,
+    ids: &[TrainLabelId],
+    limit: i64,
+) -> Result<Vec<TrainLabelId>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -1513,7 +1734,9 @@ pub async fn insert_spot_check(
     issued_at: OffsetDateTime,
 ) -> Result<()> {
     if entity_id.is_some() == train_label_id.is_some() {
-        return Err(Error::Invalid("a spot check targets exactly one of entity and train_label".into()));
+        return Err(Error::Invalid(
+            "a spot check targets exactly one of entity and train_label".into(),
+        ));
     }
     sqlx::query("INSERT INTO spot_check (id, stream, entity_id, train_label_id, issued_at) VALUES ($1, $2, $3, $4, $5)")
         .bind(id.0)

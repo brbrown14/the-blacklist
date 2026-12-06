@@ -37,8 +37,8 @@ export const methodologyAfterTiers: readonly ContentSection[] = [
       {
         kind: "ul",
         items: [
-          "\"No evidence found\" is a statement about a search, not about a band. It says what was checked and when, and it does not mean that no ties exist.",
-          "\"Associations / concerns\" records documented links, such as a shared label or a split release. It does not mean that the band shares the views of those it is linked to.",
+          '"No evidence found" is a statement about a search, not about a band. It says what was checked and when, and it does not mean that no ties exist.',
+          '"Associations / concerns" records documented links, such as a shared label or a split release. It does not mean that the band shares the views of those it is linked to.',
           "A band that has not been analysed has no rating at all. Nothing can be concluded from that.",
           "Confidence describes how complete and consistent the evidence is, not how serious the rating is.",
         ],
@@ -54,13 +54,29 @@ export const methodologyAfterTiers: readonly ContentSection[] = [
         caption: "Sources and what they are used for",
         head: ["Source", "Used for", "Weight"],
         rows: [
-          ["MusicBrainz, Wikidata", "Identity of bands, members, labels and releases", "Reference data"],
+          [
+            "MusicBrainz, Wikidata",
+            "Identity of bands, members, labels and releases",
+            "Reference data",
+          ],
           ["Discogs", "Labels, credits, split releases", "Reference data"],
           ["Metal Archives", "Line-ups, labels, splits, lyrical themes", "Reference data"],
-          ["Wikipedia (many languages)", "Prose about controversies, with its own references", "Reference data"],
+          [
+            "Wikipedia (many languages)",
+            "Prose about controversies, with its own references",
+            "Reference data",
+          ],
           ["News articles", "Reporting, court coverage, cancellations", "Journalism"],
-          ["Research organisations", "Researched profiles of scenes and groups", "Research; weighted, not trusted blindly"],
-          ["Bandcamp, Bluesky", "Label rosters and the band's own statements", "The band's own channel"],
+          [
+            "Research organisations",
+            "Researched profiles of scenes and groups",
+            "Research; weighted, not trusted blindly",
+          ],
+          [
+            "Bandcamp, Bluesky",
+            "Label rosters and the band's own statements",
+            "The band's own channel",
+          ],
           ["Last.fm tags, Reddit", "Leads for research only", "Crowd signal; low weight"],
         ],
       },
@@ -129,17 +145,17 @@ export const methodologyAfterTiers: readonly ContentSection[] = [
       {
         kind: "ul",
         items: [
-          "Association alone never produces more than \"Associations / concerns\".",
-          "\"Explicit\" needs explicit material from the band itself, documented by at least two independent sources.",
-          "\"Documented ties\" needs a direct tie, such as a member's membership of an extremist organisation, a relevant conviction, or repeated releases or appearances with explicitly Nazi labels or festivals.",
-          "\"Past ties, disavowed\" needs documented past ties and a later, dated, public disavowal by the band.",
+          'Association alone never produces more than "Associations / concerns".',
+          '"Explicit" needs explicit material from the band itself, documented by at least two independent sources.',
+          '"Documented ties" needs a direct tie, such as a member\'s membership of an extremist organisation, a relevant conviction, or repeated releases or appearances with explicitly Nazi labels or festivals.',
+          '"Past ties, disavowed" needs documented past ties and a later, dated, public disavowal by the band.',
           "An allegation that a source merely reports, without evidence, is shown as an allegation and cannot raise a rating.",
           "A denial or disavowal is shown wherever the related claim is shown.",
         ],
       },
       {
         kind: "p",
-        text: "Each band page lists, under \"Why this rating\", the rules that applied and the evidence items they rest on.",
+        text: 'Each band page lists, under "Why this rating", the rules that applied and the evidence items they rest on.',
       },
     ],
   },
@@ -220,7 +236,7 @@ export const methodologyAfterTiers: readonly ContentSection[] = [
     blocks: [
       {
         kind: "p",
-        text: "Anyone can report an error with \"Dispute this\" on a band page, without an account. Disputes are decided within 14 days. The corrections page describes the process and lists rating changes.",
+        text: 'Anyone can report an error with "Dispute this" on a band page, without an account. Disputes are decided within 14 days. The corrections page describes the process and lists rating changes.',
       },
     ],
   },
@@ -258,7 +274,7 @@ export const aboutSections: readonly ContentSection[] = [
       {
         kind: "ul",
         items: [
-          "An error in a rating or an evidence item: use \"Dispute this\" on the band page.",
+          'An error in a rating or an evidence item: use "Dispute this" on the band page.',
           "A source we should read: use the tip form.",
           "A privacy request: use the dispute form and say so in your text, or write to the contact address.",
           "Security reports and requests to stop crawling a site: write to the contact address.",
@@ -276,7 +292,7 @@ export const correctionsSections: readonly ContentSection[] = [
       {
         kind: "ol",
         items: [
-          "Anyone can report an error through \"Dispute this\" on a band page or the contact address. No account is needed.",
+          'Anyone can report an error through "Dispute this" on a band page or the contact address. No account is needed.',
           "What counts as an error: the wrong band (a namesake), a misquoted or mistranslated source, a source that does not say what the claim says, outdated information (a later disavowal or a correction by the source), factual identity errors, and a source that has itself been retracted.",
           "What we do: a reviewer checks the claim against the archived page and any new material. Outcomes: claim removed, claim kept, claim re-typed, rating changed, or band analysed again.",
           "Speed: acknowledgement within 3 days, decision within 14 days. Clear errors on tier 3 or tier 4 ratings are corrected at once, and the rating is unpublished while the rest is checked.",
@@ -296,14 +312,46 @@ export const correctionsSections: readonly ContentSection[] = [
         caption: "Steps of a dispute",
         head: ["Step", "Deadline", "What happens"],
         rows: [
-          ["Acknowledgement", "3 days", "You receive what happens next, if you gave a contact address. The reference is shown when you submit."],
-          ["Triage", "3 days", "The dispute is sorted: wrong band, wrong content, outdated, privacy request or legal notice. Abusive and duplicate submissions are closed."],
-          ["Interim measure", "At triage", "For tier 3 and tier 4: if the dispute raises a plausible, specific error, the page shows that the rating is under review. If it shows a clear error, the rating is unpublished at once."],
-          ["Decision", "14 days from submission", "Taken by a reviewer who did not publish the original rating, where a second reviewer exists."],
-          ["Extension", "Once, 14 more days", "Only with a reason sent to you, for example for sources in other languages or while waiting for a source's own correction."],
-          ["Reply", "With the decision", "The outcome and the reasons, naming the claims concerned."],
-          ["Further review", "30 days after the reply", "One request for a second look. After that, only new evidence reopens a case."],
-          ["Privacy requests", "30 days by law, 14 days as our target", "Handled as described in the privacy notice."],
+          [
+            "Acknowledgement",
+            "3 days",
+            "You receive what happens next, if you gave a contact address. The reference is shown when you submit.",
+          ],
+          [
+            "Triage",
+            "3 days",
+            "The dispute is sorted: wrong band, wrong content, outdated, privacy request or legal notice. Abusive and duplicate submissions are closed.",
+          ],
+          [
+            "Interim measure",
+            "At triage",
+            "For tier 3 and tier 4: if the dispute raises a plausible, specific error, the page shows that the rating is under review. If it shows a clear error, the rating is unpublished at once.",
+          ],
+          [
+            "Decision",
+            "14 days from submission",
+            "Taken by a reviewer who did not publish the original rating, where a second reviewer exists.",
+          ],
+          [
+            "Extension",
+            "Once, 14 more days",
+            "Only with a reason sent to you, for example for sources in other languages or while waiting for a source's own correction.",
+          ],
+          [
+            "Reply",
+            "With the decision",
+            "The outcome and the reasons, naming the claims concerned.",
+          ],
+          [
+            "Further review",
+            "30 days after the reply",
+            "One request for a second look. After that, only new evidence reopens a case.",
+          ],
+          [
+            "Privacy requests",
+            "30 days by law, 14 days as our target",
+            "Handled as described in the privacy notice.",
+          ],
         ],
       },
       {
@@ -332,15 +380,51 @@ export const takedownSections: readonly ContentSection[] = [
         caption: "Unpublishing criteria",
         head: ["Criterion", "Who decides", "Speed"],
         rows: [
-          ["An error about the subject is established or strongly suspected (a namesake, a wrong merge of two bands)", "Any reviewer", "Immediately"],
-          ["The quote of a decisive claim is not on the archived page, or the archived copy fails its integrity check", "Automatic check and a reviewer", "Immediately"],
-          ["A tier 1, 3 or 4 rating is found published without a recorded review", "Automatic check", "Immediately"],
-          ["The only sources for a tier 3 or tier 4 rating are retracted, or no longer meet the independence requirement", "Reviewer", "Within 24 hours"],
-          ["A credible, specific legal notice (cease-and-desist letter, court order)", "Administrator, with counsel", "Within 24 hours, pending assessment"],
-          ["A credible threat to a person's physical security arising from the page", "Administrator", "Immediately"],
-          ["An erasure request or objection is upheld", "Administrator", "Within the statutory period"],
-          ["Suspected tampering with ratings, claims or the audit record", "Administrator", "All affected ratings, immediately"],
-          ["A systemic fault is found in a version of the rules, a model or the summary templates", "Administrator", "All tier 3 and tier 4 ratings produced by that version, until re-scored and reviewed again"],
+          [
+            "An error about the subject is established or strongly suspected (a namesake, a wrong merge of two bands)",
+            "Any reviewer",
+            "Immediately",
+          ],
+          [
+            "The quote of a decisive claim is not on the archived page, or the archived copy fails its integrity check",
+            "Automatic check and a reviewer",
+            "Immediately",
+          ],
+          [
+            "A tier 1, 3 or 4 rating is found published without a recorded review",
+            "Automatic check",
+            "Immediately",
+          ],
+          [
+            "The only sources for a tier 3 or tier 4 rating are retracted, or no longer meet the independence requirement",
+            "Reviewer",
+            "Within 24 hours",
+          ],
+          [
+            "A credible, specific legal notice (cease-and-desist letter, court order)",
+            "Administrator, with counsel",
+            "Within 24 hours, pending assessment",
+          ],
+          [
+            "A credible threat to a person's physical security arising from the page",
+            "Administrator",
+            "Immediately",
+          ],
+          [
+            "An erasure request or objection is upheld",
+            "Administrator",
+            "Within the statutory period",
+          ],
+          [
+            "Suspected tampering with ratings, claims or the audit record",
+            "Administrator",
+            "All affected ratings, immediately",
+          ],
+          [
+            "A systemic fault is found in a version of the rules, a model or the summary templates",
+            "Administrator",
+            "All tier 3 and tier 4 ratings produced by that version, until re-scored and reviewed again",
+          ],
         ],
       },
     ],

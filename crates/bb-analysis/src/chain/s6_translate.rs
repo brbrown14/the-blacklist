@@ -50,7 +50,9 @@ pub async fn translate_faithful(
     if translation.is_empty() {
         return Ok(None);
     }
-    let vectors = embedder.embed(&[quote.to_owned(), translation.clone()]).await?;
+    let vectors = embedder
+        .embed(&[quote.to_owned(), translation.clone()])
+        .await?;
     let similarity = match (vectors.first(), vectors.get(1)) {
         (Some(a), Some(b)) => cosine(a, b),
         _ => 0.0,
@@ -58,7 +60,12 @@ pub async fn translate_faithful(
     if faithful(similarity, theta_tr) {
         Ok(Some(translation))
     } else {
-        tracing::debug!(similarity, theta_tr, lang, "S6 translation below the faithfulness threshold");
+        tracing::debug!(
+            similarity,
+            theta_tr,
+            lang,
+            "S6 translation below the faithfulness threshold"
+        );
         Ok(None)
     }
 }
@@ -82,10 +89,17 @@ mod tests {
         let emb = FakeEmbedder::new(256);
         let quote = "Zespół został skazany za teksty neonazistowskie w roku 2004";
         // The fake repeats the source text, so the vectors are close.
-        let kept = translate_faithful(&tr, &emb, quote, "pl", 256, 0.5).await.unwrap();
+        let kept = translate_faithful(&tr, &emb, quote, "pl", 256, 0.5)
+            .await
+            .unwrap();
         assert!(kept.is_some());
-        let dropped = translate_faithful(&tr, &emb, quote, "pl", 256, 1.01).await.unwrap();
+        let dropped = translate_faithful(&tr, &emb, quote, "pl", 256, 1.01)
+            .await
+            .unwrap();
         assert!(dropped.is_none());
-        assert!(translate_faithful(&tr, &emb, quote, "en", 256, 0.5).await.unwrap().is_none());
+        assert!(translate_faithful(&tr, &emb, quote, "en", 256, 0.5)
+            .await
+            .unwrap()
+            .is_none());
     }
 }

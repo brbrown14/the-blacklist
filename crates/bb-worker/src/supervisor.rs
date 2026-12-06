@@ -28,7 +28,7 @@ pub struct GpuState {
 impl GpuState {
     /// The confirmed mode.
     pub fn mode(&self) -> GpuMode {
-        self.mode.lock().map(|m| *m).unwrap_or(GpuMode::Inference)
+        self.mode.lock().map_or(GpuMode::Inference, |m| *m)
     }
 
     /// Records the confirmed mode.
@@ -66,8 +66,17 @@ pub struct Shared {
 
 impl Shared {
     /// Builds the shared state.
-    pub fn new(env: Env, worker: String, registry: HandlerRegistry, shutdown: watch::Receiver<bool>, telemetry: Telemetry) -> Self {
-        let wake = queue::ALL.iter().map(|q| ((*q).to_owned(), Arc::new(Notify::new()))).collect();
+    pub fn new(
+        env: Env,
+        worker: String,
+        registry: HandlerRegistry,
+        shutdown: watch::Receiver<bool>,
+        telemetry: Telemetry,
+    ) -> Self {
+        let wake = queue::ALL
+            .iter()
+            .map(|q| ((*q).to_owned(), Arc::new(Notify::new())))
+            .collect();
         Self {
             env,
             worker,
@@ -140,7 +149,9 @@ pub async fn listen(shared: Arc<Shared>) {
                         w.notify_one();
                     }
                 }
-                Ok(n) if n.channel == channels::MODEL_PROMOTED || n.channel == channels::GPU_MODE => {
+                Ok(n)
+                    if n.channel == channels::MODEL_PROMOTED || n.channel == channels::GPU_MODE =>
+                {
                     shared.models_changed.notify_one();
                     if let Some(w) = shared.wake.get(queue::GPU) {
                         w.notify_one();
@@ -158,6 +169,7 @@ pub async fn listen(shared: Arc<Shared>) {
 
 /// Which kinds the `gpu` consumer may lease right now. `Some(vec![])` means
 /// "nothing".
+#[allow(clippy::unnecessary_wraps)] // the lease API takes an optional filter
 fn gpu_kind_filter(shared: &Shared) -> Option<Vec<String>> {
     let cfg = &shared.env.cfg;
     if !cfg.gpu.enabled {
@@ -169,12 +181,18 @@ fn gpu_kind_filter(shared: &Shared) -> Option<Vec<String>> {
         }
         return Some(kinds);
     }
-    if !shared.gpu.holds_lock.load(Ordering::Relaxed) || !shared.gpu.settled.load(Ordering::Relaxed) {
+    if !shared.gpu.holds_lock.load(Ordering::Relaxed) || !shared.gpu.settled.load(Ordering::Relaxed)
+    {
         // Someone else (eval harness, `bb-cli gpu mode`) decides the mode, or
         // a switch is in flight.
         return Some(Vec::new());
     }
-    Some(gpu_kinds_for_mode(shared.gpu.mode()).iter().map(|k| (*k).to_owned()).collect())
+    Some(
+        gpu_kinds_for_mode(shared.gpu.mode())
+            .iter()
+            .map(|k| (*k).to_owned())
+            .collect(),
+    )
 }
 
 /// One consumer loop: lease up to the free capacity, run handlers, wait for
@@ -189,7 +207,11 @@ pub async fn consume(shared: Arc<Shared>, queue_name: String) {
     let lease_for = Duration::from_secs(settings.lease_secs.max(30));
     let poll = Duration::from_secs(shared.env.cfg.queue.poll_interval_secs.max(1));
     let permits = Arc::new(Semaphore::new(capacity));
-    let wake = shared.wake.get(&queue_name).cloned().unwrap_or_else(|| Arc::new(Notify::new()));
+    let wake = shared
+        .wake
+        .get(&queue_name)
+        .cloned()
+        .unwrap_or_else(|| Arc::new(Notify::new()));
     let mut handlers = tokio::task::JoinSet::new();
     tracing::info!(queue = %queue_name, concurrency = capacity, lease_secs = lease_for.as_secs(), "consumer started");
 
@@ -206,7 +228,11 @@ pub async fn consume(shared: Arc<Shared>, queue_name: String) {
             continue;
         }
 
-        let kinds = if queue_name == queue::GPU { gpu_kind_filter(&shared) } else { None };
+        let kinds = if queue_name == queue::GPU {
+            gpu_kind_filter(&shared)
+        } else {
+            None
+        };
         let leased = if kinds.as_ref().is_some_and(Vec::is_empty) {
             Ok(Vec::new())
         } else {
@@ -233,7 +259,9 @@ pub async fn consume(shared: Arc<Shared>, queue_name: String) {
         }
 
         for job in jobs {
-            let Ok(permit) = permits.clone().acquire_owned().await else { break };
+            let Ok(permit) = permits.clone().acquire_owned().await else {
+                break;
+            };
             let shared = shared.clone();
             handlers.spawn(async move {
                 run_job(&shared, job, lease_for).await;
@@ -256,11 +284,22 @@ async fn lease_batch(
     kinds: Option<&[String]>,
 ) -> bb_core::Result<Vec<Job>> {
     let mut conn = bb_db::acquire(&shared.env.pool).await?;
-    if bb_db::queue::paused_reason(&mut conn, queue_name).await?.is_some() {
+    if bb_db::queue::paused_reason(&mut conn, queue_name)
+        .await?
+        .is_some()
+    {
         return Ok(Vec::new());
     }
     let limit = i64::try_from(free).unwrap_or(1);
-    bb_db::queue::lease(&mut conn, queue_name, limit, &shared.worker, lease_for, kinds).await
+    bb_db::queue::lease(
+        &mut conn,
+        queue_name,
+        limit,
+        &shared.worker,
+        lease_for,
+        kinds,
+    )
+    .await
 }
 
 /// Runs one leased job: heartbeat, handler, outcome.
@@ -295,7 +334,10 @@ async fn run_job(shared: &Arc<Shared>, job: Job, lease_for: Duration) {
                     loop {
                         tokio::time::sleep(every).await;
                         let alive = match bb_db::acquire(&shared.env.pool).await {
-                            Ok(mut conn) => bb_db::queue::heartbeat(&mut conn, id, &shared.worker, lease_for).await,
+                            Ok(mut conn) => {
+                                bb_db::queue::heartbeat(&mut conn, id, &shared.worker, lease_for)
+                                    .await
+                            }
                             Err(e) => Err(e),
                         };
                         match alive {
@@ -337,7 +379,9 @@ async fn run_job(shared: &Arc<Shared>, job: Job, lease_for: Duration) {
         .record(started.elapsed().as_secs_f64());
     match &outcome {
         JobOutcome::Done => tracing::debug!(job_id = %job.id, kind = %job.kind, "job done"),
-        JobOutcome::Retry { reason, .. } => tracing::warn!(job_id = %job.id, kind = %job.kind, reason = %reason, "job will retry"),
+        JobOutcome::Retry { reason, .. } => {
+            tracing::warn!(job_id = %job.id, kind = %job.kind, reason = %reason, "job will retry");
+        }
         JobOutcome::Dead { .. } => {}
     }
 
@@ -367,16 +411,23 @@ pub async fn sweeper(shared: Arc<Shared>) {
         }
         let result: bb_core::Result<()> = async {
             let mut conn = bb_db::acquire(&shared.env.pool).await?;
-            let report = bb_db::queue::sweep(&mut conn, shared.env.cfg.queue.done_retention_days).await?;
+            let report =
+                bb_db::queue::sweep(&mut conn, shared.env.cfg.queue.done_retention_days).await?;
             if report.requeued > 0 || report.dead > 0 {
-                tracing::warn!(requeued = report.requeued, dead = report.dead, "expired leases swept");
+                tracing::warn!(
+                    requeued = report.requeued,
+                    dead = report.dead,
+                    "expired leases swept"
+                );
             }
             for s in bb_db::queue::stats(&mut conn).await? {
                 metrics::gauge!("bb_job_ready", "queue" => s.queue.clone()).set(s.ready as f64);
-                metrics::gauge!("bb_job_scheduled", "queue" => s.queue.clone()).set(s.scheduled as f64);
+                metrics::gauge!("bb_job_scheduled", "queue" => s.queue.clone())
+                    .set(s.scheduled as f64);
                 metrics::gauge!("bb_job_running", "queue" => s.queue.clone()).set(s.running as f64);
                 metrics::gauge!("bb_job_dead", "queue" => s.queue.clone()).set(s.dead as f64);
-                metrics::gauge!("bb_job_oldest_ready_seconds", "queue" => s.queue.clone()).set(s.oldest_ready_secs);
+                metrics::gauge!("bb_job_oldest_ready_seconds", "queue" => s.queue.clone())
+                    .set(s.oldest_ready_secs);
             }
             Ok(())
         }

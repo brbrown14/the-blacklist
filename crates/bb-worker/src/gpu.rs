@@ -26,7 +26,7 @@ use crate::supervisor::Shared;
 const TICK: Duration = Duration::from_secs(15);
 /// After the agent failed to confirm a switch, wait this long before asking
 /// for another one.
-const BACKOFF_AFTER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const BACKOFF_AFTER_TIMEOUT: Duration = Duration::from_mins(15);
 const MODES: [GpuMode; 3] = [GpuMode::Inference, GpuMode::Teacher, GpuMode::Training];
 
 fn publish_mode(mode: GpuMode) {
@@ -40,7 +40,9 @@ pub async fn run(shared: Arc<Shared>) {
     let cfg = shared.env.cfg.clone();
     if !cfg.gpu.enabled {
         publish_mode(GpuMode::Inference);
-        tracing::info!("gpu.enabled = false: GPU scheduler not running; the chain stays on the CPU");
+        tracing::info!(
+            "gpu.enabled = false: GPU scheduler not running; the chain stays on the CPU"
+        );
         return;
     }
     // Validated at config load; the default is only a belt for a bad edit.
@@ -102,7 +104,8 @@ pub async fn run(shared: Arc<Shared>) {
             }
         };
         let elapsed = mode_since.elapsed();
-        metrics::counter!("bb_gpu_mode_seconds_total", "mode" => shared.gpu.mode().as_str()).increment(elapsed.as_secs());
+        metrics::counter!("bb_gpu_mode_seconds_total", "mode" => shared.gpu.mode().as_str())
+            .increment(elapsed.as_secs());
         mode_since = Instant::now();
         if shared.gpu.mode() != row.actual {
             shared.gpu.set_mode(row.actual);
@@ -119,7 +122,13 @@ pub async fn run(shared: Arc<Shared>) {
                 tracing::error!(desired = %row.desired, actual = %row.actual,
                     "bb-gpu-agent did not confirm the GPU mode; withdrawing the request");
                 metrics::counter!("bb_gpu_mode_switch_timeouts_total").increment(1);
-                if let Err(e) = bb_db::queue::set_gpu_desired(l.conn(), row.actual, "scheduler: agent timeout, request withdrawn").await {
+                if let Err(e) = bb_db::queue::set_gpu_desired(
+                    l.conn(),
+                    row.actual,
+                    "scheduler: agent timeout, request withdrawn",
+                )
+                .await
+                {
                     tracing::warn!(error = %e, "cannot withdraw the GPU mode request");
                 }
                 unsettled_since = None;
@@ -179,7 +188,12 @@ pub async fn run(shared: Arc<Shared>) {
 }
 
 /// Which mode the card should be in now.
-async fn decide(shared: &Shared, lock: &mut GpuLock, window: (u16, u16), offset: time::Duration) -> bb_core::Result<GpuMode> {
+async fn decide(
+    shared: &Shared,
+    lock: &mut GpuLock,
+    window: (u16, u16),
+    offset: time::Duration,
+) -> bb_core::Result<GpuMode> {
     // An operator's hold (`bb-cli gpu mode` / `gpu hold`) overrides everything.
     if let Some(held) = bb_db::queue::gpu_hold(lock.conn()).await? {
         return Ok(held);

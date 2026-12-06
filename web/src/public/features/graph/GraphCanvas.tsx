@@ -32,7 +32,8 @@ function buildElements(graph: Graph): cytoscape.ElementDefinition[] {
     ids.add(node.id);
     const rated = node.analysis_state === "published" && isKnownTier(node.tier);
     // The tier is written into the label: the ring colour is never the only signal.
-    const label = rated && isKnownTier(node.tier) ? `${node.name}\n${tierLabel(node.tier)}` : node.name;
+    const label =
+      rated && isKnownTier(node.tier) ? `${node.name}\n${tierLabel(node.tier)}` : node.name;
     elements.push({
       group: "nodes",
       data: {

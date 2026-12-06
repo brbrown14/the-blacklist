@@ -76,7 +76,11 @@ export function ContentBlocks({ blocks }: ContentBlocksProps): ReactElement {
                   <thead>
                     <tr>
                       {block.head.map((cell, i) => (
-                        <th key={i} scope="col" className="border-b-2 border-line-strong px-2 py-1.5">
+                        <th
+                          key={i}
+                          scope="col"
+                          className="border-b-2 border-line-strong px-2 py-1.5"
+                        >
                           {cell}
                         </th>
                       ))}
@@ -118,14 +122,14 @@ export interface ContentSectionsProps {
   contents?: boolean;
 }
 
-export function ContentSections({
-  sections,
-  contents = true,
-}: ContentSectionsProps): ReactElement {
+export function ContentSections({ sections, contents = true }: ContentSectionsProps): ReactElement {
   return (
     <>
       {contents && sections.length > 2 ? (
-        <nav aria-label={t("content.onThisPage")} className="mb-8 rounded-sm border border-line p-4">
+        <nav
+          aria-label={t("content.onThisPage")}
+          className="mb-8 rounded-sm border border-line p-4"
+        >
           <h2 className="mb-2 text-sm font-semibold">{t("content.onThisPage")}</h2>
           <ol className="list-decimal space-y-1 pl-5 text-sm">
             {sections.map((section) => (

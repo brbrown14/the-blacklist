@@ -112,9 +112,7 @@ export function SourcePage(): ReactElement {
               aria-current={search.claim === excerpt.claim_id ? "true" : undefined}
               className={[
                 "rounded-sm bg-panel p-4",
-                search.claim === excerpt.claim_id
-                  ? "border-2 border-ink"
-                  : "border border-line",
+                search.claim === excerpt.claim_id ? "border-2 border-ink" : "border border-line",
               ].join(" ")}
             >
               {excerpt.heading_path ? (

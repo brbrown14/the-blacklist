@@ -90,8 +90,12 @@ services:
     volumes:
       - dev-objects:/var/lib/blacklist/objects
     networks: [dev]
+    # `seed` is listed so that `up --wait` accepts its exit: Compose fails the
+    # wait on an exited container unless a service waits for its completion.
     depends_on: !override
       db-roles:
+        condition: service_completed_successfully
+      seed:
         condition: service_completed_successfully
 
   worker:
@@ -107,8 +111,12 @@ services:
       - dev-worker-tmp:/var/tmp/blacklist
       - dev-worker-cache:/var/cache/blacklist/models
       - dev-models:/models:ro
+    # `seed` is listed so that `up --wait` accepts its exit: Compose fails the
+    # wait on an exited container unless a service waits for its completion.
     depends_on: !override
       db-roles:
+        condition: service_completed_successfully
+      seed:
         condition: service_completed_successfully
     # No GPU reservation.
     deploy: !override
